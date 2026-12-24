@@ -10,7 +10,14 @@
 
 emulate -R zsh
 setopt pipe_fail
-zmodload zsh/zselect 2>/dev/null
+zmodload zsh/zselect zsh/system 2>/dev/null
+
+# Use only the plan you're signed in to. Each of these variables would quietly switch the CLIs to an API key,
+# another account or another company's servers, with a bill of its own, although they still say "logged in".
+unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL \
+  CLAUDE_CODE_USE_{BEDROCK,VERTEX,FOUNDRY,MANTLE,ANTHROPIC_AWS,ANTHROPIC_GOOGLE_CLOUD} CODEX_API_KEY CODEX_ACCESS_TOKEN
+
+{ : <&0 } 2>/dev/null || exec < /dev/null   # started with its input closed: treat that as no input
 
 FREEFALL_HOME=${0:A:h}
 LIB=$FREEFALL_HOME/lib
@@ -24,7 +31,9 @@ dry_run=0
 fake_screen=""
 case ${(L)${FREEFALL_CAPTIONS:-1}} in 0|off|no|false) captions=0 ;; *) captions=1 ;; esac
 case ${(L)${FREEFALL_VOICE:-1}} in 0|off|no|false) voice=0 ;; *) voice=1 ;; esac
-SESSION_ID="" SESSION_BRAIN="" BRAIN_PID="" ACCOUNT="" RUN="" SPOKEN=0
+interactive=0
+SESSION_ID="" SESSION_BRAIN="" BRAIN_PID="" ACCOUNT="" RUN=""
+SPOKEN=0 SAID="" NOTE=""          # is this task spoken? what you said during a task; what the AI should know about that
 
 if [[ -t 1 ]]; then
   c_off=$'\e[0m' c_dim=$'\e[2m' c_bold=$'\e[1m' c_red=$'\e[31m' c_green=$'\e[32m' c_yellow=$'\e[33m' c_cyan=$'\e[36m'
@@ -46,15 +55,18 @@ Freefall (local): an AI that sees your screen and uses your mouse and keyboard.
   freefall --claude "task"    use Claude (your claude.ai login), the default
   freefall -m MODEL "task"    choose a model, e.g. -m sonnet (Claude) or a GPT model name
   freefall --no-captions      don't show the AI's words as captions on the screen
-  freefall --mic-key on       let the 🎤 key open the listening box too (off: undo, status: check)
-  freefall --no-voice         no listening box and no shortcut in this window
+  freefall --mic-key on       talk with the 🎤 key too: hold 🎤, talk, let go (off: undo, status: check)
+  freefall --no-voice         no listening box and no shortcuts in this window
   freefall --doctor           check logins and macOS permissions
 
 Stop a running task at any time: slam the mouse into the TOP-LEFT corner of the
 screen, hold Esc for half a second, or press Ctrl+C in this window.
-In interactive mode: hold Cmd+Comma in any app, say what you want done, and let go to send it
-(Esc cancels). After a quick tap the box stays open until you tap again. /voice opens the same
-box from here. /gpt and /claude switch brains, /new starts a fresh conversation, /quit exits.
+
+In interactive mode you can also talk, in any app, even while a task is running:
+  hold Cmd + Right Shift, talk, let go        or    press Cmd+Comma, talk, press it again
+Esc cancels. What you say during a task interrupts it, and the AI goes on with what you said.
+Just "stop", "cancel" or "never mind" stops the task. /voice opens the listening box from here.
+/gpt and /claude switch brains, /new starts a fresh conversation, /quit exits.
 EOF
 }
 
@@ -132,6 +144,7 @@ json_str() {   # $1 as a double-quoted JSON string (also valid TOML)
 
 mcp_env_pairs() {   # NAME=VALUE lines for the tool server's environment
   print -r -- "FREEFALL_STOP_FILE=$RUN/STOP"
+  print -r -- "FREEFALL_LISTENING_FILE=$STATE/listening"   # exists while you speak: the tools hold still
   print -r -- "FREEFALL_LOG=$RUN/actions.log"
   print -r -- "FREEFALL_MAX_W=$1"
   print -r -- "FREEFALL_MAX_H=$2"
@@ -150,15 +163,20 @@ env_toml() {
   for line in "${(@f)$(mcp_env_pairs "$@")}"; do out+=("${line%%=*}=$(json_str "${line#*=}")"); done
   print -rn -- "{${(j:,:)out}}"
 }
-server_args_json() {   # the tool server's command-line arguments; the tag lets us find our own copies
+server_args_json() {   # the tag at the end lets stop_tools find our own server
   print -rn -- "[\"-l\",\"JavaScript\",$(json_str "$LIB/mac-mcp.js"),\"--serve\",$(json_str "freefall-run-$$")]"
+}
+
+give_task() {   # as the AI's standard input. As an argument, every program on this Mac could read it in the process list.
+  print -rn -- "$1" > "$RUN/task" && exec < "$RUN/task"
+  rm -f "$RUN/task"
 }
 
 start_claude() {
   local task=$1 resume=$2
   print -r -- "{\"mcpServers\":{\"mac\":{\"type\":\"stdio\",\"command\":\"/usr/bin/osascript\",\"args\":$(server_args_json),\"env\":$(env_json 1280 800)}}}" > "$RUN/mcp.json"
   local -a args=(
-    -p "$task"
+    --print
     --system-prompt "$(<"$LIB/prompt.md")"
     --mcp-config "$RUN/mcp.json" --strict-mcp-config
     --tools ""
@@ -169,6 +187,7 @@ start_claude() {
   )
   [[ -n $model ]] && args+=(--model "$model")
   [[ -n $resume ]] && args+=(--resume "$resume")
+  give_task "$task"
   cd "$STATE" || return 1
   MCP_TOOL_TIMEOUT=900000 exec "$CLAUDE_BIN" "${args[@]}"
 }
@@ -185,13 +204,21 @@ start_gpt() {
     -c 'mcp_servers.mac.tool_timeout_sec=900'
     -c 'mcp_servers.mac.startup_timeout_sec=30'
     -c 'mcp_servers.mac.default_tools_approval_mode="approve"'   # the tools themselves ask before risky steps
+    -c agents.enabled=false
   )
+  # Nothing but the Mac tools: no shell, no files, no web search, no other tool servers from your Codex settings.
+  opts+=(--ignore-user-config --web-search disabled)
+  local feature
+  for feature in shell_tool view_image apps plugins goals image_generation browser_use computer_use in_app_browser; do
+    opts+=(--disable $feature)
+  done
   [[ -n $model ]] && opts+=(-m "$model")
+  give_task "$task"
   cd "$STATE" || return 1
   if [[ -n $resume ]]; then
-    exec "$CODEX_BIN" exec resume "${opts[@]}" "$resume" "$task"
+    exec "$CODEX_BIN" exec resume "${opts[@]}" "$resume" -
   else
-    exec "$CODEX_BIN" exec "${opts[@]}" "$task"
+    exec "$CODEX_BIN" exec "${opts[@]}" -
   fi
 }
 
@@ -203,6 +230,14 @@ stop_brain() {
   kill -TERM $BRAIN_PID 2>/dev/null
   sleep 0.5
   kill -KILL $BRAIN_PID 2>/dev/null
+  return 0
+}
+
+stop_tools() {   # ends our tool server, in case the AI has left it behind
+  # TERM lets it finish what it is in the middle of, so that no mouse button or key stays down. KILL would not.
+  local i
+  for i in {1..15}; do pkill -TERM -f "freefall-run-$$\$" 2>/dev/null || return 0; sleep 0.1; done
+  pkill -KILL -f "freefall-run-$$\$" 2>/dev/null
   return 0
 }
 
@@ -236,31 +271,62 @@ open_listener() {   # /voice: open the listening box without a shortcut
   say "The listening box didn't open. Its log is $STATE/listen.log"
 }
 
+take_spoken() {   # moves what you said from the listening box's file to SAID; fails if there is nothing
+  [[ -s $RUN/voice-task ]] || return 1
+  SAID=$(<"$RUN/voice-task")
+  rm -f "$RUN/voice-task"
+}
+
+bare_word() {   # "Never mind." -> nevermind. Dictation adds capitals and a full stop.
+  local w=${(L)${1//[[:space:]]/}}
+  print -rn -- "${w%[.!?]}"
+}
+means_stop() { [[ $(bare_word "$1") == (stop|cancel|nevermind) ]]; }
+
+question_open() {   # is the AI waiting for an answer in a dialog? Then its tools' last log entry is an ASK.
+  awk '$1 ~ /^[0-9-]+T/ { last = $2 } END { exit last != "ASK" }' "$RUN/actions.log" 2>/dev/null
+}
+
 next_task() {   # waits for a typed line or a spoken task; sets REPLY and SPOKEN; fails at the end of input
   SPOKEN=0
   while true; do
-    if [[ -s $RUN/voice-task ]]; then
-      REPLY=$(<"$RUN/voice-task") SPOKEN=1
-      rm -f "$RUN/voice-task"
+    if [[ -n $SAID ]] || take_spoken; then
+      REPLY=$SAID SPOKEN=1 SAID=""
+      [[ -t 1 ]] && { print -n $'\r\e[K'; print_prompt; }   # over a half-typed line, which comes back at the next prompt
       print -r -- "🎤 $REPLY"
       return 0
     fi
     zselect -t 20 -r 0          # wait up to 0.2 s for a typed line (a half-typed one stays in the terminal)
     (( $? == 1 )) && continue   # nothing yet
-    read -r REPLY
+    read -r REPLY || [[ -n $REPLY && ! -t 0 ]]   # the last line that is piped in may have no line end
     return
   done
+}
+
+drop_typed() {   # after a stop: what was typed during the task must not start by itself
+  local settings="" part dropped=""
+  if [[ -t 0 ]]; then
+    settings=$(stty -g) && stty -icanon min 0 time 0 || return 0   # hand over half a line too
+  fi
+  while zselect -t 0 -r 0; do
+    sysread part || { [[ -t 0 ]] || exec < /dev/null; break; }   # the end of the input: a named pipe reports it only once
+    dropped+=$part
+  done
+  [[ -n $settings ]] && stty "$settings"
+  [[ $dropped == *[[:alnum:]]* ]] && say "${c_dim}What you typed during the task was dropped.${c_off}"
+  return 0
 }
 
 # ---------------------------------------------------------------- running a task
 
 run_task() {
-  local task=$1 resume="" rc=0 watcher printer capfile=""
+  local task=$1 resume="" rc=0 watcher printer capfile="" interrupted=0 answer=0 missed="" mode=""
   [[ -n $SESSION_ID && $SESSION_BRAIN == $brain ]] && resume=$SESSION_ID
   rm -f "$RUN/STOP" "$RUN/session"
+  print -r -- "$(date -u +%Y-%m-%dT%H:%M:%SZ) TASK" >> "$RUN/actions.log"
   [[ -p $RUN/events ]] || mkfifo "$RUN/events" || return 1
   (( captions )) && capfile=$RUN/caption
-  caption hide   # the last task's caption goes; the next one is the AI's first words
+  caption live "🪂 On it…"   # the AI's first words, which replace this, take a few seconds
 
   /usr/bin/osascript -l JavaScript "$LIB/watcher.js" "$RUN/STOP" $$ < /dev/null &
   watcher=$!
@@ -274,23 +340,44 @@ run_task() {
   BRAIN_PID=$!
 
   while kill -0 $BRAIN_PID 2>/dev/null; do
-    if [[ -e $RUN/STOP ]]; then
-      say "${c_red}■ Stopping: $(<"$RUN/STOP")${c_off}"
-      caption live "■ Stopping: $(<"$RUN/STOP")"
-      stop_brain
-      break
+    if [[ ! -e $RUN/STOP && -s $RUN/voice-task ]]; then   # you said something during the task
+      if means_stop "$(<"$RUN/voice-task")"; then
+        print -r -- "you said \"$(<"$RUN/voice-task")\"" > "$RUN/STOP"   # from here on like the emergency stop
+        rm -f "$RUN/voice-task"
+      else
+        question_open && answer=1
+        print -r -- "the user said something new" > "$RUN/STOP"   # first this: the tools hold still only until voice-task is gone
+        take_spoken && interrupted=1
+      fi
     fi
+    [[ -e $RUN/STOP ]] && break
     sleep 0.15
   done
+  if (( interrupted )); then
+    caption hide   # quietly: what you said comes next
+  elif [[ -e $RUN/STOP ]]; then
+    say "${c_red}■ Stopping: $(<"$RUN/STOP")${c_off}"
+    caption live "■ Stopping: $(<"$RUN/STOP")"
+  fi
+  [[ -e $RUN/STOP ]] && stop_brain
   wait $BRAIN_PID 2>/dev/null
   rc=$?
   BRAIN_PID=""
-  pkill -f "freefall-run-$$" 2>/dev/null   # e.g. a tool server still showing a question dialog
+  stop_tools
   wait $printer 2>/dev/null
   kill $watcher 2>/dev/null
   wait $watcher 2>/dev/null
 
+  # Also after a stop, so that the next task can be about this one.
+  if [[ -s $RUN/session ]]; then SESSION_ID=$(<"$RUN/session"); SESSION_BRAIN=$brain; fi
+  [[ -s $RUN/session ]] || missed=" You hadn't read my message before it yet: \"$task\""
+  if (( interrupted )); then
+    NOTE="(I interrupted you to say this.$missed) "
+    (( answer )) && NOTE="(This is my spoken answer to the question you just asked in the dialog. The dialog is closed now.) "
+    return 0
+  fi
   if [[ -e $RUN/STOP ]]; then
+    NOTE="(I had stopped you. The stop is over now, and this is my next message.$missed) "
     say "${c_yellow}Stopped.${c_off} Nothing else happens until you give another task."
     caption end "■ Stopped: $(<"$RUN/STOP")"
     return 130
@@ -300,7 +387,10 @@ run_task() {
     tail -n 12 "$RUN/brain.log" 2>/dev/null | sed 's/^/    /'
     caption end "✖ $(brain_label) hit an error. The details are in the Freefall window."
   fi
-  if [[ -s $RUN/session ]]; then SESSION_ID=$(<"$RUN/session"); SESSION_BRAIN=$brain; fi
+  # The AI's last words fade by themselves, unless it ended without a result or the printer crashed.
+  if (( captions )) && [[ -s $RUN/caption ]] && read -r mode < "$RUN/caption" && [[ $mode == live ]]; then
+    caption end "$(sed 1d "$RUN/caption")"
+  fi
   return $rc
 }
 
@@ -308,12 +398,10 @@ run_task() {
 
 banner() {
   say "${c_bold}🪂 Freefall (local)${c_off}  ${c_dim}brain: $(brain_label) · $ACCOUNT${c_off}"
-  if (( ! voice )); then
-    say "${c_dim}   Type what you want done, one task per line.${c_off}"
-  elif "$LIB/freefall-mic-key" status > /dev/null 2>&1; then
-    say "${c_dim}   Type what you want done. Or, in any app, hold 🎤 (or Cmd+Comma), say it, and let go.${c_off}"
-  else
-    say "${c_dim}   Type what you want done. Or, in any app, hold Cmd+Comma, say it, and let go.${c_off}"
+  say "${c_dim}   Type what you want done, one task per line.${c_off}"
+  if (( voice )); then
+    say "${c_dim}   Or talk, in any app: hold Cmd + Right Shift, talk, let go. Or press Cmd+Comma, talk, press it again.${c_off}"
+    say "${c_dim}   That works while a task is running too: the AI stops and goes on with what you said.${c_off}"
   fi
   say "${c_dim}   Stop a running task: slam the mouse into the top-left corner, hold Esc, or Ctrl+C here.${c_off}"
   say "${c_dim}   /gpt or /claude switch brains · /new fresh conversation · /quit exit${c_off}"
@@ -323,7 +411,7 @@ switch_brain() {
   local old=$brain
   brain=$1
   if check_brain; then
-    SESSION_ID=""
+    SESSION_ID="" NOTE=""
     [[ -n $model ]] && { say "${c_dim}(model $model cleared for the new brain)${c_off}"; model=""; }
     say "Brain: $(brain_label) · $ACCOUNT"
   else
@@ -331,40 +419,52 @@ switch_brain() {
   fi
 }
 
+print_prompt() { print -n -- "${c_cyan}🪂 ${c_off}"; }
+
 repl() {
   banner
-  local line word
+  local line word note
   while true; do
-    print -n -- "${c_cyan}🪂 ${c_off}"
+    print_prompt
+    [[ -t 0 ]] && stty pendin 2>/dev/null   # the terminal shows a half-typed line again
     next_task || { print; break; }
     line=$REPLY
     word=${(L)${line//[[:space:]]/}}
-    (( SPOKEN )) && word=${word%[.!?]}   # Dictation may write "Quit."
+    if (( SPOKEN )); then
+      word=$(bare_word "$line")   # Dictation may write "Quit."
+      means_stop "$line" && { say "${c_dim}Nothing is running.${c_off}"; continue; }
+    fi
     [[ -z $word ]] && continue
     case $word in
       /quit|/exit|/q|quit|exit) break ;;
       /gpt|/chatgpt|/codex) switch_brain gpt; continue ;;
       /claude) switch_brain claude; continue ;;
-      /new|/reset) SESSION_ID=""; say "${c_dim}Fresh conversation.${c_off}"; continue ;;
+      /new|/reset) SESSION_ID="" NOTE=""; say "${c_dim}Fresh conversation.${c_off}"; continue ;;
       /voice|/talk) open_listener; continue ;;
       /help|/\?) usage; continue ;;
     esac
-    print -r -- $$ > "$RUN/busy"   # the listening box stays closed while a task runs
-    run_task "$line"
+    print -r -- $$ > "$RUN/busy"   # tells the listening box that a task is running
+    note=$NOTE NOTE=""             # only the AI sees the note
+    run_task "$note$line"
+    (( $? == 130 )) && drop_typed
     rm -f "$RUN/busy"
   done
 }
 
 cleanup() {
+  [[ -n $RUN ]] || return 0
+  trap '' HUP INT TERM   # a closing window may send more than one signal; finish this all the same
+  [[ -n $BRAIN_PID ]] && print -r -- "Freefall was closed" > "$RUN/STOP"   # the tools and the printer stop at once
   stop_brain
-  pkill -f "freefall-run-$$" 2>/dev/null
+  stop_tools
+  (( interactive )) && caption hide   # a long answer would go on for a while; after a single task it may
   (( captions )) && sleep 0.3   # let the caption window pick up the last caption before its folder goes
-  [[ -n $RUN && -d $RUN ]] && rm -rf "$RUN"
+  [[ -d $RUN ]] && rm -rf "$RUN"
   return 0
 }
 
-on_interrupt() {
-  if [[ -n $BRAIN_PID ]] && kill -0 $BRAIN_PID 2>/dev/null; then
+on_interrupt() {   # Ctrl+C stops a task, also one that is just starting or ending. At the prompt it quits.
+  if [[ -n $RUN && -e $RUN/busy ]]; then
     print -r -- "Ctrl+C" > "$RUN/STOP"
   else
     print
@@ -396,9 +496,6 @@ main() {
   mkdir -p "$STATE" || exit 1
   cp "$LIB/prompt.md" "$STATE/AGENTS.md"   # Codex reads its instructions from here
   RUN=$(mktemp -d "$STATE/run.XXXXXX") || exit 1
-  trap cleanup EXIT
-  trap on_interrupt INT
-
   check_brain || exit 1
   if [[ -z $fake_screen ]] && ! check_permissions; then
     [[ -n $task ]] && exit 1
@@ -409,8 +506,14 @@ main() {
     run_task "$task"
     exit $?
   fi
+  interactive=1
   start_listener
   repl
 }
 
+# Out here and not in main, because zsh cuts a function's EXIT trap short when "exit" comes from a deeper function.
+trap cleanup EXIT
+trap on_interrupt INT
+trap 'exit 129' HUP    # the window was closed
+trap 'exit 143' TERM
 main "$@"; exit   # 'exit' on the same line: never read further, even if this file is edited while running

@@ -1,25 +1,74 @@
 #!/bin/zsh
-# Tests how spoken and typed tasks reach Freefall's prompt, and which window has the voice keys.
-# Uses a stand-in for the AI. Shows no windows, doesn't use the microphone, and takes about 10 seconds.
-#   voice-flow-test.sh [PART...]     PART is spoken, typed, piped, two_windows or killed; all of them by default
+# Tests the launcher: how spoken and typed tasks reach the AI, talking during a task, stopping, and every way of leaving.
+# Uses a stand-in for the AI. Shows no windows and takes no keys, doesn't use the microphone, and needs about 12 seconds.
+#   voice-flow-test.sh [PART...]     all parts by default; their names are at the end of this file
 emulate -R zsh
-setopt null_glob
+setopt null_glob no_bg_nice
 
 F=${0:A:h:h}
 T=$(mktemp -d "${TMPDIR:-/tmp}/freefall voice test.XXXXXX") || exit 1   # a path with spaces, on purpose
 T=${T:A}
 trap 'rm -rf "$T"' EXIT
 
-cat > "$T/brain" <<'EOF'
-#!/bin/sh
-if [ "$1" = auth ]; then echo '{"loggedIn":true,"orgName":"stand-in (test)"}'; exit 0; fi
-for task; do :; done; [ "$1" = -p ] && [ "${2#--}" = "$2" ] && task=$2
-printf '%s\n' "$task" >> "$TASKS"
-printf '%s\n' '{"type":"system","subtype":"init","session_id":"test","model":"stand-in","mcp_servers":[{"name":"mac","status":"connected"}]}'
-sleep 0.6
-printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Done."}'
+# A copy of Freefall whose caption window only writes down what it would show.
+A="$T/a copy"
+mkdir "$A" && cp -p "$F/freefall" "$A/" && cp -Rp "$F/lib" "$A/" || exit 1
+cat > "$A/lib/captions.js" <<'EOF'
+ObjC.import('Foundation'); ObjC.bindFunction('kill', ['int', ['int', 'int']]);
+function run(argv) {
+  var log = $.NSFileHandle.fileHandleForWritingAtPath($.NSProcessInfo.processInfo.environment.objectForKey('CAPTION_LOG'));
+  function note(s) { log.seekToEndOfFile; log.writeData($(s.trim().replace(/\n/g, ' ') + '\n').dataUsingEncoding(4)); }
+  note('ready');
+  for (var last = ''; $.kill(Number(argv[1]), 0) === 0; delay(0.01)) {
+    var s = $.NSString.stringWithContentsOfFileEncodingError(argv[0], 4, null), now = s.isNil() ? last : s.js;
+    if (now !== last) note(now);
+    last = now;
+  }
+}
 EOF
-chmod +x "$T/brain"
+
+# The stand-in for both CLIs. It writes down what it gets, and then does what a word in the task says.
+cat > "$T/brain" <<'EOF'
+#!/bin/zsh
+case $1 in
+  auth) print '{"loggedIn":true,"orgName":"stand-in (test)"}'; exit ;;
+  login) print 'Logged in using a stand-in (test)'; exit ;;
+esac
+trap '' HUP                                       # leaving is up to the launcher
+task=$(cat; print x); task=${task%x$'\n'}; task=${task%x}
+print -r -- "$task" >> "$D/tasks"; print $$ >> "$D/brains"; env > "$D/env"; print -rl -- "$@" > "$D/args"
+for a; do [[ $before == --mcp-config ]] && cat "$a" >> "$D/args"; before=$a; done
+if [[ $1 == exec ]]; then
+  hello='{"type":"thread.started","thread_id":"talk-1"}' bye='{"type":"turn.completed"}' cut='{"type":"turn.failed","error":{"message":"cut short"}}'
+  words() { print -r -- '{"type":"item.completed","item":{"type":"agent_message","text":"'$1'"}}'; }
+else
+  hello='{"type":"system","subtype":"init","session_id":"talk-1","model":"stand-in","mcp_servers":[{"name":"mac","status":"connected"}]}'
+  bye='{"type":"result","subtype":"success","is_error":false,"result":"All done."}' cut='{"type":"result","subtype":"error_during_execution","is_error":true}'
+  words() { print -r -- '{"type":"assistant","message":{"content":[{"type":"text","text":"'$1'"}]}}'; }
+fi
+still() { repeat 200 sleep 0.1; }
+go_on() { words "Working on it."; still; }
+trap 'print -r -- "$cut"; exit 130' INT           # like the real ones: it still says that it was cut short
+now=${task##*\) }                                 # without the launcher's note in front
+[[ $now == *slowly* ]] && still                   # hasn't read the task yet
+print -r -- "$hello"
+case $now in
+  *wait*) go_on ;;
+  ask*) print -r -- "2026-01-01T00:00:00Z ASK Delete \"report.pdf\"?"$'\n'"It can't be undone." >> "$D"/state/run.*/actions.log; go_on ;;
+  *drag*)                                         # leaves its tool server behind in the middle of a drag
+    for tag in $PPID ${PPID}0; do "$T/server" freefall-run-$tag < /dev/null > /dev/null 2>&1 & done; print $! > "$D/other window"
+    until [[ -s $D/pressed && $(<"$D/pressed") == *$'\n'* ]]; do sleep 0.02; done; go_on ;;
+  *trail*) words "The end is missing."; exit 0 ;;
+  *fail*) exit 3 ;;
+esac
+sleep 0.3; words "All done."; print -r -- "$bye"
+EOF
+cat > "$T/server" <<'EOF'
+#!/bin/zsh
+trap 'trap "" TERM; sleep 0.3; print "$1" >> "$D/let go"; exit' TERM
+trap '' INT; print "$1" >> "$D/pressed"; repeat 200 sleep 0.1
+EOF
+chmod +x "$T/brain" "$T/server"
 
 within() {   # within SECONDS 'condition': wait until it is true
   local n=$(( $1 * 20 ))
@@ -29,96 +78,215 @@ within() {   # within SECONDS 'condition': wait until it is true
 check() {   # check "what" SECONDS 'condition'
   if within $2 "$3"; then print -r -- "ok    $1"; else print -r -- "FAIL  $1"; fi
 }
-prepare() {   # files for one Freefall window, in $D
-  mkdir -p "$D"; : > "$D/tasks"
-  export FREEFALL_CLAUDE=$T/brain FREEFALL_STATE=$D/state TASKS=$D/tasks FREEFALL_LISTEN_NO_MIC=1
-  command=("$F/freefall" --dry-run --fake-screen "$F/README.md" --no-captions)
+prepare() {   # prepare NAME [OPTION...]: the files for one Freefall window, in $D
+  D="$T/$1"; mkdir -p "$D"; : > "$D/tasks"; : > "$D/captions"; : > "$D/out"
+  export D T CAPTION_LOG="$D/captions" FREEFALL_CLAUDE="$T/brain" FREEFALL_CODEX="$T/brain" FREEFALL_STATE="$D/state" FREEFALL_LISTEN_TEST=1
+  unset FREEFALL_CAPTIONS FREEFALL_VOICE FREEFALL_BRAIN FREEFALL_MODEL
+  command=("$A/freefall" --dry-run --fake-screen "$A/lib/prompt.md" "${@[2,-1]}")
 }
-wait_for_window() {
-  within 8 '[[ -s $D/state/listen.log ]]' || print "FAIL  the window didn't start"
-  RUN=($D/state/run.*); RUN=${RUN[1]:-$D/none}
+started() {   # wait for the window, and for its listener if it has one
+  within 10 'shows /quit && RUN=($D/state/run.*) && [[ -n $RUN ]] && heard ready && { [[ $command == *--no-captions* ]] || grep -q ready "$D/captions"; }' || print "FAIL  ${D:t}: the window didn't start"
+  RUN=$RUN[1]
 }
-open_window() {   # interactive mode, with nothing typed
-  prepare; mkfifo "$D/in"
+open_window() {   # interactive mode without a terminal; `types` writes to its input
+  prepare "$@"; mkfifo "$D/in"
   $command < "$D/in" > "$D/out" 2>&1 &
   WINDOW=$!
   exec 3> "$D/in"
-  wait_for_window
+  started
 }
-speak() { print -r -- "$1" > "$RUN/spoken.tmp" && mv "$RUN/spoken.tmp" "$RUN/voice-task"; }   # what the listening box does
-listener_gone() { ! pgrep -f "listen.js $1" > /dev/null; }
+open_terminal() {   # interactive mode in a real terminal; `types` presses the keys
+  zmodload zsh/zpty || exit 1
+  prepare "$@"
+  zpty -b -e W "print \$\$ > ${(q)D}/pid; exec ${(j: :)${(@q)command}} > ${(q)D}/out 2>&1"
+  started; WINDOW=$(<"$D/pid")
+}
+types() { if [[ -s $D/pid ]]; then zpty -w W "$1"; else print -r -- "$1" >&3; fi; }
+says() { print -r -- "$1" > "$RUN/spoken.tmp" && mv "$RUN/spoken.tmp" "$RUN/voice-task"; }   # what the listening box does
+heard() { grep -q -- "$1" "$D/state/listen.log" 2>/dev/null; }
+shows() { grep -qF -- "$1" "$D/out"; }
+tasks() { local n=$(wc -l < "$D/tasks"); print $n; }
+last_task() { tail -n 1 "$D/tasks"; }
+captions() { cat "$D/captions"; }
+free() { [[ ! -e $RUN/busy ]]; }
+gone() {   # a process in a terminal can only end once someone has read what the terminal shows
+  [[ -s $D/pid ]] && while zpty -r -t W seen 2>/dev/null; do :; done
+  ! kill -0 $1 2>/dev/null
+}
+box() {   # box WORD: the listening box in its test mode (see listen.js)
+  print -r -- "$1" > "$RUN/word.tmp" && mv "$RUN/word.tmp" "$RUN/listen.request"
+  within 3 '[[ ! -e $RUN/listen.request ]]'
+}
+talk() {   # talk WORDS: hold the keys, talk, let go
+  local n=$(grep -c opened "$D/state/listen.log")
+  box hold; within 3 '(( $(grep -c opened "$D/state/listen.log") > n ))'
+  box "say $1"; sleep 0.2; box "let go"
+}
+slot() { while (( ${(M)#${(v)jobstates}:#running*} >= 3 )); do sleep 0.05; done; }   # no more than 3 at a time: each window starts several helpers
+INTERRUPTED='(I interrupted you to say this.)' STOPPED='(I had stopped you. The stop is over now, and this is my next message.)'
+ANSWER='(This is my spoken answer to the question you just asked in the dialog. The dialog is closed now.)'
 
 spoken_part() (
-  D="$T/spoken"; open_window
-  check "the listener starts with interactive mode" 1 'grep -q ready "$D/state/listen.log"'
+  export ANTHROPIC_API_KEY=made-up ANTHROPIC_BASE_URL=http://127.0.0.1:9 CLAUDE_CODE_USE_BEDROCK=1 CODEX_API_KEY=made-up
+  open_window spoken --no-captions
+  check "the listener has all three shortcuts" 3 'heard "ready.*right Shift.*right Control.*Cmd+Comma"'
   odd='He said "hi" & paid $5 for `café` \n 🪂'
-  speak "$odd"
-  check "Freefall is marked busy while a task runs" 3 '[[ -e $RUN/busy ]]'
-  check "a spoken task reaches the AI word for word" 3 '[[ "$(<"$D/tasks")" == "$odd" ]]'
-  check "Freefall is free again afterwards" 6 '[[ ! -e $RUN/busy ]]'
-  check "the window shows what was said" 1 'grep -qF -- "🎤 $odd" "$D/out"'
-  speak "Quit."
-  check "saying Quit closes Freefall" 4 '! kill -0 $WINDOW 2>/dev/null'
-  check "its listener goes too" 4 'listener_gone "$RUN"'
-  check "nothing is left in the state folder" 2 '[[ ! -d $RUN && ! -e $D/state/listener ]]'
+  talk "$odd"
+  check "Freefall is marked busy while a task runs, with its process ID" 4 '[[ -e $RUN/busy && $(<"$RUN/busy") == $WINDOW ]]'
+  check "a spoken task reaches the AI word for word" 4 '[[ "$(<"$D/tasks")" == "$odd" ]]'
+  check "Freefall is free again afterwards" 6 'free'
+  check "the window shows what was said" 1 'shows "🎤 $odd"'
+  check "the AI can only use your plan's login, no API key or other account" 1 '[[ -s $D/env ]] && ! grep -qE "^(ANTHROPIC_|CLAUDE_CODE_USE_|CODEX_)" "$D/env"'
+  says "Stop."; check "saying Stop when nothing runs starts nothing" 3 'shows "Nothing is running." && (( $(tasks) == 1 ))'
+  says "Quit."; check "saying Quit closes Freefall" 4 'gone $WINDOW'
+  check "its listener goes too" 5 '! pgrep -f "$D/state" > /dev/null'
+  check "nothing is left in the state folder" 2 '[[ ! -d $RUN && ! -e $D/state/listener && ! -e $D/state/listening ]]'
+)
+
+talking_part() (   # talking while a task runs
+  open_window talking
+  types "wait for the report"; within 6 'shows "Working on it."'
+  types "typed meanwhile"
+  talk "Make it short."
+  check "the listening box opens during a task" 3 'heard "opened (hold) during a task"'
+  check "what you say interrupts the AI, and it goes on with that" 6 '[[ $(sed -n 2p "$D/tasks") == "$INTERRUPTED Make it short." ]]'
+  check "it still knows the conversation" 1 'grep -qx -- --resume "$D/args" && grep -qx talk-1 "$D/args"'
+  check "a line typed during the task comes after that" 6 '[[ $(sed -n 3p "$D/tasks") == "typed meanwhile" ]]'
+  within 6 'free && (( $(grep -c "✅" "$D/out") == 2 ))'
+  check "the window shows your words, without the note for the AI" 1 'shows "🎤 Make it short." && ! shows "interrupted you"'
+  check "it doesn't look like an error or an emergency stop" 1 '! grep -qiE "stopp|error|✖" "$D/out" "$D/captions"'
+)
+
+stopping_part() (   # stopping by voice, in the window and with the emergency stop
+  open_window stopping
+  for word in "Stop." "never mind!" "CANCEL"; do
+    types "wait $word"; within 6 '[[ $(last_task) == *"wait $word" ]] && grep -q "live Working" "$D/captions"'
+    says "$word"; check "\"$word\" stops the task and starts nothing" 6 'shows "Stopping: you said \"$word\"" && [[ $(captions | tail -n 1) == "end ■ Stopped: you said \"$word\"" ]] && free && [[ $(last_task) == *"wait $word" ]]'
+    : > "$D/captions"
+  done
+  types "wait again"; within 6 '[[ $(last_task) == "$STOPPED wait again" ]]'
+  check "the next task tells the AI that the stop is over" 1 '[[ $(last_task) == "$STOPPED wait again" ]] && grep -qx talk-1 "$D/args"'
+  types "typed too late"; types "and this"; sleep 0.2
+  print "Esc held down" > "$RUN/STOP"; says "Now the news."
+  check "after an emergency stop, a spoken task still runs" 6 '[[ $(last_task) == "$STOPPED Now the news." ]]'
+  within 6 'free'; types "/new"; types "fresh start"
+  check "but what was typed during the task doesn't" 6 'shows "What you typed during the task was dropped." && [[ $(tail -n 2 "$D/tasks") == "$STOPPED Now the news."$'\''\n'\''"fresh start" ]]'
+  check "/new starts a conversation without the old one" 1 '! grep -qx talk-1 "$D/args"'
+)
+
+questions_part() (   # the AI asks something in a dialog, and you say the answer
+  open_window questions --no-captions
+  types "ask me"; within 6 'shows "Working on it."'
+  says "No."; check "a spoken answer reaches the AI as the answer" 6 '[[ $(last_task) == "$ANSWER No." ]]'
+  within 6 'free'; types "wait a bit"; within 6 '(( $(grep -c "Working on it." "$D/out") == 2 ))'
+  says "Hurry up."; check "an old question doesn't count any more" 6 '[[ $(last_task) == "$INTERRUPTED Hurry up." ]]'
+  within 6 'free'; types "ask again"; within 6 '(( $(grep -c "Working on it." "$D/out") == 3 ))'
+  says "Cancel."; check "\"cancel\" is not an answer: it stops the task" 6 'shows "you said \"Cancel.\"" && free && [[ $(last_task) == "ask again" ]]'
+)
+
+ends_part() (   # tasks that end in unusual ways
+  open_window ends
+  types "slowly open the mail"; within 6 '(( $(tasks) == 1 ))'
+  says "And read it."; check "if the AI hadn't read the task yet, it hears about it" 6 '[[ $(last_task) == "(I interrupted you to say this. You hadn'\''t read my message before it yet: \"slowly open the mail\") And read it." ]]'
+  within 6 'free'; types "trail off"; check "a caption doesn't stay if the AI ends without a result" 6 'captions | grep -qx "end The end is missing."'
+  within 6 'free'; types "drag it"; within 6 '[[ -s $D/other\ window ]] && shows "Working on it."'
+  says "stop"; check "a tool server that is left behind can still let go of the mouse button" 6 '[[ -s $D/let\ go && $(<"$D/let go") == "freefall-run-$WINDOW" ]] && free'
+  other=$(<"$D/other window"); check "and the one of another Freefall is left alone" 1 '! gone $other && ! pgrep -f "freefall-run-$WINDOW\$" > /dev/null'
+  kill -KILL $other
+  exec 3>&-; check "Freefall closes at the end of the input" 5 'gone $WINDOW'
 )
 
 typed_part() (   # in a real terminal, where half a line waits for Return
-  zmodload zsh/zpty || exit 1
-  D="$T/typed"; prepare
-  zpty -b W "${(j: :)${(@q)command}} > ${(q)D}/out 2>&1"
-  wait_for_window
-  zpty -w -n W "typed ta"; sleep 0.5
-  speak "spoken first"
-  check "a spoken task runs while a line is half typed" 4 '[[ "$(<"$D/tasks")" == "spoken first" ]]'
-  within 6 '[[ ! -e $RUN/busy ]]'
-  zpty -w W "sk"
-  check "the half-typed line then arrives whole" 4 '[[ "$(tail -n 1 "$D/tasks")" == "typed task" ]]'
-  within 6 '[[ ! -e $RUN/busy ]]'
-  zpty -w W ""; zpty -w W "/quit"
-  check "typing /quit closes Freefall" 4 '! zpty -t W 2>/dev/null'
-  check "an empty line isn't sent as a task" 1 '(( $(wc -l < "$D/tasks") == 2 ))'
+  open_terminal typed --no-captions
+  zpty -w -n W "typed ta"; within 4 'zpty -r -t W seen "*typed ta"'
+  says "spoken first"
+  check "a spoken task runs while a line is half typed" 5 '[[ "$(<"$D/tasks")" == "spoken first" ]]'
+  within 6 'free'; check "the terminal then shows the half-typed line again" 3 'zpty -r -t W seen "*typed ta"'
+  types "sk"; check "and it arrives whole" 4 '[[ $(last_task) == "typed task" ]]'
+  within 6 'free'; types ""; types "- wait"; within 6 'shows "Working on it."'
+  check "a task may start with a dash, and an empty line isn't one" 1 '[[ $(last_task) == "- wait" ]] && (( $(tasks) == 3 ))'
+  zpty -w W "too late"; zpty -w -n W "half a li"; sleep 0.2; zpty -w -n W $'\x03'
+  check "Ctrl+C stops the task" 5 'shows "Stopped." && free'
+  types "help"; check "what was typed before that is gone, also half a line" 5 '[[ $(last_task) == "$STOPPED help" ]] && (( $(tasks) == 4 ))'
+  within 6 'free'; types "/quit"; check "typing /quit closes Freefall" 5 'gone $WINDOW'
 )
 
 piped_part() (
-  D="$T/piped"; prepare
-  print -r -- $'first task\nsecond task' | $command > "$D/out" 2>&1 &
+  prepare piped --no-captions --no-voice
+  print -rn -- $'first task\nsecond task' | $command > "$D/out" 2>&1 &
   WINDOW=$!
-  check "piped-in tasks run one after another" 10 '[[ "$(<"$D/tasks")" == $'\''first task\nsecond task'\'' ]]'
-  check "Freefall closes at the end of the input" 5 '! kill -0 $WINDOW 2>/dev/null'
+  check "piped-in tasks run one after another, also the last line without a line end" 10 '[[ "$(<"$D/tasks")" == $'\''first task\nsecond task'\'' ]]'
+  check "Freefall closes at the end of the input" 5 'gone $WINDOW'
+  prepare "no input" --no-captions --no-voice
+  $command <&- > "$D/out" 2>&1 & WINDOW=$!
+  check "it also closes if it has no input at all" 6 'gone $WINDOW && shows /quit'; kill $WINDOW 2>/dev/null
+)
+
+one_task_part() (   # freefall "task": both AIs
+  for brain in claude gpt; do (
+    prepare "one $brain" --$brain; words="wait for the secret $brain word"
+    $command "$words" > "$D/out" 2>&1 < /dev/null & WINDOW=$!
+    within 8 'shows "Working on it."'; RUN=($D/state/run.*); RUN=$RUN[1]; running=$(ps -axww -o command=)
+    check "$brain: a single task marks Freefall as busy too" 1 '[[ $(<"$RUN/busy") == $WINDOW ]]'
+    check "$brain: the AI's command line doesn't show the task" 1 '[[ $(last_task) == "$words" ]] && ! grep -q secret "$D/args" && (( $(grep -c "secret $brain word" <<<"$running") == 1 ))'
+    check "$brain: its tools know when you speak" 1 'grep -F FREEFALL_LISTENING_FILE "$D/args" | grep -qF "$D/state/listening"'
+    kill -INT $WINDOW; wait $WINDOW; code=$?
+    check "$brain: Ctrl+C ends it, and nothing is left" 5 '(( code == 130 )) && [[ ! -d $RUN ]] && gone $(<"$D/brains") && ! pgrep -f "$D/state" > /dev/null'
+  ) done
+  prepare "one failed"; $command "fail" > "$D/out" 2>&1 < /dev/null; code=$?
+  check "an error of the AI's command ends with its code and a caption" 1 '(( code == 3 )) && shows "exited with an error (code 3)" && captions | grep -q "^end ✖"'
 )
 
 two_windows_part() (
   D="$T/two"; mkdir -p "$D/a" "$D/b"
-  export FREEFALL_LISTEN_NO_MIC=1
+  export FREEFALL_LISTEN_TEST=1
   sleep 40 & a=$!
   sleep 40 & b=$!
-  osascript -l JavaScript "$F/lib/listen.js" "$D/a" $a "$D/owner" 2> "$D/a.log" &
+  osascript -l JavaScript "$A/lib/listen.js" "$D/a" $a "$D/owner" 2> "$D/a.log" &
   within 5 'grep -q ready "$D/a.log"'
-  osascript -l JavaScript "$F/lib/listen.js" "$D/b" $b "$D/owner" 2> "$D/b.log" &
-  check "a second window gets both voice keys" 5 'grep -q "ready.*F18.*Cmd+Comma" "$D/b.log"'
+  osascript -l JavaScript "$A/lib/listen.js" "$D/b" $b "$D/owner" 2> "$D/b.log" &
+  check "a second window gets all shortcuts" 5 'grep -q "ready.*right Shift.*right Control.*Cmd+Comma" "$D/b.log"'
   check "the first window gives them up" 4 'grep -q another "$D/a.log"'
   rm -rf "$D/b"
-  check "the first window gets both back when the second closes" 5 '(( $(grep -c "ready.*F18.*Cmd+Comma" "$D/a.log") == 2 ))'
+  check "the first window gets them back when the second closes" 5 '(( $(grep -c "ready.*right Shift.*right Control.*Cmd+Comma" "$D/a.log") == 2 ))'
   kill $a $b 2>/dev/null
-  check "a listener leaves when its Freefall is gone" 4 'listener_gone "$D/a"'
+  check "a listener leaves when its Freefall is gone" 4 '! pgrep -f "listen.js $D/a" > /dev/null'
 )
 
-killed_part() (
-  D="$T/killed"; open_window
-  kill -KILL $WINDOW
-  check "the listener leaves even if Freefall is killed" 4 'listener_gone "$RUN"'
+leaving_part() (   # every way out, at the prompt and during a task: is everything gone?
+  leave() (   # leave "WAY" HOW [during a task]
+    open_terminal "leaving $1"; [[ -n $3 ]] && { types "wait"; within 8 '[[ -s $D/brains ]] && grep -q "live Working" "$D/captions"'; }
+    case $2 in
+      HUP|TERM|KILL) kill -$2 $WINDOW ;;
+      close) zpty -d W ;;
+      *) zpty -w -n W "$2" ;;
+    esac
+    if [[ $2 == KILL ]]; then check "$1: the listener and the captions leave" 6 'gone $WINDOW && ! pgrep -f "(listen|captions).js $D/state" > /dev/null'; kill $(<"$D/brains"); return; fi
+    check "$1: everything is gone" 8 'gone $WINDOW && ! pgrep -f "$D/state" > /dev/null && [[ ! -d $RUN && ! -e $D/state/listener ]] && { [[ ! -s $D/brains ]] || gone $(<"$D/brains"); } && [[ $(captions | tail -n 1) == hide ]]'
+  )
+  for way in "typing quit" "Ctrl+C" "Ctrl+D" "closing the window" "a hangup" "terminate" {"closing the window","a hangup","terminate","a crash"}" during a task"; do
+    slot
+    case $way in
+      typing*) how=$'quit\n' ;; Ctrl+C) how=$'\x03' ;; Ctrl+D) how=$'\x04' ;; closing*) how=close ;;
+      *hangup*) how=HUP ;; terminate*) how=TERM ;; *crash*) how=KILL ;;
+    esac
+    leave "$way" "$how" ${(M)way:#*task} &
+  done
+  wait
 )
 
-parts=(spoken typed piped two_windows killed) expected=19
+parts=(spoken talking stopping questions ends typed piped one_task two_windows leaving) expected=64
 (( $# )) && parts=("$@") expected=0
-for part in $parts; do ${part}_part > "$T/$part.result" 2>&1 & done
+for part in $parts; do
+  slot; [[ $part == leaving ]] && wait   # that part starts up to 3 windows by itself
+  ${part}_part > "$T/$part.result" 2>&1 &
+done
 wait
 for part in $parts; do print -r -- "[$part]"; cat "$T/$part.result"; done
 if grep -q '^FAIL' "$T"/*.result; then
   print "FAIL"
-  for log in "$T"/*/out "$T"/*/state/listen.log "$T"/two/*.log; do print -r -- "--- ${log#$T/}"; tail -n 15 "$log"; done
+  for log in "$T"/*/{out,tasks,captions,state/listen.log} "$T"/two/*.log; do [[ -s $log ]] && { print -r -- "--- ${log#$T/}"; tail -n 15 "$log"; }; done
   exit 1
 fi
 passed=$(cat "$T"/*.result | grep -c '^ok')
-(( passed > 0 && (expected == 0 || passed == expected) )) && print "PASS" || { print "FAIL: some checks didn't run"; exit 1; }
+(( passed > 0 && (expected == 0 || passed == expected) )) && print "PASS" || { print "FAIL: $passed checks ran, not $expected"; exit 1; }
