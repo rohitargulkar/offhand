@@ -275,7 +275,35 @@ leaving_part() (   # every way out, at the prompt and during a task: is everythi
   wait
 )
 
-parts=(spoken talking stopping questions ends typed piped one_task two_windows leaving) expected=64
+# A stand-in for lib/ears: it "hears" the lines that a test puts into $D/hears, and writes down what it is told.
+cat > "$T/ears" <<'EOF'
+#!/bin/zsh
+zmodload zsh/system; print -r -- "start $*" >> "$D/told"; print ready
+while true; do
+  sysread -t 0.05 part
+  case $? in 0) print -rn -- "$part" >> "$D/told"; [[ $part == *quit* ]] && break ;; 5) break ;; esac
+  [[ -e $D/hears ]] && mv "$D/hears" "$D/heard" && cat "$D/heard"
+done
+print closed
+EOF
+chmod +x "$T/ears"
+hears() { print -r -- "$1"$'\t'"$2" > "$D/hears.tmp" && mv "$D/hears.tmp" "$D/hears"; within 3 '[[ ! -e $D/hears ]]'; }
+
+hands_free_part() (   # talking without holding a key
+  export FREEFALL_EARS=$T/ears
+  open_window hands_free --hands-free
+  check "--hands-free listens right away" 5 'heard "hands-free: listening"'
+  hears prompt "Open the news."; check "what you said reaches the AI when you pause" 5 '[[ $(last_task) == "Open the news." ]] && shows "🎤 Open the news."'
+  within 6 'free'; hears prompt "wait for me"; within 6 '[[ $(last_task) == "wait for me" ]] && grep -q "live Working" "$D/captions"'
+  hears prompt "Now the weather."; sleep 1; check "what you say during a task doesn't interrupt it" 1 '[[ $(last_task) == "wait for me" ]] && ! free'
+  hears stop "Stop."; check "but \"stop\" stops it, and drops the rest" 5 'shows "Stopping: you said \"stop\"" && free && sleep 0.6 && [[ $(last_task) == "wait for me" ]]'
+  hears prompt "wait again"; within 6 '[[ $(last_task) == "$STOPPED wait again" ]]'; box press
+  check "Cmd+Comma stops the task and switches the microphone off" 6 'shows "you switched hands-free mode off" && heard "the microphone is off" && free'
+  types "/pause 3"; types "/hands-free"; check "/hands-free switches it on again, with the new /pause" 6 'grep -qx -- "start --pause 3" "$D/told"'
+  types "/quit"; check "closing Freefall switches the microphone off" 6 'gone $WINDOW && ! pgrep -f "$T/ears" > /dev/null'
+)
+
+parts=(spoken talking stopping questions hands_free ends typed piped one_task two_windows leaving) expected=71
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   slot; [[ $part == leaving ]] && wait   # that part starts up to 3 windows by itself

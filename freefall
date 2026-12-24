@@ -32,6 +32,7 @@ fake_screen=""
 case ${(L)${FREEFALL_CAPTIONS:-1}} in 0|off|no|false) captions=0 ;; *) captions=1 ;; esac
 case ${(L)${FREEFALL_VOICE:-1}} in 0|off|no|false) voice=0 ;; *) voice=1 ;; esac
 interactive=0
+hands_free=0
 SESSION_ID="" SESSION_BRAIN="" BRAIN_PID="" ACCOUNT="" RUN=""
 SPOKEN=0 SAID="" NOTE=""          # is this task spoken? what you said during a task; what the AI should know about that
 
@@ -55,18 +56,23 @@ Freefall (local): an AI that sees your screen and uses your mouse and keyboard.
   freefall --claude "task"    use Claude (your claude.ai login), the default
   freefall -m MODEL "task"    choose a model, e.g. -m sonnet (Claude) or a GPT model name
   freefall --no-captions      don't show the AI's words as captions on the screen
+  freefall --hands-free       start listening right away: just talk, and pause when you're done
+  freefall --pause 3          hands-free: how many seconds of silence end what you say (now $(pause_length))
+  freefall --shortcut on      let Cmd+Comma start Freefall too when no window is open (off: undo, status: check)
   freefall --mic-key on       talk with the 🎤 key too: hold 🎤, talk, let go (off: undo, status: check)
-  freefall --no-voice         no listening box and no shortcuts in this window
+  freefall --no-voice         no listening and no shortcuts in this window
   freefall --doctor           check logins and macOS permissions
 
 Stop a running task at any time: slam the mouse into the TOP-LEFT corner of the
 screen, hold Esc for half a second, or press Ctrl+C in this window.
 
 In interactive mode you can also talk, in any app, even while a task is running:
-  hold Cmd + Right Shift, talk, let go        or    press Cmd+Comma, talk, press it again
-Esc cancels. What you say during a task interrupts it, and the AI goes on with what you said.
-Just "stop", "cancel" or "never mind" stops the task. /voice opens the listening box from here.
-/gpt and /claude switch brains, /new starts a fresh conversation, /quit exits.
+  Hold Cmd + Right Shift, talk, let go. Esc cancels. What you say during a task interrupts it, and
+  the AI goes on with what you said. /voice opens the listening box from here.
+  Hands-free: press Cmd+Comma, then just talk. Each pause sends what you said. During a task, that
+  waits until the task is done. Press Cmd+Comma again to turn everything off, or type /hands-free.
+Just "stop", "cancel" or "never mind" stops the task.
+/gpt and /claude switch brains, /new starts a fresh conversation, /pause 3 sets the pause, /quit exits.
 EOF
 }
 
@@ -120,6 +126,18 @@ check_permissions() {
   return 1
 }
 
+doctor_ears() {   # hands-free mode: the speech model and the microphone. The first time, this takes a few seconds.
+  local r=$("$LIB/ears" --check 2>/dev/null)
+  case $r in
+    *problem$'\t'*) say "  ${c_yellow}!${c_off} ${${r#*problem$'\t'}%%$'\n'*}" ;;
+    *"model: missing"*) say "  ${c_yellow}!${c_off} Hands-free: not available, because this Mac doesn't have the speech model for English. You can still hold Cmd + Right Shift to talk." ;;
+    *"microphone: not allowed"*) say "  ${c_yellow}!${c_off} Hands-free: the microphone isn't allowed -> System Settings > Privacy & Security > Microphone: turn on $(term_app)" ;;
+    *"not asked yet"*) say "  ${c_green}✓${c_off} Hands-free: ready. The first time, macOS asks whether $(term_app) may use the microphone." ;;
+    *"microphone: allowed"*) say "  ${c_green}✓${c_off} Hands-free: ready" ;;
+    *) say "  ${c_yellow}!${c_off} Hands-free: can't listen. Cmd+Comma opens the listening box instead." ;;
+  esac
+}
+
 doctor() {
   say "${c_bold}Freefall doctor${c_off}"
   local a
@@ -130,6 +148,7 @@ doctor() {
   elif a=$(codex_account); then say "  ${c_green}✓${c_off} ChatGPT: $a"
   else say "  ${c_yellow}!${c_off} ChatGPT: not signed in → run: \"$CODEX_BIN\" login"; fi
   /usr/bin/osascript -l JavaScript "$LIB/mac-mcp.js" --doctor
+  doctor_ears
   say "  ${c_dim}Permissions belong to the app this runs in ($(term_app)). After changing them, quit and reopen it.${c_off}"
 }
 
@@ -271,6 +290,20 @@ open_listener() {   # /voice: open the listening box without a shortcut
   say "The listening box didn't open. Its log is $STATE/listen.log"
 }
 
+pause_length() { local p; [[ -s $STATE/pause ]] && read -r p < "$STATE/pause"; print -r -- "${p:-2} seconds"; }
+
+set_pause() {   # hands-free: how long a silence ends what you say. Open windows notice the new value by themselves.
+  local p=${1//,/.}
+  [[ $p == (<->|<->.<->) ]] && (( p >= 0.5 && p <= 10 )) || { say "Give the pause in seconds, from 0.5 to 10, e.g. 3. It is $(pause_length) now."; return 2; }
+  mkdir -p "$STATE" && print -r -- "$p" > "$STATE/pause.tmp" && mv -f "$STATE/pause.tmp" "$STATE/pause" || return 1
+  say "Hands-free: a silence of $(pause_length) now ends what you say."
+}
+
+toggle_hands_free() {
+  (( voice )) || { say "Voice is off in this window (--no-voice)."; return; }
+  print talk > "$RUN/listen.request"
+}
+
 take_spoken() {   # moves what you said from the listening box's file to SAID; fails if there is nothing
   [[ -s $RUN/voice-task ]] || return 1
   SAID=$(<"$RUN/voice-task")
@@ -400,8 +433,8 @@ banner() {
   say "${c_bold}🪂 Freefall (local)${c_off}  ${c_dim}brain: $(brain_label) · $ACCOUNT${c_off}"
   say "${c_dim}   Type what you want done, one task per line.${c_off}"
   if (( voice )); then
-    say "${c_dim}   Or talk, in any app: hold Cmd + Right Shift, talk, let go. Or press Cmd+Comma, talk, press it again.${c_off}"
-    say "${c_dim}   That works while a task is running too: the AI stops and goes on with what you said.${c_off}"
+    say "${c_dim}   Or talk, in any app: hold Cmd + Right Shift, talk, let go. During a task, the AI goes on with what you said.${c_off}"
+    say "${c_dim}   Hands-free: press Cmd+Comma, then just talk and pause. Press it again to turn everything off.${c_off}"
   fi
   say "${c_dim}   Stop a running task: slam the mouse into the top-left corner, hold Esc, or Ctrl+C here.${c_off}"
   say "${c_dim}   /gpt or /claude switch brains · /new fresh conversation · /quit exit${c_off}"
@@ -424,6 +457,7 @@ print_prompt() { print -n -- "${c_cyan}🪂 ${c_off}"; }
 repl() {
   banner
   local line word note
+  (( hands_free )) && toggle_hands_free
   while true; do
     print_prompt
     [[ -t 0 ]] && stty pendin 2>/dev/null   # the terminal shows a half-typed line again
@@ -441,6 +475,8 @@ repl() {
       /claude) switch_brain claude; continue ;;
       /new|/reset) SESSION_ID="" NOTE=""; say "${c_dim}Fresh conversation.${c_off}"; continue ;;
       /voice|/talk) open_listener; continue ;;
+      /hands-free|/handsfree) toggle_hands_free; continue ;;
+      /pause*) set_pause "${word#/pause}"; continue ;;
       /help|/\?) usage; continue ;;
     esac
     print -r -- $$ > "$RUN/busy"   # tells the listening box that a task is running
@@ -482,6 +518,9 @@ main() {
       --dry-run) dry_run=1 ;;
       --no-captions) captions=0 ;;
       --no-voice) voice=0 ;;
+      --hands-free) hands_free=1 ;;
+      --pause) set_pause "${2:-}"; exit $? ;;
+      --shortcut) "$LIB/freefall-shortcut" "${2:-status}"; exit $? ;;
       --mic-key) "$LIB/freefall-mic-key" "${2:-status}"; exit $? ;;
       --fake-screen) [[ -f ${2:-} ]] || { say "--fake-screen needs an image file"; exit 2; }; fake_screen=${2:A}; shift ;;
       -h|--help) usage; exit 0 ;;

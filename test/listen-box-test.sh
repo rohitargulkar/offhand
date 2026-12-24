@@ -37,13 +37,29 @@ EOJ
 } > "$T/mic/listen.js"
 [[ $(grep -c 'ENV.TEST_BOX + "/' "$T/mic/listen.js") == 3 ]] || print "FAIL  the test no longer fits lib/listen.js" > "$T/stand-ins.result"
 
+# A stand-in for lib/ears, which listens in hands-free mode. It "hears" the lines that a test puts into $D/hears,
+# and writes down what it is told. $D/deaf: it doesn't react any more.
+cat > "$T/ears" <<'EOE'
+#!/bin/zsh
+zmodload zsh/system; print -r -- "start $*" >> "$TEST_BOX/told"; print ready
+while true; do
+  sysread -t 0.05 part
+  case $? in 0) print -rn -- "$part" >> "$TEST_BOX/told"; [[ $part == *quit* && ! -e $TEST_BOX/deaf ]] && break ;; 5) print "end of input" >> "$TEST_BOX/told"; [[ -e $TEST_BOX/deaf ]] && sleep 20; break ;; esac
+  [[ -e $TEST_BOX/hears ]] && mv "$TEST_BOX/hears" "$TEST_BOX/heard" && cat "$TEST_BOX/heard"
+done
+print closed
+EOE
+chmod +x "$T/ears"
+
 seen() { local n=$(grep -cE -- "$1" "$D/log" 2>/dev/null); print ${n:-0}; }   # how often the log says this
+told() { grep -qE -- "$1" "$D/told" 2>/dev/null; }
+hears() { print -r -- "$1"$'\t'"$2" > "$D/hears.tmp" && mv -f "$D/hears.tmp" "$D/hears"; within 2 '[[ ! -e $D/hears ]]'; sleep ${3:-0.1}; }
 within() { local n=$(( $1 * 20 )); while (( n-- > 0 )); do eval "$2" 2>/dev/null && return 0; sleep 0.05; done; return 1; }
 check() { if within 3 "$2"; then print -r -- "ok    $1"; else print -r -- "FAIL  $1"; fi; }
 do_() { print -r -- "$1" > "$R/word.tmp" && mv -f "$R/word.tmp" "$R/listen.request"; within 2 '[[ ! -e $R/listen.request ]]'; sleep ${2:-0.1}; }
 box() {   # box NAME [MS]: a listener with its own state folder $D and run folder $R; Dictation takes MS to start
   D=$T/$1 R=$T/$1/run.a; mkdir -p "$R"; sleep 50 & launcher=$!
-  TEST_BOX=$D TEST_MIC_LANDS=${2:-100} FREEFALL_LISTEN_TEST=1 /usr/bin/osascript -l JavaScript "$js" "$R" $launcher "$D/listener" > /dev/null 2> "$D/log" &
+  TEST_BOX=$D TEST_MIC_LANDS=${2:-100} FREEFALL_EARS=$ears FREEFALL_LISTEN_TEST=1 /usr/bin/osascript -l JavaScript "$js" "$R" $launcher "$D/listener" > /dev/null 2> "$D/log" &
   within 5 '(( $(seen ready) ))' || print "FAIL  $1: the listener didn't start"
 }
 leave() { kill $launcher 2>/dev/null; check "$1: the listener leaves when Freefall does, and cleans up" '! pgrep -f "listen.js.* $R " > /dev/null && [[ ! -e $D/listener && ! -e $D/listening ]]'; }
@@ -121,6 +137,58 @@ dictation_focus_part() (   # another window takes the keyboard
   mic_off "the microphone is off after each of these"
   leave dictation_focus
 )
+on() { rm -f "$D/told"; do_ "$1" 0.2; do_ release; within 3 'told "^start"'; sleep 0.8; }   # switches hands-free mode on
+off() { check "$1" '(( $(seen "the microphone is off") == '$2' ))'; }   # has it gone off, this many times by now?
+hands_free_part() (
+  ears=$T/ears; box hands_free
+  do_ press; check "Cmd+Comma switches hands-free conversation on, without the box" '(( $(seen "hands-free: listening") == 1 && $(seen opened) == 0 )) && told "^start --pause 2$" && (( $(seen "sign: .*Listening") == 1 ))'
+  do_ release; hears words "open the calc"; check "the sign shows the words as you speak" '(( $(seen "sign: .*“open the calc”") == 1 )) && [[ ! -e $R/voice-task ]]'
+  hears prompt "Open the calculator."; check "a pause sends them, and the AI's tools aren't held up" '[[ "$(<"$R/voice-task")" == "Open the calculator." && ! -e $D/listening ]]'
+  rm -f "$R/voice-task"; print $launcher > "$R/busy"; check "during a task the sign says that the AI is thinking" 'told "^working on$" && (( $(seen "sign: .*Thinking") >= 1 ))'
+  print "2026-01-01T00:00:00Z DO  click at (1, 2)" >> "$R/actions.log"; check "and when it acts" '(( $(seen "sign: .*Acting") >= 1 ))'
+  hears prompt "Add two and three."; hears prompt "Then read it to me." 0.4
+  check "what you say during a task waits for the end of it" '[[ ! -e $R/voice-task ]] && (( $(seen "sign: .*next: “Add two and three. Then read it to me.”") >= 1 ))'
+  rm -f "$R/busy"; check "and is the next prompt then" '[[ "$(<"$R/voice-task")" == "Add two and three. Then read it to me." ]] && told "^working off$"'
+  rm -f "$R/voice-task"; print $launcher > "$R/busy"; within 2 '(( $(grep -c "working on" "$D/told") == 2 ))'
+  hears prompt "And open Mail."; hears stop "stop"; check "\"stop\" stops the task at once" '[[ "$(<"$R/voice-task")" == stop ]]'
+  rm -f "$R/voice-task" "$R/busy"; sleep 0.4; check "and drops what was waiting" '[[ ! -e $R/voice-task ]]'
+  print $launcher > "$R/busy"; print '2026-01-01T00:00:00Z ASK Delete "report.pdf"?\nIt cannot be undone.' >> "$R/actions.log"
+  check "when the AI asks something, the sign says so" '(( $(seen "sign: .*asking you") >= 1 ))'
+  hears prompt "Yes."; rm -f "$R/busy"; sleep 0.4; check "a voice never answers a question in hands-free mode" '[[ ! -e $R/voice-task ]] && (( $(seen "not sent, a question is open") == 1 ))'
+  hears sound on; check "while sound is playing, the sign says how to begin" '(( $(seen "sign: .*begin with “Freefall”") >= 1 ))'
+  print 3.5 > "$D/pause"; check "a new pause length counts at once" 'told "^pause 3.5$"'
+  leave hands_free; check "the microphone goes off when Freefall does" 'told "^(quit|end of input)$" && ! pgrep -P 1 -f "$T/ears" > /dev/null'
+)
+hands_free_off_part() (
+  ears=$T/ears; box hands_free_off
+  on "tap mic"; do_ "hold mic" 0.3; check "you can still hold a key to talk, and it isn't heard twice" '(( $(seen "opened \(hold\)") == 1 )) && told "^mute on$"'
+  do_ "say turn it up" 0.2; do_ "let go"; check "afterwards it listens again" '[[ "$(<"$R/voice-task")" == "turn it up" ]] && told "^mute off$"'
+  rm -f "$R/voice-task"; do_ press; do_ release; off "Cmd+Comma switches the microphone off" 1; check "and says so" 'told "^quit$" && (( $(seen "sign: .*microphone is off") == 1 )) && [[ ! -e $R/STOP && ! -e $R/ears ]]'
+  on press; print $launcher > "$R/busy"; hears prompt "And then this."; do_ press; do_ release; off "during a task too" 2
+  check "and that stops the task, with nothing left to do" '[[ "$(<"$R/STOP")" == *"hands-free mode off" ]] && rm -f "$R/busy" "$R/STOP" && sleep 0.4 && [[ ! -e $R/voice-task ]]'
+  on press; print $launcher > "$R/busy"; print 'you said "stop"' > "$R/STOP"; sleep 0.5; check "after a spoken stop it goes on listening" '(( $(seen "the microphone is off") == 2 ))'
+  rm -f "$R/STOP"; sleep 0.3; print "mouse moved to the top-left corner" > "$R/STOP"; off "the emergency stop switches the microphone off as well" 3
+  rm -f "$R/busy"; on press; check "an old stop doesn't matter when you switch it on again" '(( $(seen "hands-free: on") == 4 && $(seen "the microphone is off") == 3 ))'
+  : > "$D/deaf"; do_ press; do_ release; off "it is ended by force if it doesn't react" 4; rm -f "$D/deaf"
+  on press; hears problem "The microphone isn't allowed."; check "a problem is shown, and switches it off" '(( $(seen "sign: .*isn.t allowed") == 1 && $(seen "the microphone is off") == 5 ))'
+  do_ press; do_ release; check "from then on, Cmd+Comma opens the box" '(( $(seen "opened \(press\)") == 1 ))'
+  do_ esc; leave hands_free_off
+)
+hands_free_stop_part() (   # the emergency stop while no task runs, or when one is just about to start
+  ears=$T/ears; box hands_free_stop
+  corner="pointer 1 $(( $(/usr/bin/osascript -l JavaScript -e 'ObjC.import("Cocoa"); Number($.NSScreen.screens.objectAtIndex(0).frame.size.height)') - 1 ))"
+  do_ "$corner"; on press; check "a pointer that is still in the corner doesn't count" '(( $(seen "sign: .*Listening") == 1 && $(seen "hands-free: off") == 0 ))'
+  do_ "pointer 300 300" 0.2; hears prompt "Open Mail." 0; do_ "$corner" 0; print $launcher > "$R/busy"
+  check "moving it there drops what you have just said" '[[ ! -e $R/voice-task ]] && (( $(seen "hands-free: heard 10") == 1 ))'
+  check "stops the task if that was just about to start" '[[ "$(<"$R/STOP")" == "mouse moved to the top-left corner" ]]'
+  off "and switches the microphone off" 1; rm -f "$R/busy" "$R/STOP"; do_ "pointer 300 300"
+  on press; do_ "hold esc" 0; do_ "let go of esc" 0.5; check "a short press of Esc doesn't" '(( $(seen "hands-free: off") == 1 ))'
+  do_ "hold esc"; off "holding Esc does" 2; do_ "let go of esc"
+  on press; mkdir "$D/run.b"; sleep 50 & other=$!; print $other > "$D/run.b/busy"; hears prompt "Open Notes." 0.3
+  check "while another Freefall window works on a task, what you say waits" '[[ ! -e $R/voice-task ]] && (( $(seen "sign: .*Another Freefall window is working") == 1 ))'
+  kill $other; wait $other 2>/dev/null; check "and is sent when that has ended" '[[ "$(<"$R/voice-task")" == "Open Notes." ]]'
+  leave hands_free_stop
+)
 press_part() (
   box press
   do_ press; do_ release; check "pressing the other shortcut opens the box, and it stays open" '(( $(seen "opened \(press\)") == 1 && $(seen "sent|cancelled|nothing") == 0 ))'
@@ -143,15 +211,16 @@ task_part() (
   leave task
 )
 two_windows_part() (
-  box two; first=$launcher A=$R
+  ears=$T/ears; box two; first=$launcher A=$R; on press
   R=$D/run.z; mkdir "$R"; sleep 50 & second=$!
   FREEFALL_LISTEN_TEST=1 /usr/bin/osascript -l JavaScript "$js" "$R" $second "$D/listener" > /dev/null 2> "$D/log2" &
   check "a second window takes the keys" 'grep -q "ready.*right Shift.*right Control.*Cmd+Comma" "$D/log2" && (( $(seen "another Freefall window has the keys") == 1 ))'
+  off "hands-free mode in the first one goes off then" 1
   R=$A; do_ typed; check "/voice in the first window gets them back" 'grep -q "another Freefall window has the keys" "$D/log2" && (( $(seen ready) == 2 ))'
   kill $first $second 2>/dev/null; check "both leave" '! pgrep -f "$D/run" > /dev/null'
 )
 
-parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus press task two_windows) expected=51
+parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off hands_free_stop press task two_windows) expected=89
 for part in $parts; do ${part}_part > "$T/$part.result" 2>&1 & done; wait
 for part in $parts; do print -r -- "[$part]"; cat "$T/$part.result"; done
 if grep -q '^FAIL' "$T"/*.result; then for log in "$T"/*/log "$T"/two/log2; do print -r -- "--- ${log#$T/}"; cat "$log"; done; print FAIL; exit 1; fi
