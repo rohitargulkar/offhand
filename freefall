@@ -36,7 +36,7 @@ hands_free=0
 SESSION_ID="" SESSION_BRAIN="" BRAIN_PID="" ACCOUNT="" RUN=""
 LISTENER="" LISTENER_SINCE=0 LISTENER_CRASHES=0
 PICKED=0 HANDLED=0 GOES_ON="" WHY=""   # when the current task was read, and the last stop dealt with; whether it follows an interrupted one
-TASKS=0 STEPS=0 PICTURES=0 SINCE=0 SIZE=0 LAST=0 PAUSED=0 LONG=0 TALK=""   # used in this window; steps since you last let it go on; what was said
+TASKS=0 STEPS=0 PICTURES=0 SINCE=0 SIZE=0 LAST=0 PAUSED=0 LONG=0 AFRESH=0 TALK=""   # used in this window; steps since you last let it go on; what was said
 FRESH_ABOVE=${FREEFALL_FRESH_ABOVE:-40000}   # tokens; in a longer conversation, each step costs more for the old pictures than for the new
 SPOKEN=0 SAID="" NOTE=""          # is this task spoken? what you said during a task; what the AI should know about that
 
@@ -299,7 +299,9 @@ check_listener() {   # start it again if it has crashed: without it, the keys an
   LISTENER=""
   (( SECONDS - LISTENER_SINCE > 60 )) && LISTENER_CRASHES=0
   if (( ++LISTENER_CRASHES <= 3 )); then start_listener   # but not over and over
-  else say "${c_yellow}Listening stopped working in this window.${c_off} You can still type. Restarting Freefall may help; the log is $STATE/listen.log"; fi
+  else say "${c_yellow}Listening stopped working in this window.${c_off} You can still type. Restarting Freefall may help; the log is $STATE/listen.log"
+    [[ -s $STATE/mic ]] && say "${c_yellow}The microphone may still be on.${c_off} If you see the orange dot at the top of the screen, press Esc or the Dictation key."
+  fi
 }
 
 open_listener() {   # /voice: open the listening box without a shortcut
@@ -398,8 +400,12 @@ remember() {   # remember TASK HOW_IT_ENDED: word for word, for start_afresh
   TALK+="${TALK:+$nl}User: $1$nl${dialogs:+$dialogs$nl}You: $answer"
 }
 start_afresh() {   # a long conversation: begin a new one that knows everything you said, but without the old pictures
-  [[ -n $SESSION_ID && $SESSION_BRAIN == $brain && -z $NOTE && -n $TALK ]] || return 0
-  (( SIZE > FRESH_ABOVE && ${#TALK} < 30000 )) || return 0   # never shortened: rather go on as before
+  [[ -z $NOTE && -n $TALK ]] || return 0
+  if [[ -n $SESSION_ID && $SESSION_BRAIN == $brain ]]; then
+    AFRESH=0
+    (( SIZE > FRESH_ABOVE && ${#TALK} < 30000 )) || return 0   # never shortened: rather go on as before
+  else (( AFRESH )) || return 0; fi   # the last fresh start failed before the AI had read it, e.g. without internet: tell it again
+  AFRESH=1
   NOTE="(Our conversation got long, so it starts afresh. You no longer see the old screenshots, but here is all that was said, word for word. Every rule and limit from the user still counts. A yes in a dialog counted only for what it was about."$'\n'"$TALK"$'\n'"Here is the next message.) "
   SESSION_ID="" SIZE=0
 }
@@ -410,8 +416,10 @@ toggle_hands_free() {
 
 take_spoken() {   # moves what you said from the listening box's file to SAID; fails if there is nothing
   [[ -s $RUN/voice-task ]] || return 1
-  SAID=$(<"$RUN/voice-task") PICKED=$EPOCHREALTIME
-  rm -f "$RUN/voice-task"
+  mv -f "$RUN/voice-task" "$RUN/voice-taken" 2>/dev/null || return 1   # the listening box may be adding to it: only one of the two gets it
+  SAID=$(<"$RUN/voice-taken") PICKED=$EPOCHREALTIME
+  rm -f "$RUN/voice-taken"
+  [[ -n $SAID ]]
 }
 note_stop() { local -i ms='EPOCHREALTIME * 1000'; print -r -- "$ms $1" > "$RUN/halted"; }   # also lib/listen.js and lib/watcher.js do this
 stopped_before() {   # did you stop when this task was already on its way? Then it must not begin. Sets WHY.
@@ -499,6 +507,8 @@ run_task() {
         take_spoken && interrupted=1
       fi
     fi
+    # The watcher only ends once there is a stop. If it has crashed, Esc and the corner might no longer work: don't go on without.
+    kill -0 $watcher 2>/dev/null || [[ -e $RUN/STOP ]] || print -r -- "the emergency stop had stopped working" > "$RUN/STOP"
     [[ -e $RUN/STOP ]] && break
     check_listener
     zselect -t 5   # 0.05 s
@@ -581,7 +591,8 @@ switch_brain() {
   local old=$brain
   brain=$1
   if check_brain; then
-    SESSION_ID="" NOTE=""
+    [[ -n $TALK ]] && say "${c_dim}A new conversation: this AI doesn't know what you said before, including any rules.${c_off}"
+    SESSION_ID="" NOTE="" TALK="" SIZE=0 AFRESH=0
     [[ -n $model ]] && { say "${c_dim}(model $model cleared for the new brain)${c_off}"; model=""; }
     say "Brain: $(brain_label) · $ACCOUNT"
   else
@@ -614,7 +625,7 @@ repl() {
       /usage) show_usage; continue ;;
       /limit*) (( SPOKEN )) || set_limit "${line#*limit}"; continue ;;
       /long*) (( SPOKEN )) || set_long "${line#*long}"; continue ;;
-      /new|/reset) SESSION_ID="" NOTE="" TALK="" SIZE=0 PAUSED=0; say "${c_dim}Fresh conversation.${c_off}"; continue ;;
+      /new|/reset) SESSION_ID="" NOTE="" TALK="" SIZE=0 PAUSED=0 AFRESH=0; say "${c_dim}Fresh conversation.${c_off}"; continue ;;
       /voice|/talk) open_listener; continue ;;
       /hands-free|/handsfree) toggle_hands_free; continue ;;
       /pause*) set_pause "${word#/pause}"; continue ;;
@@ -630,7 +641,8 @@ repl() {
     rm -f "$RUN/STOP"
     print -r -- $$ > "$RUN/busy"   # tells the listening box that a task is running
     if stopped_before || { [[ -s $RUN/voice-task ]] && means_stop "$(<"$RUN/voice-task")" && rm -f "$RUN/voice-task" }; then
-      SAID="" GOES_ON="" NOTE=${NOTE/#"(I interrupted you to say this."/"(I had stopped you. The stop is over now, and this is my next message."}
+      (( LONG )) && say "${c_dim}The long job is off again, too. /long allows the next one.${c_off}"
+      SAID="" GOES_ON="" LONG=0 NOTE=${NOTE/#"(I interrupted you to say this."/"(I had stopped you. The stop is over now, and this is my next message."}
       say "${c_yellow}Stopped before it began${c_off} (${WHY:-stop}). Nothing happens until you give another task."
       caption end "■ Stopped: ${WHY:-stop}"
       drop_typed

@@ -187,6 +187,8 @@ How it differs from the real Skydive: this version works screenshot by screensho
 ```bash
 ./test/mcp-smoke.sh          # the mouse, keyboard and screenshot tools, with stand-ins for the real ones (7 s)
 ./test/voice-flow-test.sh    # spoken and typed tasks, stopping and leaving, with a stand-in for the AI (45 s)
+./test/limits-test.sh         # limits, long jobs, fresh starts and stops, in a copy without the listener (40 s)
+./test/refusal-test.sh        # a safety refusal stops a whole test, shown with dummy scripts (15 s)
 ./test/listen-box-test.sh    # the listening box, its keys and hands-free mode, with stand-ins for the microphone (14 s)
 ./test/mic-key-test.sh       # the 🎤 key switch, without changing any key (6 s)
 ./test/captions-test.sh     # how answers become captions, with a see-through window (35 s)
