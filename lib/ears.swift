@@ -1,0 +1,635 @@
+// Freefall's ears: listen the whole time, turn speech into text on this Mac, and notice when a prompt is complete.
+//   ears [--pause SECONDS] [--file AUDIO]...   listen until "quit"; with files, "hear" those instead of the microphone
+//   ears --check                               say whether the speech model is here and the microphone is allowed
+//
+// lib/ears compiles and starts this. Hands-free mode talks to it, one command or event per line:
+//   commands  pause SECONDS, working on|off (only while a task runs is a stop word special), mute on|off, quit.
+//             The end of the input also means quit, so the microphone never stays on after Freefall is gone.
+//   events    ready, words, prompt, stop, dropped, sound, problem, closed; a tab comes before the text.
+//
+// The way of a sound: one channel at 16 kHz (Blocks) -> does it stand out from the room? (Background) -> only
+// then Apple's speech recogniser hears it (Recogniser) -> a prompt, a stop word or nothing (Ears). In a quiet
+// room the recogniser therefore rests, for hours if need be, and noise rarely gets the chance to look like a word.
+//
+// All decisions are made in sound time, not by the clock on the wall: a busy Mac may answer later, but it never
+// cuts anybody off or mixes up two prompts.
+//
+// Nothing that was said is written anywhere but to the standard output.
+// For tests: FREEFALL_EARS_SOUND names a file that stands for another app's sound while it exists, and
+// FREEFALL_EARS_SPEED plays the files that many times faster.
+import AVFoundation
+import CoreAudio
+import Speech
+
+let ENV = ProcessInfo.processInfo.environment
+let RATE = 16000.0
+let SOUND = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: RATE, channels: 1, interleaved: false)!
+let BLOCK = 800                 // samples in a block (0.05 s): the steps in which everything is decided
+let LOOK_BACK = 0.6             // seconds before a sound that the recogniser gets too, so that the first word isn't cut
+let WORD_GAP = 0.2              // a word that may be "stop" counts as complete after this long without a voice
+let PHRASE_GAP = 0.7            // the recogniser is asked for its final words after this long without a voice
+let UNFINISHED = 1.75           // a sentence that sounds unfinished gets this many times the pause
+let AFTER_SOUND = 0.5           // another app's sound may still echo for this long
+let LONGEST = 300.0             // seconds of talk without a pause (a radio, perhaps) after which it's dropped
+
+// MARK: - Words
+
+let STOP = "(?:stop|cancel|never ?mind)"
+let BEFORE_STOP = "(?:(?:okay|ok|no|nope|hey|oh|ah|wait|please|just|now|well|alright|all right|right|uh|um|hmm|so|and|but|yeah|yes|god|sorry|actually|i said|can you|could you|free[ -]?fall)[\\s,.!-]+)*"
+let AFTER_STOP = "(?:[\\s,]+(?:\(STOP)|it|that|this|now|right now|right there|please|everything|working|the task|at once|immediately|free[ -]?fall))*"
+/// "Stop" on its own, or cut off from what follows: that part isn't meant for the next prompt.
+let stopAlone = pattern("^\(BEFORE_STOP)\(STOP)\(AFTER_STOP)\\s*(?:$|[,.;:!?-]+\\s*|(?=\\s(?:open|close|go|do|don't|search|find|show|play|make|write|type|click|use|try|let's|i|i'd|we|you)\\b))")
+/// "Stop the music": it stops too, but the sentence needs its first word.
+let stopFirst = pattern("^\(BEFORE_STOP)\(STOP)\\b")
+let name = pattern("^(?:(?:hey|hi|hello|okay|ok|yo|so|and|um|uh)[\\s,.!]+)*free[ -]?fall\\b[\\s,.;:!?-]*")
+let unfinished = pattern("(?:,|\\b(?:and|or|but|so|because|if|when|while|then|to|the|a|an|of|with|from|for|at|into|my|your|our|their|his|is|are|um|uh|uhm|er|erm|hmm)[\\s.…]*)$")
+let filler = pattern("^(?:(?:um+|uh+|uhm|er+m?|ah+|eh|oh+|h?m+|mhm|uh-huh|mm-hmm|huh)[\\s,.!?…-]*)*$")
+
+func pattern(_ s: String) -> NSRegularExpression { try! NSRegularExpression(pattern: s, options: .caseInsensitive) }
+/// How much of the text the pattern takes up, from its start; nil if it doesn't fit.
+func fits(_ p: NSRegularExpression, _ s: String) -> Int? { p.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)).map { $0.range.upperBound } }
+func rest(_ s: String, after n: Int) -> String { (s as NSString).substring(from: n).trimmingCharacters(in: .whitespaces) }
+func isWord(_ s: String) -> Bool { s.contains { $0.isLetter || $0.isNumber } }
+func capital(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
+
+// MARK: - Events, and the way out
+
+final class Events {
+  private let lock = NSLock()
+  private var over = false
+
+  /// Each line goes out at once and in one piece, whichever thread it comes from. Nothing follows the last one.
+  func send(_ name: String, _ text: String? = nil, last: Bool = false) {
+    lock.lock(); defer { lock.unlock() }
+    guard !over else { return }
+    over = last
+    let line = name + (text.map { "\t" + $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") } ?? "") + "\n"
+    if !line.utf8CString.withUnsafeBytes({ write(1, $0.baseAddress, $0.count - 1) == $0.count - 1 }), !last {
+      over = true; DispatchQueue.global().async { leave(0) }      // nobody reads this any more
+    }
+  }
+}
+
+let events = Events()
+var microphone: Microphone?
+let leaving = NSLock()
+
+/// Every end comes through here, from any thread: the microphone goes off first, then "closed" is the last line.
+func leave(_ code: Int32) -> Never {
+  if !leaving.try() { while true { sleep(1) } }
+  // Should the sound system hang: the end of the process takes the microphone away as well.
+  DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.4) {
+    _ = fcntl(1, F_SETFL, O_NONBLOCK); write(1, "closed\n", 7); _exit(code)
+  }
+  microphone?.close()
+  events.send("closed", last: true)
+  _exit(code)
+}
+
+func fail(_ sentence: String) -> Never { events.send("problem", sentence); leave(1) }
+
+// MARK: - Sound
+
+/// Any sound format in, blocks of one channel at 16 kHz out.
+final class Blocks {
+  private var converter: AVAudioConverter?
+  private var waiting: [Int16] = []
+
+  func add(_ sound: AVAudioPCMBuffer) -> [[Int16]] {
+    if converter?.inputFormat != sound.format {       // the first sound, or another microphone
+      converter = AVAudioConverter(from: sound.format, to: SOUND)
+      converter?.channelMap = [0]                     // with voice processing a Mac may deliver many; the first is the voice
+    }
+    let room = AVAudioFrameCount(Double(sound.frameLength) * RATE / sound.format.sampleRate) + 64
+    guard let converter, let out = AVAudioPCMBuffer(pcmFormat: SOUND, frameCapacity: room) else { return [] }
+    var given = false
+    converter.convert(to: out, error: nil) { _, status in
+      status.pointee = given ? .noDataNow : .haveData
+      defer { given = true }
+      return given ? nil : sound
+    }
+    waiting += UnsafeBufferPointer(start: out.int16ChannelData![0], count: Int(out.frameLength))
+    var blocks: [[Int16]] = []
+    while waiting.count >= BLOCK { blocks.append(Array(waiting.prefix(BLOCK))); waiting.removeFirst(BLOCK) }
+    return blocks
+  }
+}
+
+/// Tells sound that stands out from the steady background. It only has to be sensitive: whether it was a voice is
+/// for the recogniser to say.
+struct Background {
+  private var levels: [Double] = [], oldest = 0
+  private var x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0
+
+  mutating func standsOut(_ block: [Int16]) -> Bool {
+    // Without what lies below 150 Hz: hum and rumble can be loud, but they aren't a voice.
+    var sum = 0.0
+    for sample in block {
+      let x = Double(sample) / 32768, y = 0.95920 * (x - 2 * x1 + x2) + 1.91674 * y1 - 0.92006 * y2
+      (x2, x1, y2, y1) = (x1, x, y1, y)
+      sum += y * y
+    }
+    let level = max(-80, 10 * log10(sum / Double(block.count) + 1e-12))
+    // The background is as loud as the quietest moments of the last 10 seconds: between words there are some too.
+    if levels.count < 200 { levels.append(level) } else { levels[oldest] = level; oldest = (oldest + 1) % 200 }
+    let background = levels.count < 10 ? -65 : levels.sorted()[levels.count / 33]
+    return level > max(background + 8, -62)
+  }
+}
+
+/// Is another app playing sound? Asking needs no permission.
+func otherAppPlays() -> Bool {
+  if let pretend = ENV["FREEFALL_EARS_SOUND"] { return access(pretend, F_OK) == 0 }
+  func read<T>(_ object: AudioObjectID, _ what: AudioObjectPropertySelector, _ value: inout T) -> Bool {
+    var address = AudioObjectPropertyAddress(mSelector: what, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+    var size = UInt32(MemoryLayout<T>.size)
+    return AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr
+  }
+  var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+  var size: UInt32 = 0
+  guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr else { return false }
+  var apps = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+  guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &apps) == noErr else { return false }
+  return apps.prefix(Int(size) / MemoryLayout<AudioObjectID>.size).contains { app in
+    var plays: UInt32 = 0, pid: pid_t = 0
+    return read(app, kAudioProcessPropertyIsRunningOutput, &plays) && plays != 0 && read(app, kAudioProcessPropertyPID, &pid) && pid != getpid()
+  }
+}
+
+/// The microphone, with macOS's echo cancellation if possible. All of it happens on one queue, because these calls
+/// can take a while, and a restart must never overlap with closing.
+final class Microphone {
+  private let queue = DispatchQueue(label: "microphone")
+  private let hear: (AVAudioPCMBuffer) -> Void
+  private var engine: AVAudioEngine?, watch: DispatchSourceTimer?, change: NSObjectProtocol?
+  private var echoCancelling = true, closed = false
+  private var silentFor = 0, restarts = 0        // in seconds; since the last sound data
+  private let lock = NSLock()
+  private var gotSound = false
+
+  init(_ hear: @escaping (AVAudioPCMBuffer) -> Void) { self.hear = hear }
+
+  func open() {
+    queue.sync { start() }
+    // A new default microphone or loudspeaker (AirPods, a display): start again with it.
+    for what in [kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDefaultOutputDevice] {
+      var address = AudioObjectPropertyAddress(mSelector: what, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+      AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue) { [weak self] _, _ in self?.restart() }
+    }
+    let timer = DispatchSource.makeTimerSource(queue: queue)
+    timer.schedule(deadline: .now() + 1, repeating: 1)
+    timer.setEventHandler { [weak self] in self?.check() }
+    timer.resume(); watch = timer
+  }
+
+  func close() { queue.sync { closed = true; watch?.cancel(); stop() } }
+
+  private func start() {
+    guard !closed else { return }
+    let engine = AVAudioEngine()
+    self.engine = engine
+    do {
+      let input = engine.inputNode
+      if echoCancelling {
+        try input.setVoiceProcessingEnabled(true)
+        input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
+      }
+      let format = input.outputFormat(forBus: 0)
+      guard format.sampleRate > 0, format.channelCount > 0 else { throw NSError(domain: "no input", code: 0) }
+      input.installTap(onBus: 0, bufferSize: AVAudioFrameCount(format.sampleRate / 20), format: nil) { [weak self] sound, _ in
+        guard let self else { return }
+        self.lock.lock(); self.gotSound = true; self.lock.unlock()
+        self.hear(sound)
+      }
+      // macOS stops the engine when the device changes its format; then it needs a fresh start.
+      change = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+        self?.queue.async { if self?.engine === engine, !engine.isRunning { self?.restart() } }
+      }
+      engine.prepare()
+      try engine.start()
+    } catch { stop() }        // check() tries again
+  }
+
+  private func stop() {
+    if let change { NotificationCenter.default.removeObserver(change) }
+    change = nil
+    engine?.inputNode.removeTap(onBus: 0)
+    engine?.stop()
+    engine = nil
+  }
+
+  private func restart() { if !closed { stop(); start() } }
+
+  /// Once a second: does sound still arrive? If not for 3 seconds, start again, without echo cancellation if need be.
+  private func check() {
+    lock.lock(); let sound = gotSound; gotSound = false; lock.unlock()
+    if sound { silentFor = 0; restarts = 0; return }
+    silentFor += 1
+    guard silentFor >= 3 || engine == nil else { return }
+    if restarts >= 3 { DispatchQueue.global().async { fail("No sound comes from the microphone. Check System Settings → Sound → Input, then switch hands-free mode on again.") }; return }
+    restarts += 1; silentFor = 0
+    if restarts > 1 { echoCancelling = false }
+    restart()
+  }
+}
+
+// MARK: - Speech
+
+/// Do this, but don't wait for ever. False if it failed or took too long.
+func within(_ seconds: Double, _ work: @escaping @Sendable () async throws -> Void) async -> Bool {
+  let lock = NSLock()
+  nonisolated(unsafe) var answer: CheckedContinuation<Bool, Never>?
+  @Sendable func reply(_ ok: Bool) { lock.lock(); answer?.resume(returning: ok); answer = nil; lock.unlock() }
+  return await withCheckedContinuation {
+    answer = $0
+    Task { do { try await work(); reply(true) } catch { reply(false) } }
+    Task { try? await Task.sleep(for: .seconds(seconds)); reply(false) }
+  }
+}
+
+/// Apple's speech recogniser, on this Mac, for one stretch of sound. It could go on after giving its final words, but
+/// then it loses the first word of what follows (macOS 27.3). So every stretch gets a new one, made ready beforehand.
+final class Recogniser {
+  private let analyzer: SpeechAnalyzer, words: SpeechTranscriber, sound: AsyncStream<AnalyzerInput>.Continuation
+  private var results: Task<Void, Error>?
+
+  init() async throws {
+    words = SpeechTranscriber(locale: Locale(identifier: "en_US"), transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults],
+      attributeOptions: [.audioTimeRange, .transcriptionConfidence])
+    analyzer = SpeechAnalyzer(modules: [words], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
+    try await analyzer.prepareToAnalyze(in: SOUND)
+    let (stream, sound) = AsyncStream<AnalyzerInput>.makeStream()
+    self.sound = sound
+    try await analyzer.start(inputSequence: stream)
+  }
+
+  func report(to take: @escaping @Sendable (SpeechTranscriber.Result) async -> Void) {
+    results = Task { [words] in for try await result in words.results { await take(result) } }
+  }
+
+  func hear(_ samples: [Int16]) {
+    guard !samples.isEmpty, let buffer = AVAudioPCMBuffer(pcmFormat: SOUND, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
+    buffer.frameLength = AVAudioFrameCount(samples.count)
+    samples.withUnsafeBufferPointer { buffer.int16ChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
+    sound.yield(AnalyzerInput(buffer: buffer))
+  }
+
+  /// Get its final words; this takes about 0.1 s, and all of them have arrived when it returns. False if it failed.
+  func finish() async -> Bool {
+    sound.finish()
+    let done = await within(5) { [analyzer, results] in try await analyzer.finalizeAndFinishThroughEndOfInput(); try await results?.value }
+    if !done { results?.cancel(); Task { [analyzer] in await analyzer.cancelAndFinishNow() } }
+    return done
+  }
+}
+
+// MARK: - Ears
+
+actor Ears {
+  private struct Phrase { var text: String, start: Double, end: Double, sure: Double, cut: Bool }
+
+  private var pause: Double, working = false, muted = false
+  private var background = Background()
+  private var now = 0.0                           // seconds of sound so far: the clock for everything here
+  private var voiceFrom = -9.0, voiceTo = -9.0    // the latest stretch of sound that stands out
+  private var early: [Int16] = []                 // the latest sound that no recogniser has heard
+  private var recogniser: Recogniser?, heardFrom = 0.0, heard: [Int16] = []      // the one that listens now, and what it has heard
+  private var spare: Task<Recogniser, Error>?     // the next one
+  private var settling = false, peeked = false
+  private var phrases: [Phrase] = []              // the final words of this prompt,
+  private var guess = "", guessAt = 0.0           // and those that may still change
+  private var stops = 0, shown = ""
+  private var playing = false, played: [(from: Double, to: Double)] = []      // when other apps made sound
+
+  init(pause: Double) { self.pause = pause }
+
+  func start() async { prepare(); _ = await take(); prepare() }        // the first one also loads the model
+
+  func command(_ line: String) async {
+    let words = line.split(separator: " ").map(String.init)
+    switch (words.first, words.last) {
+    case ("pause", let seconds?): if let s = Double(seconds), s.isFinite { pause = min(max(s, 0.5), 10) }
+    case ("working", "on"): working = true
+    case ("working", "off"): working = false
+    case ("mute", "on"): muted = true; await settle(); forget(); early = []
+    case ("mute", "off"): muted = false
+    default: break
+    }
+  }
+
+  func sound(_ on: Bool) {
+    playing = on
+    events.send("sound", on ? "on" : "off")
+    // It's noticed up to a quarter of a second late.
+    if on { played.append((now - 0.3, .infinity)) } else if !played.isEmpty { played[played.count - 1].to = now + AFTER_SOUND }
+    if played.count > 50 { played.removeFirst() }
+  }
+
+  // MARK: recognisers
+
+  private func prepare() { spare = Task { try await Recogniser() } }
+
+  private func take() async -> Recogniser {
+    defer { spare = nil }
+    if let ready = try? await spare?.value { return ready }
+    do { return try await Recogniser() } catch { fail("macOS's speech recognition doesn't work. Restart the Mac if this happens again.") }
+  }
+
+  /// From here on a recogniser hears everything, beginning with the sound that came just before.
+  private func listen() async {
+    let new = await take()
+    new.report { await self.got($0) }
+    recogniser = new; heardFrom = now - Double(early.count) / RATE; heard = []; peeked = false
+    give(early); early = []
+    prepare()
+  }
+
+  private func give(_ samples: [Int16]) { recogniser?.hear(samples); heard += samples }
+
+  /// Let the recogniser finish with what it has heard. Meanwhile new sound queues up outside, so no word is lost or cut.
+  private func settle() async {
+    guard let old = recogniser else { return }
+    settling = true
+    if await !old.finish() {                      // it may fail after a long sleep, for example: once more, with a new one
+      phrases.removeAll { $0.start >= heardFrom }; guess = ""
+      let new = await take()
+      new.report { await self.got($0) }
+      new.hear(heard)
+      if await !new.finish() { fail("macOS's speech recognition stopped working. Switch hands-free mode on again.") }
+      prepare()
+    }
+    settling = false; recogniser = nil; heard = []; guess = ""
+    if !muted { look(all: true) }
+  }
+
+  /// While a task runs, a short remark may be "stop". So have another recogniser look at it as soon as the voice rests,
+  /// which leaves the first one undisturbed in case the sentence goes on.
+  private func peek() async {
+    let words = Words(), second = await take()
+    prepare()
+    second.report { await words.take($0) }
+    second.hear(heard)
+    guard await second.finish() else { return }
+    let text = await words.text, before = (phrases, guess)
+    phrases.removeAll { $0.start >= heardFrom }; guess = text        // it has heard these again
+    lookForStop(current())
+    (phrases, guess) = before
+  }
+
+  // MARK: one block of sound at a time
+
+  func hear(_ block: [Int16]) async {
+    let length = Double(block.count) / RATE
+    now += length
+    let loud = background.standsOut(block)
+    if muted { return }
+    if loud { if now - voiceTo > 0.4 { voiceFrom = now - length }; voiceTo = now; peeked = false }
+    if recogniser != nil { give(block) } else {
+      early += block
+      let most = Int(LOOK_BACK * RATE)
+      if early.count > most { early.removeFirst(early.count - most) }
+      if loud { await listen() }
+    }
+    await decide()
+  }
+
+  private func decide() async {
+    let quiet = now - voiceTo
+    if recogniser != nil {
+      if quiet >= PHRASE_GAP { await settle() } else if working && quiet >= WORD_GAP && !peeked && voiceTo - voiceFrom < 3 {
+        peeked = true; await peek()
+      } else if !guess.isEmpty && now - guessAt >= max(0.5, wait() - 1) {
+        await settle(); await listen()            // something is still loud, but there are no new words
+      } else if guess.isEmpty && now - heardFrom > 15 {
+        let last = Array(heard.suffix(Int(RATE))), before = phrases.count
+        await settle()                            // only noise: start afresh, but keep the last second, in which a word may have begun
+        if phrases.count == before { early = last }
+        await listen()
+      }
+    }
+    guard guess.isEmpty, let last = phrases.last else { return }
+    if now - last.end >= wait() {
+      if recogniser != nil {
+        // There was another sound since. If it has just begun, it may be the next word: the recogniser needs a second to tell.
+        if now - voiceFrom < 1.2 { return }
+        await settle()
+        guard let last = phrases.last, now - last.end >= wait() else { return }
+      }
+      finish()
+    } else if now - phrases[0].start > LONGEST { forget(); events.send("dropped", "someone talked for five minutes without a pause") }
+  }
+
+  /// The pause after the last word that ends the prompt.
+  private func wait() -> Double { fits(unfinished, phrases.last?.text ?? "") == nil ? pause : pause * UNFINISHED }
+
+  // MARK: words
+
+  private func got(_ result: SpeechTranscriber.Result) {
+    if muted { return }
+    let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
+    if result.isFinal {
+      guess = ""
+      let words = result.text.runs.filter { $0.audioTimeRange != nil && isWord(String(result.text[$0.range].characters)) }
+      if let first = words.first?.audioTimeRange, let last = words.last, let time = last.audioTimeRange {
+        // When did the last word end? In a quiet room, when the voice did. In lasting noise the recogniser only knows when
+        // the word began, and its length tells roughly the rest.
+        let letters = Double(result.text[last.range].characters.count)
+        var end = heardFrom + min(time.end.seconds, time.start.seconds + 0.35 + 0.09 * letters)
+        if end > voiceTo || voiceTo - end < 0.4 { end = voiceTo }
+        let sure = words.map { $0.transcriptionConfidence ?? 1 }.reduce(0, +) / Double(words.count)
+        phrases.append(Phrase(text: text, start: heardFrom + first.start.seconds, end: end, sure: sure, cut: settling))
+      }
+    } else if isWord(text) && text != guess { guess = text; guessAt = now }
+    look(all: false)
+  }
+
+  /// The prompt so far, and how many times it was cut short by a stop word, which also cancels what was said before.
+  private func current() -> (text: String, stop: String, stops: Int) {
+    var sentences: [String] = [], before: Phrase?
+    for phrase in phrases + (guess.isEmpty ? [] : [Phrase(text: guess, start: max(voiceFrom, heardFrom), end: now, sure: 1, cut: false)]) {
+      var parts = phrase.text.replacingOccurrences(of: "([.!?])\\s+", with: "$1\n", options: .regularExpression).components(separatedBy: "\n")
+      // Where the recogniser had to finish early, its full stop means nothing: only a real gap starts a new sentence.
+      if let b = before, b.cut || fits(sentenceEnd, b.text) == nil, phrase.start - b.end < 0.5, let last = sentences.popLast() {
+        let joined = fits(unfinished, last) == nil ? last : last.trimmingCharacters(in: CharacterSet(charactersIn: ". …"))
+        parts[0] = joined + " " + parts[0]
+      }
+      sentences += parts; before = phrase
+    }
+    guard working || stops > 0 else { return (sentences.joined(separator: " "), "", 0) }
+    var kept: [String] = [], stop = "", count = 0
+    for sentence in sentences {
+      if let n = fits(stopAlone, sentence) {
+        kept = [capital(rest(sentence, after: n))].filter(isWord)
+        stop = String(sentence.prefix(n)); count += 1
+      } else if let n = fits(stopFirst, sentence) { kept = [sentence]; stop = String(sentence.prefix(n)); count += 1 }
+      else { kept.append(sentence) }
+    }
+    return (kept.joined(separator: " "), stop, count)
+  }
+
+  /// Report a stop word, once.
+  private func lookForStop(_ found: (text: String, stop: String, stops: Int)) {
+    guard found.stops > stops else { return }
+    stops = found.stops; shown = ""
+    if working { events.send("stop", found.stop.trimmingCharacters(in: CharacterSet(charactersIn: " ,;:-"))) }
+  }
+
+  /// Report what's new in the words so far.
+  private func look(all: Bool) {
+    let found = current(), text = found.text
+    lookForStop(found)
+    // A second look may have found a stop word that these words don't have yet, and final words can briefly be fewer than
+    // the guess before them: both are no change worth showing.
+    if !all && found.stops < stops { return }
+    if text == shown || (!all && shown.hasPrefix(text)) || !isWord(text) || !allowed(text) { return }
+    shown = text
+    events.send("words", text)
+  }
+
+  /// While another app plays sound, the words may be its own. Only the name tells that the user is talking to Freefall.
+  private func allowed(_ text: String) -> Bool {
+    let from = phrases.first?.start ?? max(voiceFrom, heardFrom), to = phrases.last?.end ?? now
+    let during = played.map { max(0, min($0.to, to) - max($0.from, from)) }.reduce(0, +)
+    // A short sound in the middle, such as a notification, doesn't matter.
+    let doubtful = played.contains { $0.from <= from && from <= $0.to } || during > 3
+    return !doubtful || fits(name, text) != nil
+  }
+
+  private func finish() {
+    let (text, _, stopped) = current()
+    let sure = phrases.map(\.sure).reduce(0, +) / Double(phrases.count), ok = allowed(text)
+    forget()
+    if !isWord(text) { return }                   // it was only "stop", which has been reported
+    if !ok { return events.send("dropped", "another app was playing sound, and it didn't begin with “Freefall”") }
+    let prompt = capital(rest(text, after: fits(name, text) ?? 0))
+    if !isWord(prompt) { return events.send("dropped", "only the name") }
+    if fits(filler, prompt) != nil { return events.send("dropped", "only a filler word") }
+    if sure < 0.3 && stopped == 0 { return events.send("dropped", "too unclear") }
+    events.send("prompt", prompt)
+  }
+
+  private func forget() {
+    phrases = []; guess = ""; shown = ""; stops = 0
+    if !playing { played = played.filter { $0.to > now } }
+  }
+}
+
+/// Collects the final words of a second look.
+actor Words {
+  var text = ""
+  func take(_ result: SpeechTranscriber.Result) { if result.isFinal { text += String(result.text.characters) } }
+}
+
+let sentenceEnd = pattern("[.!?]\\s*$")
+
+// MARK: - Start
+
+enum Input { case sound([Int16]), other(Bool), command(String) }
+
+@main struct Main {
+  static func main() async {
+    var files: [String] = [], pause = 2.0, args = Array(CommandLine.arguments.dropFirst())
+    while !args.isEmpty {
+      switch args.removeFirst() {
+      case "--check": await check()
+      case "--file" where !args.isEmpty: files.append(args.removeFirst())
+      case "--pause" where !args.isEmpty: pause = min(max(Double(args.removeFirst()) ?? 2, 0.5), 10)
+      default: FileHandle.standardError.write(Data("usage: ears [--pause SECONDS] [--file AUDIO]... | --check\n".utf8)); exit(2)
+      }
+    }
+    let (inputs, input) = AsyncStream<Input>.makeStream()
+
+    // The ways to end it come first, so that they work at any time.
+    signal(SIGPIPE, SIG_IGN)
+    let signals = [SIGTERM, SIGINT, SIGHUP].map { number in
+      signal(number, SIG_IGN)
+      let source = DispatchSource.makeSignalSource(signal: number, queue: .global(qos: .userInteractive))
+      source.setEventHandler { leave(0) }
+      source.resume(); return source
+    }
+    Thread.detachNewThread {
+      while let line = readLine() { if line == "quit" { break }; input.yield(.command(line)) }
+      leave(0)
+    }
+
+    guard await hasModel() else { fail("The speech model for English isn't on this Mac, and hands-free mode needs it.") }
+    let ears = Ears(pause: pause)
+    await ears.start()
+
+    if files.isEmpty {
+      guard await AVCaptureDevice.requestAccess(for: .audio) else {
+        fail("Freefall can't use the microphone: turn on Terminal in System Settings → Privacy & Security → Microphone.")
+      }
+      let blocks = Blocks()
+      var ready = false
+      microphone = Microphone { sound in
+        if !ready { ready = true; events.send("ready") }        // only now does it really hear
+        for block in blocks.add(sound) { input.yield(.sound(block)) }
+      }
+      microphone!.open()
+    } else {
+      let sounds = files.map { path in
+        guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)) else { fail("The file \(path) can't be read.") }
+        return file
+      }
+      events.send("ready")
+      Thread.detachNewThread { play(sounds, into: input) }
+    }
+
+    Thread.detachNewThread {
+      var before = false
+      while true {
+        let plays = otherAppPlays()
+        if plays != before { before = plays; input.yield(.other(plays)) }
+        usleep(250_000)
+      }
+    }
+    for await next in inputs {
+      switch next {
+      case .sound(let block): await ears.hear(block)
+      case .other(let on): await ears.sound(on)
+      case .command(let line): await ears.command(line)
+      }
+    }
+    withExtendedLifetime(signals) {}
+  }
+
+  static func hasModel() async -> Bool {
+    guard SpeechTranscriber.isAvailable else { return false }
+    return await SpeechTranscriber.installedLocales.contains { $0.identifier(.bcp47) == "en-US" }
+  }
+
+  static func check() async -> Never {
+    let model = await hasModel(), microphone: String
+    switch AVCaptureDevice.authorizationStatus(for: .audio) {
+    case .authorized: microphone = "allowed"
+    case .notDetermined: microphone = "not asked yet"
+    default: microphone = "not allowed"
+    }
+    print("speech model: \(model ? "installed" : "missing"), microphone: \(microphone)")
+    exit(model && microphone != "not allowed" ? 0 : 1)
+  }
+
+  /// "Hear" the files at the pace of real sound, then silence.
+  static func play(_ files: [AVAudioFile], into input: AsyncStream<Input>.Continuation) {
+    let blocks = Blocks(), speed = Double(ENV["FREEFALL_EARS_SPEED"] ?? "") ?? 1, start = DispatchTime.now()
+    var played = 0.0
+    func hear(_ sound: AVAudioPCMBuffer) {
+      played += Double(sound.frameLength) / sound.format.sampleRate / speed
+      let ahead = played - Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e9
+      if ahead > 0 { usleep(UInt32(ahead * 1e6)) }
+      for block in blocks.add(sound) { input.yield(.sound(block)) }
+    }
+    for file in files {
+      let size = AVAudioFrameCount(file.processingFormat.sampleRate / 20)
+      while file.framePosition < file.length {
+        guard let sound = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: size), (try? file.read(into: sound, frameCount: size)) != nil, sound.frameLength > 0 else { break }
+        hear(sound)
+      }
+    }
+    let silence = AVAudioPCMBuffer(pcmFormat: SOUND, frameCapacity: AVAudioFrameCount(BLOCK))!
+    silence.frameLength = AVAudioFrameCount(BLOCK)
+    memset(silence.int16ChannelData![0], 0, BLOCK * 2)
+    while true { hear(silence) }
+  }
+}
