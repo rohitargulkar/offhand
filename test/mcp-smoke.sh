@@ -543,11 +543,11 @@ function questionChecks() {
 function watcherChecks() {
   var n = 0;
   // Runs the watcher for some make-believe seconds; gives the reason it wrote into the stop file, or ''.
-  function watch(mac, seconds) {
+  function watch(mac, seconds, more) {
     var path = folder + '/watcher-stop-' + (++n);
     mac.alive[99] = true; mac.limit = seconds;
     mac.ended = true;
-    try { load(mac).run([path, '99']); } catch (e) { if (e.message !== 'time is up') throw e; mac.ended = false; }
+    try { load(mac).run([path, '99'].concat(more || [])); } catch (e) { if (e.message !== 'time is up') throw e; mac.ended = false; }
     return read(path);
   }
   function watcher(name, test) { return check(name, function () {}, test); }
@@ -585,6 +585,21 @@ function watcherChecks() {
   watcher('watcher: leaves when there is a stop file already', function (mac) {
     mac.at(1, function () { mac.files[folder + '/watcher-stop-' + n] = ''; });
     var r = watch(mac, 5); mac.want(mac.ended && !r && mac.now < 1.2, 'after ' + mac.now.toFixed(1) + ' s: ' + r);
+  });
+  watcher('watcher: a stop also counts while a task ends because you said something new', function (mac) {
+    var halt = folder + '/watcher-halted', words = 'the user said something new';
+    mac.at(1, function () {
+      var path = folder + '/watcher-stop-' + n;
+      mac.files[path] = words; $(words).writeToFileAtomicallyEncodingError($(path), true, $.NSUTF8StringEncoding, null);
+    });
+    mac.at(2, function () { mac.want(!read(halt), 'it stopped too early'); mac.hand = { x: -9000, y: -6000 }; });
+    var r = watch(mac, 5, [halt]);
+    mac.want(r === CORNER && mac.now > 1.9 && mac.now < 2.5, 'after ' + mac.now.toFixed(1) + ' s: ' + r);
+    mac.want(/^\d{13} mouse moved to the top-left corner\n$/.test(read(halt)), 'it noted: ' + read(halt));
+  });
+  watcher('watcher: a task that follows an interrupted one stops at once if the pointer is in the corner', function (mac) {
+    mac.pointer = { x: 0, y: 0 };
+    var r = watch(mac, 3, [folder + '/watcher-halted-2', 'goes-on']); mac.want(r === CORNER && mac.now < 0.5, 'after ' + mac.now.toFixed(1) + ' s: ' + r);
   });
 }
 
@@ -653,8 +668,8 @@ mac=($limited osascript -l JavaScript "$WORK/mac.js")
 server=($limited osascript -l JavaScript "$SERVER" --serve smoke)
 
 within() {   # within SECONDS 'condition': wait until it is true
-  local n=$(( $1 * 20 ))
-  while (( n-- > 0 )); do eval "$2" && return 0; sleep 0.05; done
+  local tries_left=$(( $1 * 20 ))   # a name no condition uses
+  while (( tries_left-- > 0 )); do eval "$2" && return 0; sleep 0.05; done
   return 1
 }
 check() {   # check NAME [WRONG...]: ok if there is nothing wrong

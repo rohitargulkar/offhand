@@ -54,7 +54,7 @@ chmod +x "$T/ears"
 seen() { local n=$(grep -cE -- "$1" "$D/log" 2>/dev/null); print ${n:-0}; }   # how often the log says this
 told() { grep -qE -- "$1" "$D/told" 2>/dev/null; }
 hears() { print -r -- "$1"$'\t'"$2" > "$D/hears.tmp" && mv -f "$D/hears.tmp" "$D/hears"; within 2 '[[ ! -e $D/hears ]]'; sleep ${3:-0.1}; }
-within() { local n=$(( $1 * 20 )); while (( n-- > 0 )); do eval "$2" 2>/dev/null && return 0; sleep 0.05; done; return 1; }
+within() { local tries_left=$(( $1 * 20 )); while (( tries_left-- > 0 )); do eval "$2" 2>/dev/null && return 0; sleep 0.05; done; return 1; }
 check() { if within 3 "$2"; then print -r -- "ok    $1"; else print -r -- "FAIL  $1"; fi; }
 do_() { print -r -- "$1" > "$R/word.tmp" && mv -f "$R/word.tmp" "$R/listen.request"; within 2 '[[ ! -e $R/listen.request ]]'; sleep ${2:-0.1}; }
 box() {   # box NAME [MS]: a listener with its own state folder $D and run folder $R; Dictation takes MS to start
@@ -182,6 +182,10 @@ hands_free_stop_part() (   # the emergency stop while no task runs, or when one 
   check "moving it there drops what you have just said" '[[ ! -e $R/voice-task ]] && (( $(seen "hands-free: heard 10") == 1 ))'
   check "stops the task if that was just about to start" '[[ "$(<"$R/STOP")" == "mouse moved to the top-left corner" ]]'
   off "and switches the microphone off" 1; rm -f "$R/busy" "$R/STOP"; do_ "pointer 300 300"
+  sleep 1.1; do_ "$corner"; check "the emergency stop also counts when hands-free mode is off" '[[ "$(<"$R/halted")" == <->" mouse moved to the top-left corner" ]]'
+  sleep 0.3; print $launcher > "$R/busy"; sleep 0.3; check "but a task that you type after a stop isn't stopped" '[[ ! -e $R/STOP ]]'
+  do_ "pointer 300 300"; do_ "$corner"; check "while one that runs is" '[[ "$(<"$R/STOP")" == "mouse moved to the top-left corner" ]]'
+  rm -f "$R/busy" "$R/STOP"; do_ "pointer 300 300"
   on press; do_ "hold esc" 0; do_ "let go of esc" 0.5; check "a short press of Esc doesn't" '(( $(seen "hands-free: off") == 1 ))'
   do_ "hold esc"; off "holding Esc does" 2; do_ "let go of esc"
   on press; mkdir "$D/run.b"; sleep 50 & other=$!; print $other > "$D/run.b/busy"; hears prompt "Open Notes." 0.3
@@ -220,7 +224,7 @@ two_windows_part() (
   kill $first $second 2>/dev/null; check "both leave" '! pgrep -f "$D/run" > /dev/null'
 )
 
-parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off hands_free_stop press task two_windows) expected=89
+parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off hands_free_stop press task two_windows) expected=92
 for part in $parts; do ${part}_part > "$T/$part.result" 2>&1 & done; wait
 for part in $parts; do print -r -- "[$part]"; cat "$T/$part.result"; done
 if grep -q '^FAIL' "$T"/*.result; then for log in "$T"/*/log "$T"/two/log2; do print -r -- "--- ${log#$T/}"; cat "$log"; done; print FAIL; exit 1; fi

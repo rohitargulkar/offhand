@@ -95,7 +95,7 @@ While a Freefall window is open, or while `--shortcut` is on, Cmd+Comma doesn't 
 
 #### With the 🎤 key
 
-You can give the 🎤 key to Freefall. Then you hold just that key, talk, and let go. A short tap switches hands-free mode on or off:
+You can give the 🎤 key to Freefall. Then you hold just that key, talk, and let go. A short tap switches hands-free mode on or off. The key works while a Freefall window is open; it can't start Freefall (Cmd+Comma can, see `--shortcut`):
 
 ```bash
 ./freefall --mic-key on
@@ -175,6 +175,8 @@ How it differs from the real Skydive: this version works screenshot by screensho
 ./test/mic-key-test.sh       # the 🎤 key switch, without changing any key (6 s)
 ./test/captions-test.sh     # how answers become captions, with a see-through window (35 s)
 ./test/shortcut-test.sh     # starting Freefall with the shortcut, without taking any key (10 s)
+./test/ears-test.sh         # what hands-free mode hears, with sound files made on the spot (70 s)
+./test/stress-test.sh       # many prompts in a row, stops at every moment, crashes (2 minutes)
 ```
 
 These show nothing on the screen and don't use the mouse, the keyboard or the microphone. To see a real AI at work without letting it touch anything:

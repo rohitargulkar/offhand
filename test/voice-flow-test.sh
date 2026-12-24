@@ -71,8 +71,8 @@ EOF
 chmod +x "$T/brain" "$T/server"
 
 within() {   # within SECONDS 'condition': wait until it is true
-  local n=$(( $1 * 20 ))
-  while (( n-- > 0 )); do eval "$2" && return 0; sleep 0.05; done
+  local tries_left=$(( $1 * 20 ))   # a name no condition uses
+  while (( tries_left-- > 0 )); do eval "$2" && return 0; sleep 0.05; done
   return 1
 }
 check() {   # check "what" SECONDS 'condition'
@@ -172,6 +172,31 @@ stopping_part() (   # stopping by voice, in the window and with the emergency st
   within 6 'free'; types "/new"; types "fresh start"
   check "but what was typed during the task doesn't" 6 'shows "What you typed during the task was dropped." && [[ $(tail -n 2 "$D/tasks") == "$STOPPED Now the news."$'\''\n'\''"fresh start" ]]'
   check "/new starts a conversation without the old one" 1 '! grep -qx talk-1 "$D/args"'
+)
+
+halts() { local -i ms="EPOCHREALTIME * 1000 + ${2:-0}"; print -r -- "$ms $1" > "$RUN/halted"; }   # what the listening box and the watcher do
+just_before_part() (   # a stop just before a task begins: that one must not run, and the next one must
+  zmodload zsh/datetime; open_window just_before; local n=0 i bad=0
+  for i in {1..8}; do   # stopped while the line or the words are on their way
+    if (( i % 2 )); then halts "Esc held down"; types "typed $i"; else says "spoken $i"; halts "Esc held down"; fi
+    within 3 '(( $(grep -c "Stopped before it began" "$D/out") == i ))' || bad=1
+  done
+  check "stop, 8 times just before a task begins: none of them runs" 1 '(( ! bad && $(tasks) == 0 )) && free'
+  bad=0
+  for i in {1..8}; do   # typed or spoken after the stop
+    halts "Esc held down" -500; if (( i % 2 )); then types "after $i"; else says "after $i"; fi
+    within 5 '[[ $(last_task) == *"after $i" ]]' || bad=1; within 5 free
+  done
+  check "8 times a new task half a second after a stop: all of them run" 1 '(( ! bad && $(tasks) == 8 ))'
+  bad=0
+  for i in {1..4}; do   # you say something new during a task, and then stop: neither goes on
+    types "wait $i"; within 5 '[[ $(last_task) == *"wait $i" ]] && [[ -s $RUN/session ]]'
+    says "instead $i"; within 3 '[[ -s $RUN/STOP ]]'
+    if (( i % 2 )); then halts "Esc held down"; else kill -INT $WINDOW; fi
+    within 5 'free && (( $(grep -c "Stopped before it began" "$D/out") == 8 + i ))' || bad=1
+  done
+  check "new words during a task, and then a stop: 4 times, neither goes on" 1 '(( ! bad && $(tasks) == 12 )) && ! grep -q instead "$D/tasks"'
+  types "and now"; check "the next task runs, and the AI knows about the stop" 6 '[[ $(last_task) == "$STOPPED and now" ]]'
 )
 
 questions_part() (   # the AI asks something in a dialog, and you say the answer
@@ -330,11 +355,11 @@ EOE
   exec 3>&-; within 6 'gone $WINDOW'
 )
 
-parts=(spoken talking stopping questions hands_free listening ends typed piped one_task two_windows leaving) expected=81
+parts=(spoken talking stopping just_before questions hands_free listening ends typed piped one_task two_windows leaving) expected=85
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   slot; [[ $part == leaving ]] && wait   # that part starts up to 3 windows by itself
-  ${part}_part > "$T/$part.result" 2>&1 &
+  { ${part}_part > "$T/$part.result" 2>&1; (( $? > 128 )) && print "FAIL  this part ended early" >> "$T/$part.result"; } &
 done
 wait
 for part in $parts; do print -r -- "[$part]"; cat "$T/$part.result"; done

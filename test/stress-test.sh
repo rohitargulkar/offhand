@@ -75,6 +75,7 @@ crash_part() (   # each part of Freefall is ended by force
   pkill -KILL -P $(listener) -f "${T#/private}/ears"; check "if the ears crash, it says so" 3 'heard "sign: .*stopped working. The microphone is off."'
   n=$(count "hands-free: listening"); box press; check "and the shortcut switches it on again" 5 '(( $(count "hands-free: listening") > n && $(ears_running) == 1 ))'
   sleep 0.8; box press; within 4 '(( $(ears_running) == 0 ))'
+  sleep 0.4   # a line that comes within 0.3 s of switching off doesn't run, to be on the safe side
   types "wait for me"; within 6 'shows "Working on it."'; kill -KILL $(tail -n 1 "$D/brains"); check "if the AI crashes, the window says so and is free again" 8 'free && shows "exited with an error"'
   types "hello again"; check "and the next task works" 8 '[[ $(last_task) == *"hello again" ]]'
   within 8 free; old=$(listener); kill -KILL $old
@@ -88,7 +89,7 @@ crash_part() (   # each part of Freefall is ended by force
 
 parts=(many quick stops emergency switching crash)
 (( $# )) && parts=("$@")
-for part in $parts; do slot; ${part}_part > "$T/$part.result" 2>&1 & done; wait
+for part in $parts; do slot; { ${part}_part > "$T/$part.result" 2>&1; (( $? > 128 )) && print "FAIL  this part ended early" >> "$T/$part.result"; } & done; wait
 for part in $parts; do print -r -- "[$part]"; cat "$T/$part.result"; done
 if grep -q '^FAIL' "$T"/*.result; then
   for log in "$T"/*/{out,state/listen.log}; do [[ -s $log ]] && { print -r -- "--- ${log#$T/}"; tail -n 12 "$log"; }; done

@@ -10,7 +10,7 @@
 
 emulate -R zsh
 setopt pipe_fail no_bg_nice   # zsh would run the emergency stop and the other helpers at a lower priority
-zmodload zsh/zselect zsh/system 2>/dev/null
+zmodload zsh/zselect zsh/system zsh/datetime 2>/dev/null
 
 # Use only the plan you're signed in to. Each of these variables would quietly switch the CLIs to an API key,
 # another account or another company's servers, with a bill of its own, although they still say "logged in".
@@ -35,6 +35,7 @@ interactive=0
 hands_free=0
 SESSION_ID="" SESSION_BRAIN="" BRAIN_PID="" ACCOUNT="" RUN=""
 LISTENER="" LISTENER_SINCE=0 LISTENER_CRASHES=0
+PICKED=0 HANDLED=0 GOES_ON="" WHY=""   # when the current task was read, and the last stop dealt with; whether it follows an interrupted one
 SPOKEN=0 SAID="" NOTE=""          # is this task spoken? what you said during a task; what the AI should know about that
 
 if [[ -t 1 ]]; then
@@ -321,8 +322,14 @@ toggle_hands_free() {
 
 take_spoken() {   # moves what you said from the listening box's file to SAID; fails if there is nothing
   [[ -s $RUN/voice-task ]] || return 1
-  SAID=$(<"$RUN/voice-task")
+  SAID=$(<"$RUN/voice-task") PICKED=$EPOCHREALTIME
   rm -f "$RUN/voice-task"
+}
+note_stop() { local -i ms='EPOCHREALTIME * 1000'; print -r -- "$ms $1" > "$RUN/halted"; }   # also lib/listen.js and lib/watcher.js do this
+stopped_before() {   # did you stop when this task was already on its way? Then it must not begin. Sets WHY.
+  local at=0                                           # When in doubt it doesn't: 0.3 s for a line that waited to be read.
+  WHY="" ; [[ -s $RUN/halted ]] && read -r at WHY < "$RUN/halted"
+  [[ $at == <-> ]] && (( at > (PICKED - 0.3) * 1000 && at > HANDLED * 1000 ))
 }
 
 bare_word() {   # "Never mind." -> nevermind. Dictation adds capitals and a full stop.
@@ -344,14 +351,17 @@ next_task() {   # waits for a typed line or a spoken task; sets REPLY and SPOKEN
       print -r -- "🎤 $REPLY"
       return 0
     fi
+    GOES_ON=""
     zselect -t 5 -r 0           # wait up to 0.05 s for a typed line (a half-typed one stays in the terminal)
     (( $? == 1 )) && { check_listener; continue; }   # nothing yet
-    read -r REPLY || [[ -n $REPLY && ! -t 0 ]]   # the last line that is piped in may have no line end
-    return
+    read -r REPLY || [[ -n $REPLY && ! -t 0 ]] || return 1   # the last line that is piped in may have no line end
+    PICKED=$EPOCHREALTIME
+    return 0
   done
 }
 
 drop_typed() {   # after a stop: what was typed during the task must not start by itself
+  HANDLED=$EPOCHREALTIME   # what you type from here on is new
   local settings="" part dropped=""
   if [[ -t 0 ]]; then
     settings=$(stty -g) && stty -icanon min 0 time 0 || return 0   # hand over half a line too
@@ -370,13 +380,13 @@ drop_typed() {   # after a stop: what was typed during the task must not start b
 run_task() {
   local task=$1 resume="" rc=0 watcher printer capfile="" interrupted=0 answer=0 missed="" mode=""
   [[ -n $SESSION_ID && $SESSION_BRAIN == $brain ]] && resume=$SESSION_ID
-  rm -f "$RUN/STOP" "$RUN/session"
+  rm -f "$RUN/session"
   print -r -- "$(date -u +%Y-%m-%dT%H:%M:%SZ) TASK" >> "$RUN/actions.log"
   [[ -p $RUN/events ]] || mkfifo "$RUN/events" || return 1
   (( captions )) && capfile=$RUN/caption
   caption live "🪂 On it…"   # the AI's first words, which replace this, take a few seconds
 
-  /usr/bin/osascript -l JavaScript "$LIB/watcher.js" "$RUN/STOP" $$ < /dev/null &
+  /usr/bin/osascript -l JavaScript "$LIB/watcher.js" "$RUN/STOP" $$ "$RUN/halted" $GOES_ON < /dev/null &
   watcher=$!
   FREEFALL_CAPTION_FILE=$capfile /usr/bin/osascript -l JavaScript "$LIB/printer.js" "$RUN/session" "$RUN/STOP" $printer_style < "$RUN/events" &
   printer=$!
@@ -420,7 +430,9 @@ run_task() {
   # Also after a stop, so that the next task can be about this one.
   if [[ -s $RUN/session ]]; then SESSION_ID=$(<"$RUN/session"); SESSION_BRAIN=$brain; fi
   [[ -s $RUN/session ]] || missed=" You hadn't read my message before it yet: \"$task\""
+  GOES_ON=""
   if (( interrupted )); then
+    GOES_ON=goes-on   # the next watcher takes over from this one
     NOTE="(I interrupted you to say this.$missed) "
     (( answer )) && NOTE="(This is my spoken answer to the question you just asked in the dialog. The dialog is closed now.) "
     return 0
@@ -502,7 +514,17 @@ repl() {
       say "There is no command $first. /help shows them all."
       continue
     fi
+    # The order matters: whoever stops writes "halted" first and then looks for "busy". So one of the two always sees the other.
+    rm -f "$RUN/STOP"
     print -r -- $$ > "$RUN/busy"   # tells the listening box that a task is running
+    if stopped_before || { [[ -s $RUN/voice-task ]] && means_stop "$(<"$RUN/voice-task")" && rm -f "$RUN/voice-task" }; then
+      SAID="" GOES_ON="" NOTE=${NOTE/#"(I interrupted you to say this."/"(I had stopped you. The stop is over now, and this is my next message."}
+      say "${c_yellow}Stopped before it began${c_off} (${WHY:-stop}). Nothing happens until you give another task."
+      caption end "■ Stopped: ${WHY:-stop}"
+      drop_typed
+      rm -f "$RUN/busy"
+      continue
+    fi
     note=$NOTE NOTE=""             # only the AI sees the note
     run_task "$note$line"
     (( $? == 130 )) && drop_typed
@@ -523,7 +545,8 @@ cleanup() {
 }
 
 on_interrupt() {   # Ctrl+C stops a task, also one that is just starting or ending. At the prompt it quits.
-  if [[ -n $RUN && -e $RUN/busy ]]; then
+  if [[ -n $RUN && ( -e $RUN/busy || -n $GOES_ON ) ]]; then   # also between a task and what you said during it
+    note_stop "Ctrl+C"
     print -r -- "Ctrl+C" > "$RUN/STOP"
   else
     print
