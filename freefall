@@ -9,7 +9,7 @@
 # The eyes and hands are lib/mac-mcp.js, a tool server that runs on macOS's built-in JavaScript.
 
 emulate -R zsh
-setopt pipe_fail
+setopt pipe_fail no_bg_nice   # zsh would run the emergency stop and the other helpers at a lower priority
 zmodload zsh/zselect zsh/system 2>/dev/null
 
 # Use only the plan you're signed in to. Each of these variables would quietly switch the CLIs to an API key,
