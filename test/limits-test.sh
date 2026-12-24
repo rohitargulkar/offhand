@@ -45,11 +45,16 @@ review_part() (   # found by reading the code
   within 6 free; types "wait for it"; within 6 '[[ $(last_task) == *"wait for it" ]] && ! free'; sleep 0.5
   pkill -KILL -P $WINDOW -f "watcher.js $RUN/STOP"; check "if the emergency stop crashes, the task stops, and says why" 4 'shows "Stopping: the emergency stop had stopped working" && free'
   types "one more"; check "and the next task works" 6 '[[ $(last_task) == *"one more" ]] && free'
+  types "wait again"; within 6 '[[ $(last_task) == *"wait again" ]] && shows "Working on it."'; sleep 0.3; n=$(tasks)
+  says "and then this"; within 3 '[[ -e $RUN/STOP ]]'; says "words that wait"; kill -INT $WINDOW; within 6 free; sleep 1
+  check "after Ctrl+C, words that were waiting don't start by themselves" 1 'free && [[ ! -e $RUN/voice-task ]] && ! grep -q "words that wait" "$D/tasks"'
+  types "the steps"; within 6 '[[ $(last_task) == *"the steps" ]] && ! free'; types "continue"; within 8 '(( $(grep -c "Paused to save" "$D/out") == 2 )) && free'; sleep 0.6
+  check "a \"continue\" typed before a pause doesn't count" 1 'free && [[ $(last_task) == *"the steps" ]]'
   types "/gpt"; check "with the other AI, it says that your rules are gone" 4 'shows "this AI doesn'\''t know what you said before, including any rules"'
   exec 3>&-; check "nothing is left running" 6 'gone $WINDOW && ! pgrep -f "$D/state" > /dev/null'
 )
 
-parts=(just_before limits afresh review) expected=32
+parts=(just_before limits afresh review) expected=34
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

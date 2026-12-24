@@ -658,8 +658,9 @@ repl() {
     note=$NOTE NOTE=""             # only the AI sees the note
     run_task "$note$line"
     ended=$?
-    (( ended == 130 )) && drop_typed
-    [[ -z $GOES_ON ]] && LONG=0    # what you say during a long job belongs to it
+    (( ended == 130 || ended == 131 )) && drop_typed   # also after a pause: a "continue" from before it, perhaps typed by the AI, doesn't count
+    if [[ -z $GOES_ON ]]; then LONG=0    # what you say during a long job belongs to it, and shares its steps
+    elif (( LONG )); then LONG=$(( LONG > LAST ? LONG - LAST : 1 )); fi
     remember "$line" $ended
     rm -f "$RUN/busy"
   done
@@ -680,6 +681,7 @@ cleanup() {
 on_interrupt() {   # Ctrl+C stops a task, also one that is just starting or ending. At the prompt it quits.
   if [[ -n $RUN && ( -e $RUN/busy || -n $GOES_ON ) ]]; then   # also between a task and what you said during it
     note_stop "Ctrl+C"
+    rm -f "$RUN/voice-task"   # what you said before the stop must not start after it
     print -r -- "Ctrl+C" > "$RUN/STOP"
   else
     print
