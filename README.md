@@ -15,6 +15,8 @@ Nothing to install: the screen and mouse tools are written in the JavaScript tha
 
 ## Setup (once)
 
+For somebody else's Mac there is a draft guide with a setup and uninstall script: [docs/setup.md](docs/setup.md).
+
 1. Open **Terminal** and go into this folder:
    ```bash
    cd path/to/freefall
@@ -111,6 +113,10 @@ After that, the key no longer opens Siri or normal Dictation, and without a Free
 
 Any other keyboard or button that sends right Control while you hold it should work the same way, without `--mic-key`.
 
+### A window (draft)
+
+`./freefall --window` shows a small window with what Freefall is doing, a Stop button and the hands-free switch. It is a draft and has never been shown on a screen, see [docs/window.md](docs/window.md).
+
 ### Captions
 
 While a task runs, the AI's short notes appear as captions at the bottom of your screen, followed by the result. Long answers come in several parts, like movie subtitles, and go away after a few seconds. With Claude, the first part is there while the rest is still being written. Your own words aren't repeated there.
@@ -146,6 +152,7 @@ freefall (zsh launcher)
  ├─ lib/ears         hands-free: listens and turns speech into prompts, on this Mac (lib/ears.swift)
  ├─ lib/freefall-shortcut  lets Cmd+Comma start Freefall when no window is open (lib/starter.js)
  ├─ lib/freefall-mic-key   gives the 🎤 key to Freefall, or gives it back
+ ├─ lib/window       a small window, with --window (lib/window.swift, a draft)
  └─ lib/watcher.js   emergency stop (top-left corner / held Esc)
 ```
 
@@ -176,6 +183,8 @@ How it differs from the real Skydive: this version works screenshot by screensho
 ./test/captions-test.sh     # how answers become captions, with a see-through window (35 s)
 ./test/shortcut-test.sh     # starting Freefall with the shortcut, without taking any key (10 s)
 ./test/ears-test.sh         # what hands-free mode hears, with sound files made on the spot (70 s)
+./test/window-test.sh       # draws the window into image files, and checks its buttons (20 s)
+./test/setup-test.sh        # setup and uninstall, in a temporary folder (2 s)
 ./test/stress-test.sh       # many prompts in a row, stops at every moment, crashes (2 minutes)
 ```
 

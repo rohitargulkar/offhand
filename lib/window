@@ -1,0 +1,26 @@
+#!/bin/zsh
+# Starts the window of Freefall (lib/window.swift). Compiles them first if they're new or changed.
+#   window --compile   only compiles it
+emulate -R zsh
+source=${0:A:h}/window.swift state=${FREEFALL_STATE:-$HOME/.freefall}
+tools=${FREEFALL_WINDOW_TOOLS:-/Library/Developer/CommandLineTools}      # tests point this at an empty folder
+problem() { print -ru2 -- "$1"; exit 1; }
+
+# The program's name contains a checksum of its source, so an old one is never used after a change.
+program=$state/window-$(/usr/bin/cksum < "$source" | /usr/bin/tr ' ' '-')
+if [[ ! -x $program ]]; then
+
+  # Without the tools, calling a compiler would make macOS open a window that offers to install them.
+  [[ -x $tools/usr/bin/swiftc && -d $tools/SDKs/MacOSX.sdk ]] ||
+    problem "The window needs Apple's Command Line Tools. Install them by typing xcode-select --install in Terminal, then try again."
+  mkdir -p "$state" || problem "The window can't write to the folder $state."
+  # Compile under another name first: if two start at once, neither ever runs a half-written program.
+  new=$(mktemp -d "$state/window-new.XXXXXX") || problem "The window can't write to the folder $state."
+  trap 'rm -rf "$new"' EXIT; trap 'exit 1' INT TERM HUP
+  "$tools/usr/bin/swiftc" -sdk "$tools/SDKs/MacOSX.sdk" -parse-as-library -O "$source" -o "$new/window" > "$new/errors" 2>&1 ||
+    problem "The window couldn't be prepared: Apple's compiler reported an error. Updating macOS and the Command Line Tools may help."
+  old=("$state"/window-<->-<->(N))
+  mv -f "$new/window" "$program" && rm -f -- ${old:#$program}
+  rm -rf "$new"; trap - EXIT INT TERM HUP
+fi
+[[ $1 == --compile ]] || exec "$program" "$@"

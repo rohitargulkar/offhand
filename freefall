@@ -33,6 +33,7 @@ case ${(L)${FREEFALL_CAPTIONS:-1}} in 0|off|no|false) captions=0 ;; *) captions=
 case ${(L)${FREEFALL_VOICE:-1}} in 0|off|no|false) voice=0 ;; *) voice=1 ;; esac
 interactive=0
 hands_free=0
+window=0                          # --window: a small window that shows what is going on
 SESSION_ID="" SESSION_BRAIN="" BRAIN_PID="" ACCOUNT="" RUN=""
 LISTENER="" LISTENER_SINCE=0 LISTENER_CRASHES=0
 PICKED=0 HANDLED=0 GOES_ON="" WHY=""   # when the current task was read, and the last stop dealt with; whether it follows an interrupted one
@@ -57,6 +58,7 @@ Freefall (local): an AI that sees your screen and uses your mouse and keyboard.
   freefall --gpt "task"       use ChatGPT (your ChatGPT login) instead of Claude
   freefall --claude "task"    use Claude (your claude.ai login), the default
   freefall -m MODEL "task"    choose a model, e.g. -m sonnet (Claude: faster, but less careful) or a GPT model name
+  freefall --window           show a small window with a Stop button and the hands-free switch (a draft)
   freefall --no-captions      don't show the AI's words as captions on the screen
   freefall --hands-free       start listening right away: just talk, and pause when you're done
   freefall --pause 3          hands-free: how many seconds of silence end what you say (now $(pause_length))
@@ -281,6 +283,11 @@ start_captions() {   # one caption window for the whole session; it outlives Ctr
 }
 
 # ---------------------------------------------------------------- speaking a task (interactive mode)
+
+start_window() {   # it only reads and writes the files in RUN, so everything works without it, too
+  (( window )) || return 0
+  ( trap '' INT HUP; exec "$LIB/window" "$RUN" $$ ) < /dev/null > /dev/null 2>> "$STATE/window.log" &
+}
 
 start_listener() {   # waits for the shortcut or the 🎤 key and shows the listening box; ends when Freefall does
   (( voice )) || return 0
@@ -564,6 +571,7 @@ main() {
       --dry-run) dry_run=1 ;;
       --no-captions) captions=0 ;;
       --no-voice) voice=0 ;;
+      --window) window=1 ;;
       --hands-free) hands_free=1 ;;
       --pause) set_pause "${2:-}"; exit $? ;;
       --shortcut) "$LIB/freefall-shortcut" "${2:-status}"; exit $? ;;
@@ -585,7 +593,7 @@ main() {
   local permissions=""
   [[ -z $fake_screen ]] && { check_permissions > "$RUN/permissions" & permissions=$!; }
   start_captions
-  [[ -z $task ]] && start_listener
+  [[ -z $task ]] && { start_listener; start_window; }
   check_brain || exit 1
   if [[ -n $permissions ]] && ! wait $permissions; then
     cat "$RUN/permissions"
