@@ -1,9 +1,9 @@
 #!/bin/zsh
 # Tests the launcher: how spoken and typed tasks reach the AI, talking during a task, stopping, and every way of leaving.
-# Uses a stand-in for the AI. Shows no windows and takes no keys, doesn't use the microphone, and needs about 12 seconds.
+# Uses a stand-in for the AI. Shows no windows and takes no keys, doesn't use the microphone, and needs about 45 seconds.
 #   voice-flow-test.sh [PART...]     all parts by default; their names are at the end of this file
 emulate -R zsh
-setopt null_glob no_bg_nice
+setopt null_glob no_bg_nice extended_glob
 
 F=${0:A:h:h}
 T=$(mktemp -d "${TMPDIR:-/tmp}/freefall voice test.XXXXXX") || exit 1   # a path with spaces, on purpose
@@ -207,8 +207,11 @@ typed_part() (   # in a real terminal, where half a line waits for Return
   check "a task may start with a dash, and an empty line isn't one" 1 '[[ $(last_task) == "- wait" ]] && (( $(tasks) == 3 ))'
   zpty -w W "too late"; zpty -w -n W "half a li"; sleep 0.2; zpty -w -n W $'\x03'
   check "Ctrl+C stops the task" 5 'shows "Stopped." && free'
-  types "help"; check "what was typed before that is gone, also half a line" 5 '[[ $(last_task) == "$STOPPED help" ]] && (( $(tasks) == 4 ))'
-  within 6 'free'; types "/quit"; check "typing /quit closes Freefall" 5 'gone $WINDOW'
+  types "go on"; check "what was typed before that is gone, also half a line" 5 '[[ $(last_task) == "$STOPPED go on" ]] && (( $(tasks) == 4 ))'
+  within 6 'free'; types "/foo bar"; check "an unknown command says so" 5 'shows "There is no command /foo."'
+  types "/tmp/a.txt is a file"; check "but a task may start with a path" 5 '[[ $(last_task) == "/tmp/a.txt is a file" ]] && (( $(tasks) == 5 ))'
+  within 6 'free'; types "help"; check "\"help\" shows the help" 5 'shows "Hands-free: press Cmd+Comma" && (( $(tasks) == 5 ))'
+  types "/quit"; check "typing /quit closes Freefall" 5 'gone $WINDOW'
 )
 
 piped_part() (
@@ -303,7 +306,31 @@ hands_free_part() (   # talking without holding a key
   types "/quit"; check "closing Freefall switches the microphone off" 6 'gone $WINDOW && ! pgrep -f "$T/ears" > /dev/null'
 )
 
-parts=(spoken talking stopping questions hands_free ends typed piped one_task two_windows leaving) expected=71
+listening_part() (   # hands-free mode with the real lib/ears, which hears computer-made speech instead of the microphone
+  cat > "$T/real ears" <<'EOE'
+#!/bin/zsh
+FREEFALL_EARS_SPEED=2 FREEFALL_EARS_SOUND=$D/sound FREEFALL_STATE=$T/compiled exec "$F/lib/ears" "$@" --file "$D/one.aiff" --file "$D/noise.wav" --file "$D/two.aiff"
+EOE
+  chmod +x "$T/real ears"; export F FREEFALL_EARS="$T/real ears"
+  prepare listening
+  say -o "$D/one.aiff" "Open the calculator [[slnc 1200]] and add twelve and thirty. [[slnc 5000]] Please wait for me. [[slnc 5000]] Then read the news. [[slnc 4000]] Stop. [[slnc 4000]]"
+  say -o "$D/two.aiff" "[[slnc 3000]] What is the weather today? [[slnc 5000]]"
+  # four seconds of noise that comes and goes, like a chair or a door
+  perl -e 'srand 1; $s = pack "(s<)*", map { int((rand(6000) - 3000) * (int($_ / 4000) % 3 == 0)) } 1 .. 64000;
+    print "RIFF", pack("V", 36 + length $s), "WAVEfmt ", pack("VvvVVvv", 16, 1, 1, 16000, 32000, 2, 16), "data", pack("V", length $s), $s' > "$D/noise.wav"
+  "$T/real ears" --check > /dev/null            # compiles it
+  open_window listening --hands-free
+  check "a prompt with a short thinking pause arrives in one piece" 12 '[[ $(last_task) == (#i)"open the calculator"*"and add 12 and 30." ]] && (( $(tasks) == 1 ))'
+  check "the next one belongs to the same conversation" 10 '[[ $(last_task) == (#i)*"wait for me." ]] && (( $(tasks) == 2 )) && grep -q -- --resume "$D/args"'
+  check "what is said during the task doesn't interrupt it" 10 'heard "sign: .*next: “Then read the news.”" && ! free'
+  check "\"stop\" stops it" 8 'shows "Stopping: you said" && free'
+  check "noise and silence send nothing, and what was waiting is gone" 15 '(( $(tasks) == 3 ))'
+  check "after that, it goes on listening" 3 '[[ $(last_task) == "$STOPPED"*"hat is the weather today?" ]]'
+  within 6 free; box press; check "Cmd+Comma switches it off, and its process is gone" 5 'heard "the microphone is off" && ! pgrep -f "compiled/ears.*$D/" > /dev/null'
+  exec 3>&-; within 6 'gone $WINDOW'
+)
+
+parts=(spoken talking stopping questions hands_free listening ends typed piped one_task two_windows leaving) expected=81
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   slot; [[ $part == leaving ]] && wait   # that part starts up to 3 windows by itself

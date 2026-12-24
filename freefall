@@ -54,7 +54,7 @@ Freefall (local): an AI that sees your screen and uses your mouse and keyboard.
   freefall "task"             run one task, then exit
   freefall --gpt "task"       use ChatGPT (your ChatGPT login) instead of Claude
   freefall --claude "task"    use Claude (your claude.ai login), the default
-  freefall -m MODEL "task"    choose a model, e.g. -m sonnet (Claude) or a GPT model name
+  freefall -m MODEL "task"    choose a model, e.g. -m sonnet (Claude: faster, but less careful) or a GPT model name
   freefall --no-captions      don't show the AI's words as captions on the screen
   freefall --hands-free       start listening right away: just talk, and pause when you're done
   freefall --pause 3          hands-free: how many seconds of silence end what you say (now $(pause_length))
@@ -108,7 +108,12 @@ check_brain() {
     [[ -x $CODEX_BIN ]] || { say "${c_red}ChatGPT's Codex CLI wasn't found.${c_off} It ships inside the ChatGPT Mac app; install or update ChatGPT, or set FREEFALL_CODEX."; return 1; }
     ACCOUNT=$(codex_account) || { say "${c_red}Codex isn't signed in.${c_off} Run this, then choose Sign in with ChatGPT:"; say "  \"$CODEX_BIN\" login"; return 1; }
   else
-    [[ -x $CLAUDE_BIN ]] || { say "${c_red}The claude CLI wasn't found.${c_off} Install Claude Code, or set FREEFALL_CLAUDE."; return 1; }
+    [[ -x $CLAUDE_BIN ]] || {
+      say "${c_red}The claude CLI wasn't found.${c_off} Install Claude Code from https://claude.com/claude-code, then start Freefall again."
+      say "If you have it somewhere else, set FREEFALL_CLAUDE to its path."
+      [[ -x $CODEX_BIN ]] && say "Or use your ChatGPT account instead: freefall --gpt"
+      return 1
+    }
     ACCOUNT=$(claude_account) || { say "${c_red}The claude CLI isn't signed in.${c_off} Run this and sign in with your claude.ai account:"; say "  $CLAUDE_BIN auth login"; return 1; }
   fi
 }
@@ -122,7 +127,7 @@ check_permissions() {
   say "${c_yellow}macOS permissions are missing for $(term_app):${c_off}"
   [[ $r == *"screen=yes"* ]] || say "  • Screen Recording: System Settings → Privacy & Security → Screen & System Audio Recording → turn on $(term_app), then quit and reopen it"
   [[ $r == *"accessibility=yes"* ]] || say "  • Mouse and keyboard: System Settings → Privacy & Security → System & App Protection Override (called Accessibility on older macOS) → add or turn on $(term_app), then quit and reopen it"
-  say "  Run ${c_bold}freefall --doctor${c_off} to have macOS show the prompts."
+  say "  Until then, tasks can't work properly. ${c_bold}freefall --doctor${c_off} makes macOS ask for them, and checks again."
   return 1
 }
 
@@ -431,13 +436,13 @@ run_task() {
 
 banner() {
   say "${c_bold}🪂 Freefall (local)${c_off}  ${c_dim}brain: $(brain_label) · $ACCOUNT${c_off}"
-  say "${c_dim}   Type what you want done, one task per line.${c_off}"
+  say "${c_dim}   Type what you want done and press Return, for example: open YouTube and play some jazz${c_off}"
   if (( voice )); then
-    say "${c_dim}   Or talk, in any app: hold Cmd + Right Shift, talk, let go. During a task, the AI goes on with what you said.${c_off}"
-    say "${c_dim}   Hands-free: press Cmd+Comma, then just talk and pause. Press it again to turn everything off.${c_off}"
+    say "${c_dim}   Or talk, in any app: press Cmd+Comma, then just speak, and pause when you're done. Press it again to turn it off.${c_off}"
+    say "${c_dim}   To say one thing only: hold Cmd + Right Shift while you speak, then let go.${c_off}"
   fi
-  say "${c_dim}   Stop a running task: slam the mouse into the top-left corner, hold Esc, or Ctrl+C here.${c_off}"
-  say "${c_dim}   /gpt or /claude switch brains · /new fresh conversation · /quit exit${c_off}"
+  say "${c_dim}   To stop a task: slam the mouse into the top-left corner, hold Esc, or press Ctrl+C here.${c_off}"
+  say "${c_dim}   /help shows everything else · /quit closes Freefall${c_off}"
 }
 
 switch_brain() {
@@ -456,14 +461,15 @@ print_prompt() { print -n -- "${c_cyan}🪂 ${c_off}"; }
 
 repl() {
   banner
-  local line word note
+  local line word first note
   (( hands_free )) && toggle_hands_free
   while true; do
     print_prompt
     [[ -t 0 ]] && stty pendin 2>/dev/null   # the terminal shows a half-typed line again
     next_task || { print; break; }
     line=$REPLY
-    word=${(L)${line//[[:space:]]/}}
+    word=${(L)${line//[[:space:]]/}} first=${line%%[[:space:]]*}
+    [[ ${(L)first} == /help ]] && word=/help
     if (( SPOKEN )); then
       word=$(bare_word "$line")   # Dictation may write "Quit."
       means_stop "$line" && { say "${c_dim}Nothing is running.${c_off}"; continue; }
@@ -478,7 +484,13 @@ repl() {
       /hands-free|/handsfree) toggle_hands_free; continue ;;
       /pause*) set_pause "${word#/pause}"; continue ;;
       /help|/\?) usage; continue ;;
+      help|\?) (( SPOKEN )) || { usage; continue; } ;;
     esac
+    # The AI's own program would take this for one of its commands, and answer with a confusing error.
+    if (( ! SPOKEN )) && [[ $first == /[A-Za-z]* && ${first#/} != */* ]]; then   # but a file's path is fine
+      say "There is no command $first. /help shows them all."
+      continue
+    fi
     print -r -- $$ > "$RUN/busy"   # tells the listening box that a task is running
     note=$NOTE NOTE=""             # only the AI sees the note
     run_task "$note$line"
