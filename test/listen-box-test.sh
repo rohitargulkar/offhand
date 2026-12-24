@@ -14,7 +14,7 @@ source "${0:A:h}/no-real-mic.zsh" || exit 2
 export FREEFALL_LISTEN_TEST=1
 source_js=$js; js=$T/plain/listen.js   # only disarmed copies are ever started
 mkdir "$T/plain" && cp "$source_js" "$js" || exit 2
-disarm "$js"
+disarm "$js" || exit 2
 
 # A copy of the box with stand-ins for macOS Dictation, the keyboard focus and mouse clicks, to check that the
 # microphone goes on and off when it should. Each file in $D does something once: "stops" ends Dictation,
@@ -62,7 +62,7 @@ fits 1 'write(ENV.TEST_BOX + "/keyboard", String(me));'
 fits 1 '(exists(ENV.TEST_BOX + "/click") ? 0.1 : 999)'
 for name in beginDictation endDictation dictationState micInUse; do fits 2 "function $name("; done   # the real one, and after it the stand-in, which counts
 grep -qF 'panel.orderOut($()); testStep(); remove(ENV.TEST_BOX + "/keyboard");' "$T/mic/listen.js" || refuse "a stand-in no longer fits $source_js: closing the box"
-disarm "$T/mic/listen.js"
+disarm "$T/mic/listen.js" || exit 2
 
 # A stand-in for lib/ears, which listens in hands-free mode. It "hears" the lines that a test puts into $D/hears,
 # and writes down what it is told. $D/deaf: it doesn't react any more.
@@ -85,8 +85,8 @@ within() { local tries_left=$(( $1 * 20 )); while (( tries_left-- > 0 )); do eva
 check() { if within 3 "$2"; then print -r -- "ok    $1"; else print -r -- "FAIL  $1"; fi; }
 do_() { print -r -- "$1" > "$R/word.tmp" && mv -f "$R/word.tmp" "$R/listen.request"; within 2 '[[ ! -e $R/listen.request ]]'; sleep ${2:-0.1}; }
 listen() {   # listen RUN_DIR LAUNCHER_PID OWNER_FILE: the only place that starts a listener
-  armed "$js" && refuse "$js was never disarmed"
-  [[ -n $FREEFALL_LISTEN_TEST ]] || refuse "the test mode is off"
+  disarmed "$js" || { refuse "$js isn't disarmed"; exit 2; }
+  [[ -n $FREEFALL_LISTEN_TEST ]] || { refuse "the test mode is off"; exit 2; }
   exec /usr/bin/osascript -l JavaScript "$js" "$@"
 }
 box() {   # box NAME [MS]: a listener with its own state folder $D and run folder $R; Dictation takes MS to start

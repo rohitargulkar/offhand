@@ -5,6 +5,7 @@
 emulate -R zsh
 here=${0:A:h}
 eval "$(sed -e '/^spoken_part() (/,/^# A stand-in for lib\/ears/d' -e '/^hands_free_part() (/,$d' -e "s|^F=.*|F=${(q)here:h}|" "$here/voice-flow-test.sh")"
+[[ -n $T ]] && disarmed "$A/lib/listen.js" || { print -u2 "stress-test: voice-flow-test.sh has changed, so nothing was started"; exit 2; }
 export FREEFALL_EARS=$T/ears
 
 ears_running() { local n=$(pgrep -f "^/bin/zsh ${T#/private}/ears" | while read -r p; do [[ $(ps -o ppid= -p $p | tr -d ' ') == $(listener) ]] && print $p; done | wc -l); print $n; }
@@ -87,12 +88,13 @@ crash_part() (   # each part of Freefall is ended by force
   kill $(tail -n 1 "$D/brains")
 )
 
-parts=(many quick stops emergency switching crash)
-(( $# )) && parts=("$@")
+parts=(many quick stops emergency switching crash) expected=21
+(( $# )) && parts=("$@") expected=0
 for part in $parts; do slot; { ${part}_part > "$T/$part.result" 2>&1; (( $? > 128 )) && print "FAIL  this part ended early" >> "$T/$part.result"; } & done; wait
 for part in $parts; do print -r -- "[$part]"; cat "$T/$part.result"; done
 if grep -q '^FAIL' "$T"/*.result; then
   for log in "$T"/*/{out,state/listen.log}; do [[ -s $log ]] && { print -r -- "--- ${log#$T/}"; tail -n 12 "$log"; }; done
   print FAIL; exit 1
 fi
-print PASS
+passed=$(cat "$T"/*.result | grep -c '^ok')
+(( passed > 0 && (expected == 0 || passed == expected) )) && print PASS || { print "FAIL: $passed checks ran, not $expected"; exit 1; }

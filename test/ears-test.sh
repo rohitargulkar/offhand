@@ -6,6 +6,7 @@ emulate -R zsh; zmodload zsh/datetime
 ears=${1:-${0:A:h:h}/lib/ears}
 T=$(mktemp -d "${TMPDIR:-/tmp}/freefall-ears.XXXXXX") || exit 1; T=${T:A}
 trap 'rm -rf "$T"' EXIT
+export FREEFALL_LISTEN_TEST=1   # lib/ears then refuses to listen to anything but a file
 export FREEFALL_STATE=$T/state FREEFALL_EARS_SOUND=$T/none; cd "$T" || exit 1
 
 # sound.pl OUT PART... joins parts into a WAV file (one channel, 16 kHz). A part is FILE.wav or KIND:SECONDS:LEVEL;

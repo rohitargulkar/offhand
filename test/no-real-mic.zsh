@@ -7,8 +7,9 @@
 #   - the file isn't a copy in a temporary folder,
 #   - it is a version without a test mode, or
 #   - a real call is still in it afterwards.
-# armed FILE: does FILE still have a real call, or was it never disarmed? Asked again right before each start.
-refuse() { print -u2 -r -- "REFUSED, nothing was started: $1"; kill -TERM $$; exit 2; }   # $$: also from inside a ( part )
+# disarmed FILE: true only if that is certain; any trouble with the check counts as no. Asked again right before each start.
+# Use both like this, so that the test also ends if this file is empty or cut short: disarm FILE || exit 2
+source "${${(%):-%x}:A:h}/refuse.zsh" || return 2   # refuse(): stops the whole test, wherever it is called
 real_calls='startDictation|stopDictation|Ironwood|makeKeyAndOrderFront|orderFrontRegardless|\$\.RegisterEventHotKey'
 disarm() {
   (( $# )) || refuse "disarm needs a file"
@@ -26,8 +27,13 @@ disarm() {
 // DISARMED for a test. Whoever gets here in spite of all that is ended at once.
 function realThing(name) { log('REFUSED: a test wanted to use ' + name); $.kill(Number($.NSProcessInfo.processInfo.processIdentifier), 9); }
 EOJ
-    armed "$file" && refuse "$file still has a real call: $(grep -oE "$real_calls" "$file" | sort -u | tr '\n' ' ')"
+    disarmed "$file" || refuse "$file still has a real call: $(grep -oE "$real_calls" "$file" | sort -u | tr '\n' ' ')"
   done
   return 0
 }
-armed() { ! grep -q '^// DISARMED for a test\.' "$1" || grep -v '^ *//' "$1" | grep -qE "$real_calls"; }
+disarmed() {
+  local n
+  [[ -n $real_calls && -r $1 ]] && grep -q '^// DISARMED for a test\.' "$1" || return 1
+  n=$(grep -v '^ *//' "$1" | grep -cE "$real_calls")
+  [[ $n == 0 ]]
+}

@@ -14,7 +14,7 @@ trap 'rm -rf "$T"' EXIT
 A="$T/a copy"
 mkdir "$A" && cp -p "$F/freefall" "$A/" && cp -Rp "$F/lib" "$A/" || exit 1
 source "$F/test/no-real-mic.zsh" || exit 2
-disarm "$A/lib/listen.js"   # it can't use the real Dictation, keyboard or shortcuts any more
+disarm "$A/lib/listen.js" || exit 2   # it can't use the real Dictation, keyboard or shortcuts any more
 export FREEFALL_LISTEN_TEST=1
 cat > "$A/lib/captions.js" <<'EOF'
 ObjC.import('Foundation'); ObjC.bindFunction('kill', ['int', ['int', 'int']]);
@@ -54,6 +54,7 @@ go_on() { words "Working on it."; still; }
 trap 'print -r -- "$cut"; exit 130' INT           # like the real ones: it still says that it was cut short
 now=${task##*\) }                                 # without the launcher's note in front
 [[ $now == *slowly* ]] && still                   # hasn't read the task yet
+[[ $now == *silent* ]] && exit 3                 # ends without having read it, as without internet
 print -r -- "$hello"
 case $now in
   *wait*) go_on ;;
@@ -95,6 +96,7 @@ check() {   # check "what" SECONDS 'condition'
   if within $2 "$3"; then print -r -- "ok    $1"; else print -r -- "FAIL  $1"; fi
 }
 prepare() {   # prepare NAME [OPTION...]: the files for one Freefall window, in $D
+  disarmed "$A/lib/listen.js" || { refuse "the listener isn't disarmed"; exit 2; }
   D="$T/$1"; mkdir -p "$D"; : > "$D/tasks"; : > "$D/captions"; : > "$D/out"
   export D T CAPTION_LOG="$D/captions" FREEFALL_CLAUDE="$T/brain" FREEFALL_CODEX="$T/brain" FREEFALL_STATE="$D/state" FREEFALL_LISTEN_TEST=1
   unset FREEFALL_CAPTIONS FREEFALL_VOICE FREEFALL_BRAIN FREEFALL_MODEL
@@ -322,6 +324,7 @@ one_task_part() (   # freefall "task": both AIs
 )
 
 two_windows_part() (
+  disarmed "$A/lib/listen.js" || { refuse "the listener isn't disarmed"; exit 2; }
   D="$T/two"; mkdir -p "$D/a" "$D/b"
   export FREEFALL_LISTEN_TEST=1
   sleep 40 & a=$!
