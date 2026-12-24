@@ -49,32 +49,53 @@ Nothing to install: the screen and mouse tools are written in the JavaScript tha
 ./freefall                                   # interactive: type or say one task after another
 ./freefall "open Notes and make a note that says hello from Freefall"
 ./freefall --gpt "find the weather in Boston in Safari"
-./freefall -m sonnet "..."                   # pick a model (faster Claude)
+./freefall -m sonnet "..."                   # pick a model
 ```
 
+Sonnet is faster, but less careful: in one test it clicked Continue on a checkout page without asking first. The default model asked.
+
 In interactive mode you can type a task or say it (see below). Follow-ups remember the conversation, so "now email that to me" works. These commands also work:
-`/voice` opens the listening box, `/gpt` and `/claude` switch brains, `/new` starts fresh, and `/quit` exits.
+`/hands-free` switches hands-free mode on or off, `/pause 3` sets its pause, `/voice` opens the listening box, `/gpt` and `/claude` switch brains, `/new` starts fresh, `/help` lists everything, and `/quit` exits.
 
 Keep the Terminal window small and to one side, because the AI sees everything on your main screen.
 
 ### Talking to it
 
-Keep a Freefall window open in the background. Then talk to it from any app, in one of two ways:
+Keep a Freefall window open in the background. Then talk to it from any app, in one of two ways.
 
-- **Hold Cmd and the right Shift key**, talk, and let go. Letting go sends it.
-- **Press Cmd+Comma**, talk, and press it again to send. You can also fix the words by typing, and send with Return.
+#### Hands-free: a conversation
 
-A dark box appears at the bottom of the screen. Wait until it says **Listening**; your words appear as you speak. **Esc** or a click somewhere else cancels.
+**Press Cmd+Comma once**, then just talk. When you pause for two seconds, Freefall takes that as the end and answers or acts. Talk again, and that is your next prompt in the same conversation. **Press Cmd+Comma again** to turn everything off: the microphone, and the task if one is running.
 
-You can also talk while Freefall is busy. It holds still while you speak, then drops what it was doing and does what you said, and it still knows what you talked about before. If you cancel, it goes on with its task. If you only say "stop", "cancel" or "never mind", it stops. When it asks you something in a dialog, you can say the answer the same way.
+A small sign at the top of the screen shows what is going on: 🎤 listening (with your words as you say them), 💭 thinking, or 🖱 acting.
 
-The box uses macOS Dictation, so Dictation must be on in System Settings → Keyboard. Typing `/voice` in the Freefall window opens the same box.
+- **What you say during a task** becomes the next prompt, once the task is done. Just **"stop"** stops the task at once.
+- **The pause** can be longer or shorter: `./freefall --pause 3`, or `/pause 3` in the window. Freefall remembers it.
+- **While something is playing**, a prompt must begin with "Freefall", so that a video can't give it orders. The sign tells you.
+- **Questions**, such as whether it may send something, have to be answered with a click or with the held keys below. A voice in the room can't say yes for you.
+- **The emergency stop** (see below) also switches the microphone off, even when no task is running.
 
-While a Freefall window is open, Cmd+Comma doesn't open Settings in your other apps. Use their menus instead, or start Freefall with `--no-voice`, which leaves out the box and all its keys.
+Freefall can't tell your voice from other people's, so switch this off when others are talking. Your speech is turned into text on this Mac, not on a server. The first time, Freefall needs a moment to get ready, and macOS asks whether Terminal may use the microphone. To begin listening as soon as Freefall starts, use `./freefall --hands-free`.
+
+Cmd+Comma can also start Freefall when no window is open. This adds a small login item called `freefall-shortcut`; `off` removes it again:
+
+```bash
+./freefall --shortcut on
+```
+
+#### Hold to talk: one thing at a time
+
+**Hold Cmd and the right Shift key**, talk, and let go. Letting go sends it. A dark box appears at the bottom of the screen. Wait until it says **Listening**; your words appear as you speak. **Esc** or a click somewhere else cancels.
+
+This also works while Freefall is busy, but unlike in hands-free mode it interrupts: Freefall holds still while you speak, then drops what it was doing and does what you said. It still knows what you talked about before. If you cancel, it goes on with its task. If you only say "stop", "cancel" or "never mind", it stops. When it asks you something in a dialog, you can say the answer the same way.
+
+The box uses macOS Dictation, so Dictation must be on in System Settings → Keyboard. Typing `/voice` in the Freefall window opens the same box; there you can also fix the words by typing, and Return sends them.
+
+While a Freefall window is open, or while `--shortcut` is on, Cmd+Comma doesn't open Settings in your other apps. Use their menus instead. `--no-voice` starts Freefall without listening and without any keys.
 
 #### With the 🎤 key
 
-You can give the 🎤 key to Freefall. Then you hold just that key, talk, and let go:
+You can give the 🎤 key to Freefall. Then you hold just that key, talk, and let go. A short tap switches hands-free mode on or off:
 
 ```bash
 ./freefall --mic-key on
@@ -92,14 +113,14 @@ Any other keyboard or button that sends right Control while you hold it should w
 
 ### Captions
 
-While a task runs, the AI's short notes appear as captions at the bottom of your screen, followed by the result. Long answers come in several parts, like movie subtitles, and go away after a few seconds. Your own words aren't repeated there.
+While a task runs, the AI's short notes appear as captions at the bottom of your screen, followed by the result. Long answers come in several parts, like movie subtitles, and go away after a few seconds. With Claude, the first part is there while the rest is still being written. Your own words aren't repeated there.
 
 - To turn them off, use `./freefall --no-captions`.
 - The AI's screenshots leave the captions out (checked on macOS 27.3), so they never cover what it needs to see. Screen recordings leave them out too. To record them, start Freefall with `FREEFALL_CAPTIONS_RECORDABLE=1`; the AI then sees them as well.
 
 ### Stopping it
 
-Any of these stops a task immediately:
+Any of these stops a task immediately. The first three also switch hands-free mode off:
 - **Slam the mouse into the top-left corner** of the screen. This always works, also in the middle of a drag. With several displays, each one has its own corner.
 - Press **Ctrl+C** in the Freefall Terminal window.
 - **Hold Esc** for about half a second. This may need Terminal to have Input Monitoring permission.
@@ -121,7 +142,9 @@ freefall (zsh launcher)
  │                                                  scroll, drag, open_app, open_url, zoom, wait, ask_user
  ├─ lib/printer.js   turns the AI's event stream into the live log you see
  ├─ lib/captions.js  the captions on your screen
- ├─ lib/listen.js    the listening box (Cmd + right Shift, Cmd+Comma or 🎤)
+ ├─ lib/listen.js    the keys, the listening box, and hands-free mode with its sign
+ ├─ lib/ears         hands-free: listens and turns speech into prompts, on this Mac (lib/ears.swift)
+ ├─ lib/freefall-shortcut  lets Cmd+Comma start Freefall when no window is open (lib/starter.js)
  ├─ lib/freefall-mic-key   gives the 🎤 key to Freefall, or gives it back
  └─ lib/watcher.js   emergency stop (top-left corner / held Esc)
 ```
@@ -135,7 +158,9 @@ How it differs from the real Skydive: this version works screenshot by screensho
 - **"Screen capture failed"** or the AI says it sees only the desktop: Screen Recording isn't on for Terminal, or Terminal hasn't been reopened since you turned it on.
 - **Clicks and typing do nothing**: Terminal isn't in System & App Protection Override (Accessibility on older macOS). Add it, then quit and reopen Terminal.
 - **The shortcuts or the 🎤 key do nothing**: they only work while a Freefall window is open. `./freefall --mic-key status` shows whether 🎤 belongs to Freefall.
-- **The words stop for a moment while you hold Cmd+Comma**: Dictation pauses while a normal key is down. Press Cmd+Comma and let go before you talk, or hold Cmd and the right Shift key instead.
+- **Hands-free mode cuts you off, or takes too long**: set the pause, for example `./freefall --pause 3`.
+- **Hands-free mode doesn't start, or says that the microphone isn't allowed**: allow it for Terminal in System Settings → Privacy & Security → Microphone. If it can't work at all on your Mac, Cmd+Comma opens the listening box instead: talk, and press it again to send.
+- **Hands-free mode ignores you**: if the sign says that sound is playing, begin with "Freefall", or pause the music.
 - **The box says the microphone didn't start**: turn on Dictation in System Settings → Keyboard. If it is on, a macOS update may be the cause, because Dictation finds the box through a macOS call that Apple doesn't document (`takeAppID` in `lib/listen.js`). You can still type into the box.
 - **The ChatGPT brain says a tool call "requires approval"**: update the ChatGPT app. This needs Codex's `default_tools_approval_mode` setting.
 - **Codex isn't found**: set `FREEFALL_CODEX=/path/to/codex`. For Claude, set `FREEFALL_CLAUDE`.
@@ -146,9 +171,10 @@ How it differs from the real Skydive: this version works screenshot by screensho
 ```bash
 ./test/mcp-smoke.sh          # the mouse, keyboard and screenshot tools, with stand-ins for the real ones (7 s)
 ./test/voice-flow-test.sh    # spoken and typed tasks, stopping and leaving, with a stand-in for the AI (45 s)
-./test/listen-box-test.sh    # the listening box and its keys, with a stand-in for the microphone (12 s)
+./test/listen-box-test.sh    # the listening box, its keys and hands-free mode, with stand-ins for the microphone (14 s)
 ./test/mic-key-test.sh       # the 🎤 key switch, without changing any key (6 s)
-./test/captions-test.sh     # how answers become captions, with a see-through window (27 s)
+./test/captions-test.sh     # how answers become captions, with a see-through window (35 s)
+./test/shortcut-test.sh     # starting Freefall with the shortcut, without taking any key (10 s)
 ```
 
 These show nothing on the screen and don't use the mouse, the keyboard or the microphone. To see a real AI at work without letting it touch anything:
