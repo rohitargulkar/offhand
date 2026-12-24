@@ -94,11 +94,12 @@ func fail(_ sentence: String) -> Never { events.send("problem", sentence); leave
 
 /// Any sound format in, blocks of one channel at 16 kHz out.
 final class Blocks {
-  private var converter: AVAudioConverter?
+  private var converter: AVAudioConverter?, format: AVAudioFormat?
   private var waiting: [Int16] = []
 
   func add(_ sound: AVAudioPCMBuffer) -> [[Int16]] {
-    if converter?.inputFormat != sound.format {       // the first sound, or another microphone
+    if format != sound.format {                       // the first sound, or another microphone
+      format = sound.format
       converter = AVAudioConverter(from: sound.format, to: SOUND)
       converter?.channelMap = [0]                     // with voice processing a Mac may deliver many; the first is the voice
     }
@@ -166,6 +167,7 @@ final class Microphone {
   private var engine: AVAudioEngine?, watch: DispatchSourceTimer?, change: NSObjectProtocol?
   private var echoCancelling = true, closed = false
   private var silentFor = 0, restarts = 0        // in seconds; since the last sound data
+  private var changes = 0
   private let lock = NSLock()
   private var gotSound = false
 
@@ -176,7 +178,7 @@ final class Microphone {
     // A new default microphone or loudspeaker (AirPods, a display): start again with it.
     for what in [kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDefaultOutputDevice] {
       var address = AudioObjectPropertyAddress(mSelector: what, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-      AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue) { [weak self] _, _ in self?.restart() }
+      AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue) { [weak self] _, _ in self?.deviceChanged() }
     }
     let timer = DispatchSource.makeTimerSource(queue: queue)
     timer.schedule(deadline: .now() + 1, repeating: 1)
@@ -221,6 +223,17 @@ final class Microphone {
   }
 
   private func restart() { if !closed { stop(); start() } }
+
+  /// AirPods change the microphone and the loudspeaker at nearly the same time: that's one restart, once both have settled.
+  private func deviceChanged() {
+    changes += 1
+    let latest = changes
+    queue.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+      guard let self, latest == self.changes else { return }
+      self.echoCancelling = true; self.silentFor = 0; self.restarts = 0
+      self.restart()
+    }
+  }
 
   /// Once a second: does sound still arrive? If not for 3 seconds, start again, without echo cancellation if need be.
   private func check() {
@@ -300,6 +313,7 @@ actor Ears {
   private var settling = false, peeked = false
   private var phrases: [Phrase] = []              // the final words of this prompt,
   private var guess = "", newsAt = 0.0            // and those that may still change; when the last new words came
+  private var guessed: [Substring] = []           // the words of the latest guess that aren't final yet
   private var stops = 0, shown = ""
   private var playing = false, played: [(from: Double, to: Double)] = []      // when other apps made sound
 
@@ -341,7 +355,7 @@ actor Ears {
   private func listen() async {
     let new = await take()
     new.report { await self.got($0) }
-    recogniser = new; heardFrom = now - Double(early.count) / RATE; heard = []; peeked = false; newsAt = now
+    recogniser = new; guessed = []; heardFrom = now - Double(early.count) / RATE; heard = []; peeked = false; newsAt = now
     give(early); early = []
     prepare()
   }
@@ -353,7 +367,7 @@ actor Ears {
     guard let old = recogniser else { return }
     settling = true
     if await !old.finish() {                      // it may fail after a long sleep, for example: once more, with a new one
-      phrases.removeAll { $0.start >= heardFrom }; guess = ""
+      phrases.removeAll { $0.start >= heardFrom }; guess = ""; guessed = []
       let new = await take()
       new.report { await self.got($0) }
       new.hear(heard)
@@ -445,15 +459,28 @@ actor Ears {
     if muted { return }
     let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
     if result.isFinal {
-      guess = ""
-      let words = timed(result.text)
-      if let first = words.first?.audioTimeRange, let last = words.last, let time = last.audioTimeRange {
-        let end = heardFrom + ending(result.text, last)
-        let sure = words.map { $0.transcriptionConfidence ?? 1 }.reduce(0, +) / Double(words.count)
-        phrases.append(Phrase(text: text, start: heardFrom + first.start.seconds, end: near(end), said: heardFrom + time.end.seconds, sure: sure, cut: settling)); newsAt = now
+      let words = timed(result.text), last = words.last, whole = complete(text)
+      if isWord(whole) {
+        // Without a time for the words, the voice tells when they were.
+        let start = words.first.map { heardFrom + $0.audioTimeRange!.start.seconds } ?? max(voiceFrom, heardFrom)
+        let end = last.map { near(heardFrom + ending(result.text, $0)) } ?? voiceTo
+        let sure = words.isEmpty ? 1 : words.map { $0.transcriptionConfidence ?? 1 }.reduce(0, +) / Double(words.count)
+        phrases.append(Phrase(text: whole, start: start, end: end, said: heardFrom + (last?.audioTimeRange!.end.seconds ?? result.range.end.seconds), sure: sure, cut: settling))
+        newsAt = now
       }
-    } else if isWord(text) && text != guess { guess = text; newsAt = now }
+      guess = ""
+    } else if isWord(text) && text != guess { guess = text; guessed = text.split(separator: " "); newsAt = now }
     look(all: false)
+  }
+
+  /// Sometimes the recogniser's final words lack the first ones, although its guess had them (macOS 27.3). So if they're
+  /// only the end of the guess, the guess is right.
+  private func complete(_ text: String) -> String {
+    func plain(_ words: ArraySlice<Substring>) -> [String] { words.map { $0.lowercased().filter { $0.isLetter || $0.isNumber } }.filter { !$0.isEmpty } }
+    let final = plain(text.split(separator: " ")[...]), all = plain(guessed[...])
+    if !final.isEmpty && all.starts(with: final) { guessed = Array(guessed.dropFirst(final.count)); return text }
+    defer { guessed = [] }
+    return all.count > final.count && Array(all.suffix(final.count)) == final ? guessed.joined(separator: " ") : text
   }
 
   /// The prompt so far, and how many times it was cut short by a stop word, which also cancels what was said before.

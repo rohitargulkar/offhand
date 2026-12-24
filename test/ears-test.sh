@@ -53,8 +53,7 @@ mkdir empty
 FREEFALL_STATE=$T/other FREEFALL_EARS_TOOLS=$T/empty "$ears" --file none.wav < /dev/null > tools.out; code=$?
 check "without a compiler it says what to install, and exits with 1" '(( code == 1 )) && [[ "$(<tools.out)" == preparing$'\''\nproblem\t'\''*xcode-select\ --install*$'\''\nclosed'\'' ]]' 'cat tools.out'
 words yes "Yes."; sound start.wav yes.wav
-hear first 4 8 '' start & hear second 4 8 '' start & wait
-check "two starts at once both compile, and both work" '[[ $(events first)$(events second) == "prompt:Yes./prompt:Yes./" ]] && grep -q preparing first.out && [[ -z $(print state/ears-new.*(N)) ]]' 'cat first.out second.out'
+hear first 4 9 '' start & hear second 4 9 '' start &      # their results are checked below
 
 # --- the sounds
 words open "Open Safari."; words weather "Open Safari and search for the weather in Boston."; words think "Open Safari and [[slnc 1300]] search for cats."
@@ -67,6 +66,7 @@ sound stops.wav okstop.wav silence:4 nono.wav silence:4 namestop.wav silence:4 n
 sound normal.wav bus.wav silence:4 dont.wav silence:4
 sound noise1.wav hiss:5:0.3 silence:2 typing:6:0.8 silence:2 bangs:5:0.9 silence:3
 sound noise2.wav hum:6:0.5 silence:2 tone:4:0.3 silence:2 music:8:0.4 silence:3
+words friday "Open the calendar. What do I have on Friday afternoon?"; sound loud2.wav friday.wav silence:4 +music:0.05
 sound loud.wav music:1:0.05 weather.wav music:4:0.05 silence:1
 sound other.wav open.wav silence:4 named.wav silence:4 hey.wav silence:4 stop.wav silence:3
 sound mute.wav open.wav silence:0.5 undo.wav silence:1.5 yes.wav silence:3
@@ -78,10 +78,13 @@ afconvert -f caff -d LEF32@44100 -c 2 undo.wav stereo.caf && afconvert -f WAVE -
 sound gap.wav silence:4
 sound hour.wav silence:1; /usr/bin/perl -e 'srand 3; my $d = pack "s<*", map { int(rand(20) - 10) } 1 .. 160000; print "RIFF", pack("V", 36 + 115200000), "WAVEfmt ", pack("VvvVVvv", 16, 1, 1, 16000, 32000, 2, 16), "data", pack("V", 115200000); print $d for 1 .. 360' > hour.wav
 
+wait
+check "two starts at once both compile, and both work" '[[ $(events first)$(events second) == "prompt:Yes./prompt:Yes./" ]] && grep -q preparing first.out && [[ -z $(print state/ears-new.*(N)) ]]' 'cat first.out second.out'
+
 # --- what they hear
-hour() { { sleep 18; } | FREEFALL_EARS_SPEED=250 /usr/bin/time -l "$ears" --file hour.wav --file yes.wav > hour.out 2> hour.time; }
+hour() { { sleep 13; } | FREEFALL_EARS_SPEED=400 /usr/bin/time -l "$ears" --file hour.wav --file yes.wav > hour.out 2> hour.time; }
 other() { local -x FREEFALL_EARS_SOUND=$T/plays; : > plays; hear other 4 5.5 'print working on' other; }
-job hour       # an hour of a quiet room at 250 times the speed, then a word
+job hour       # an hour of a quiet room at 400 times the speed, then a word
 job hear wide 4 6.5 '' wide gap stereo gap low gap
 job other
 job hear stops 4 6 'print working on' stops
@@ -96,6 +99,7 @@ job hear pause 1 5 '' weather
 job hear quick 1 4 'print pause 1' weather
 job hear stop 1 1.5 'print working on' stop
 job hear instead 1 4.7 'print working on' instead
+job hear loud2 4 3.5 '' loud2
 job hear loud 4 3.5 '' loud
 job hear two 4 3.5 '' two
 job hear whole 4 7.5 '' whole
@@ -122,6 +126,7 @@ want='stop:Stop*/prompt:Stop the music./'; is "\"stop the music\" stops, and sta
 want='prompt:Stop./'; is "without a task, \"stop\" is a prompt like any other" idle
 want=''; is "hiss, typing and bangs send nothing" noise1; is "hum, a tone and music send nothing" noise2
 want='prompt:Open Safari and search for the weather in Boston./'; is "words over music are heard, and the prompt still ends" loud
+want='prompt:Open the calendar*hat do I have on Friday afternoon[.?]/'; is "so are two sentences" loud2
 want='sound:on/dropped:another app*/prompt:Open the calendar./prompt:Scroll down./stop:Stop./'; is "while another app plays, only the name or \"stop\" counts" other
 want='prompt:Yes./'; is "while muted it hears nothing, and forgets what came before" mute
 want='prompt:Open Safari./prompt:Undo that./prompt:Yes./'; is "9 channels, stereo and other sample rates work, also one after another" wide
