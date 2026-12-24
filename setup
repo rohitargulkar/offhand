@@ -1,0 +1,108 @@
+#!/bin/zsh -f
+# setup: checks this Mac and adds the `freefall` command, or takes it away again.
+#
+#   ./setup               check this Mac, then add the command
+#   ./setup --check       only check
+#   ./setup --dry-run     say what each step would do, and change nothing (also with --uninstall)
+#   ./setup --uninstall   undo everything Freefall added to this Mac; --data also moves its logs to the Trash
+#
+# It adds one link, ~/.local/bin/freefall, and nothing else. It asks for no permission, opens no settings, installs no
+# software, adds no login item and starts nothing. It never looks at your accounts. It never replaces a link or a file
+# that it didn't make itself.
+#   --into FOLDER         for tests: use FOLDER in place of your home folder. Then it doesn't run the switches for the
+#                         shortcut and the 🎤 key either, because those change the real Mac.
+emulate -R zsh
+here=${0:A:h}
+dry=0 action=install data=0 home=$HOME pretend=0
+while (( $# )); do
+  case $1 in
+    --check) action=check ;;
+    --dry-run) dry=1 ;;
+    --uninstall) action=uninstall ;;
+    --data) data=1 ;;
+    --into) [[ -d ${2:-} ]] || { print -u2 "setup: --into needs a folder that exists"; exit 2; }; home=${2:A} pretend=1; shift ;;
+    -h|--help) sed -n '2,/^emulate/{/^emulate/d;s/^# \{0,1\}//;p;}' "$0"; exit 0 ;;
+    *) print -u2 "setup: I don't know \"$1\". Try ./setup --help"; exit 2 ;;
+  esac
+  shift
+done
+[[ $home == ${HOME:A} || $home == $HOME ]] && (( pretend )) && { print -u2 "setup: --into must not be your home folder"; exit 2; }
+(( data )) && [[ $action != uninstall ]] && { print -u2 "setup: --data only goes with --uninstall"; exit 2; }
+
+link=$home/.local/bin/freefall state=$home/.freefall agents=$home/Library/LaunchAgents
+say() { print -r -- "$*"; }
+good() { say "  ✓ $*"; }
+note() { say "  ! $*"; }
+do_() {   # do_ "what it does" COMMAND...
+  if (( dry )); then say "  would: $1"; return 0; fi
+  if "${@[2,-1]}"; then good "$1"; else say "  ✖ That didn't work: $1"; return 1; fi
+}
+
+check() {
+  local ok=0 version=$(/usr/bin/sw_vers -productVersion)
+  say "Checking this Mac"
+  if (( ${version%%.*} >= 26 )); then good "macOS $version"
+  else note "macOS $version. Freefall was only tried on macOS 27. Before macOS 26, hands-free mode can't work."; fi
+  for f in freefall lib/mac-mcp.js lib/listen.js lib/printer.js lib/watcher.js lib/captions.js lib/prompt.md; do
+    [[ -r $here/$f ]] || { say "  ✖ $f is missing. Get the whole Freefall folder again."; ok=1; }
+  done
+  [[ -x $here/freefall ]] || { say "  ✖ freefall can't be run. Unpack the folder again."; ok=1; }
+  local claude=${commands[claude]:-$HOME/.local/bin/claude} codex=/Applications/ChatGPT.app/Contents/Resources/codex
+  [[ -x $claude ]] && good "Claude's command-line tool is there"
+  [[ -x $codex || -n ${commands[codex]:-} ]] && good "ChatGPT's command-line tool is there"
+  if [[ ! -x $claude && ! -x $codex && -z ${commands[codex]:-} ]]; then
+    note "Neither Claude's nor ChatGPT's command-line tool was found. You need one of them, with your own account:"
+    say "      Claude Code from https://claude.com/claude-code, or the ChatGPT app for the Mac"
+  fi
+  if [[ -x /Library/Developer/CommandLineTools/usr/bin/swiftc ]]; then good "Apple's Command Line Tools are there (for hands-free mode)"
+  else note "For hands-free mode you need Apple's Command Line Tools: type xcode-select --install in Terminal. The rest works without."; fi
+  return $ok
+}
+
+install() {
+  check || return 1
+  say; say "Adding the freefall command"
+  if [[ -L $link && ${link:A} == $here/freefall ]]; then good "it's already there: $link"
+  elif [[ -e $link || -L $link ]]; then
+    local to=$(readlink "$link")
+    say "  ✖ There is already another freefall: $link${to:+, a link to $to}"
+    say "    Nothing was changed. If you don't need that one, remove it yourself, then run ./setup again."
+    return 1
+  else
+    do_ "add the link $link" make_link || return 1
+  fi
+  [[ :$PATH: == *:$home/.local/bin:* ]] || {
+    note "Terminal doesn't look in ~/.local/bin yet. Paste this line into Terminal, then open a new window:"
+    say "      print 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/.zshrc"
+  }
+  say; say "Next: docs/setup.md explains the permissions. Then run  freefall --doctor"
+}
+make_link() { mkdir -p "${link:h}" && ln -s "$here/freefall" "$link"; }
+
+uninstall() {
+  local pid part name bad=0
+  say "Removing Freefall from this Mac"
+  [[ -r $state/listener ]] && pid=$(<"$state/listener")
+  if [[ $pid == <1-> ]] && kill -0 $pid 2>/dev/null; then say "  ✖ Freefall is still running. Close its windows first (type /quit), then try again."; return 1; fi
+  for part name in shortcut "the Cmd+Comma login item" mic-key "the 🎤 key and its login item"; do
+    if [[ ! -e $agents/com.freefall.$part.plist ]]; then good "$name: not in use"
+    elif (( pretend )); then say "  would: switch off $name (not in a test folder)"
+    else do_ "switch off $name" "$here/lib/freefall-$part" off || bad=1; fi
+  done
+  (( bad )) && { say "  Nothing else was removed, so that you can try again."; return 1; }
+  if [[ -L $link && ${link:A} == $here/freefall ]]; then do_ "remove the link $link" rm "$link"
+  elif [[ -e $link || -L $link ]]; then note "$link belongs to another Freefall, so it stays"
+  else good "the freefall command: not there"; fi
+  if [[ -d $state ]]; then
+    if (( data )); then do_ "move Freefall's logs, $state, to the Trash" to_trash
+    else note "Freefall's logs are still in $state. ./setup --uninstall --data moves them to the Trash."; fi
+  fi
+  say; say "Left for you, because only you should do it:"
+  say "  • System Settings > Privacy & Security: turn off Terminal in the lists where you turned it on for Freefall, unless you need it there"
+  say "  • Claude and ChatGPT keep the conversations. claude purge ~/.freefall deletes Claude's part; it asks first"
+  say "  • This folder: $here"
+}
+to_trash() { mkdir -p "$home/.Trash" && mv "$state" "$home/.Trash/freefall-logs-$(date +%Y-%m-%d-%H%M%S)"; }
+
+(( dry )) && say "Only a dry run: nothing will be changed." && say
+$action
