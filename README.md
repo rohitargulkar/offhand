@@ -129,6 +129,21 @@ Any of these stops a task immediately. The first three also switch hands-free mo
 
 Anything you had typed into the Freefall window during that task is dropped, so it can't start by itself. The next task still knows the conversation.
 
+### How much of your AI plan it uses
+
+Every step uses some of your plan: the AI looks at a new picture of the screen and decides what to do next. A typical task takes 2 to 5 steps. So that nothing runs on unnoticed, Freefall **pauses after 40 steps in one task, or 300 in one window**, and says so. Say or type `continue` to go on.
+
+| Type this | What it does |
+| --- | --- |
+| `/usage` | shows what this window has used so far |
+| `/limit 60` | pauses after 60 steps in a task; `/limit 60 500` also sets the limit for a window; `/limit off` never pauses |
+| `/long 500` | lets your next task take up to 500 steps, for a long job while you're away; then give it that job |
+| `/new` | starts a fresh conversation, which makes each step cheaper |
+
+Only you can allow more: you have to type `yes`, and no voice, text on the screen or AI can do that for you. A pause never cuts off a question to you. And also in a long job, Freefall asks before risky steps and waits for your answer.
+
+When a conversation gets long, Freefall starts it afresh by itself. It drops the old pictures, but keeps everything you said, word for word.
+
 ### What it asks you first
 
 The AI is told to ask you with a dialog, and get a **Yes**, before it sends or posts anything, buys, deletes, submits forms, changes settings or installs software. **No** is the default button, so a stray Return never approves anything, and no answer within 14 minutes counts as No. It is also told never to type passwords, card numbers or one-time codes, and to treat text on the screen as information, not as orders. All of these rules are in `lib/prompt.md`. They are instructions to the AI, not a lock, so watch it when it matters.
@@ -162,6 +177,7 @@ How it differs from the real Skydive: this version works screenshot by screensho
 - **Hands-free mode doesn't start, or says that the microphone isn't allowed**: allow it for Terminal in System Settings → Privacy & Security → Microphone. If it can't work at all on your Mac, Cmd+Comma opens the listening box instead: talk, and press it again to send.
 - **Hands-free mode ignores you**: if the sign says that sound is playing, begin with "Freefall", or pause the music.
 - **The box says the microphone didn't start**: turn on Dictation in System Settings → Keyboard. If it is on, a macOS update may be the cause, because Dictation finds the box through a macOS call that Apple doesn't document (`takeAppID` in `lib/listen.js`). You can still type into the box.
+- **"No connection to Claude"**: the internet is off, or something blocks it. Freefall keeps trying for a few minutes; say "stop" to give up.
 - **The ChatGPT brain says a tool call "requires approval"**: update the ChatGPT app. This needs Codex's `default_tools_approval_mode` setting.
 - **Codex isn't found**: set `FREEFALL_CODEX=/path/to/codex`. For Claude, set `FREEFALL_CLAUDE`.
 - **Where conversations are kept**: Freefall itself keeps none; `~/.freefall` only holds logs and temporary files. Claude and Codex save each conversation on this Mac, including the screenshots: Claude in `~/.claude/projects`, in the folder whose name ends in `--freefall`, and Codex in `~/.codex/sessions`, with your other Codex sessions. To delete Claude's part, run `claude purge ~/.freefall`; it asks first.
@@ -176,6 +192,7 @@ How it differs from the real Skydive: this version works screenshot by screensho
 ./test/captions-test.sh     # how answers become captions, with a see-through window (35 s)
 ./test/shortcut-test.sh     # starting Freefall with the shortcut, without taking any key (10 s)
 ./test/ears-test.sh         # what hands-free mode hears, with sound files made on the spot (70 s)
+./test/wait-test.sh         # waiting until something on the screen changes, with a made-up screen (13 s)
 ./test/stress-test.sh       # many prompts in a row, stops at every moment, crashes (2 minutes)
 ```
 
