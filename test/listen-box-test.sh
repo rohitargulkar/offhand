@@ -157,7 +157,7 @@ hands_free_part() (
   hears prompt "Yes."; rm -f "$R/busy"; sleep 0.4; check "a voice never answers a question in hands-free mode" '[[ ! -e $R/voice-task ]] && (( $(seen "not sent, a question is open") == 1 ))'
   hears sound on; check "while sound is playing, the sign says how to begin" '(( $(seen "sign: .*begin with “Freefall”") >= 1 ))'
   print 3.5 > "$D/pause"; check "a new pause length counts at once" 'told "^pause 3.5$"'
-  leave hands_free; check "the microphone goes off when Freefall does" 'told "^(quit|end of input)$" && ! pgrep -P 1 -f "$T/ears" > /dev/null'
+  leave hands_free; check "the microphone goes off when Freefall does" 'told "^(quit|end of input)$" && ! pgrep -P 1 -f "${T#/private}/ears" > /dev/null'
 )
 hands_free_off_part() (
   ears=$T/ears; box hands_free_off

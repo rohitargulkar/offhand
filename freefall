@@ -34,6 +34,7 @@ case ${(L)${FREEFALL_VOICE:-1}} in 0|off|no|false) voice=0 ;; *) voice=1 ;; esac
 interactive=0
 hands_free=0
 SESSION_ID="" SESSION_BRAIN="" BRAIN_PID="" ACCOUNT="" RUN=""
+LISTENER="" LISTENER_SINCE=0 LISTENER_CRASHES=0
 SPOKEN=0 SAID="" NOTE=""          # is this task spoken? what you said during a task; what the AI should know about that
 
 if [[ -t 1 ]]; then
@@ -284,6 +285,15 @@ start_listener() {   # waits for the shortcut or the 🎤 key and shows the list
   (( voice )) || return 0
   ( trap '' INT HUP; exec /usr/bin/osascript -l JavaScript "$LIB/listen.js" "$RUN" $$ "$STATE/listener" ) \
     < /dev/null > /dev/null 2>> "$STATE/listen.log" &
+  LISTENER=$! LISTENER_SINCE=$SECONDS
+}
+
+check_listener() {   # start it again if it has crashed: without it, the keys and the emergency stop for hands-free are gone
+  [[ -n $LISTENER ]] && ! kill -0 $LISTENER 2>/dev/null || return 0
+  LISTENER=""
+  (( SECONDS - LISTENER_SINCE > 60 )) && LISTENER_CRASHES=0
+  if (( ++LISTENER_CRASHES <= 3 )); then start_listener   # but not over and over
+  else say "${c_yellow}Listening stopped working in this window.${c_off} You can still type. Restarting Freefall may help; the log is $STATE/listen.log"; fi
 }
 
 open_listener() {   # /voice: open the listening box without a shortcut
@@ -335,7 +345,7 @@ next_task() {   # waits for a typed line or a spoken task; sets REPLY and SPOKEN
       return 0
     fi
     zselect -t 5 -r 0           # wait up to 0.05 s for a typed line (a half-typed one stays in the terminal)
-    (( $? == 1 )) && continue   # nothing yet
+    (( $? == 1 )) && { check_listener; continue; }   # nothing yet
     read -r REPLY || [[ -n $REPLY && ! -t 0 ]]   # the last line that is piped in may have no line end
     return
   done
@@ -389,6 +399,7 @@ run_task() {
       fi
     fi
     [[ -e $RUN/STOP ]] && break
+    check_listener
     zselect -t 5   # 0.05 s
   done
   if (( interrupted )); then

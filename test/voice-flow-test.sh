@@ -303,7 +303,7 @@ hands_free_part() (   # talking without holding a key
   hears prompt "wait again"; within 6 '[[ $(last_task) == "$STOPPED wait again" ]]'; box press
   check "Cmd+Comma stops the task and switches the microphone off" 6 'shows "you switched hands-free mode off" && heard "the microphone is off" && free'
   types "/pause 3"; types "/hands-free"; check "/hands-free switches it on again, with the new /pause" 6 'grep -qx -- "start --pause 3" "$D/told"'
-  types "/quit"; check "closing Freefall switches the microphone off" 6 'gone $WINDOW && ! pgrep -f "$T/ears" > /dev/null'
+  types "/quit"; check "closing Freefall switches the microphone off" 6 'gone $WINDOW && ! pgrep -f "${T#/private}/ears" > /dev/null'
 )
 
 listening_part() (   # hands-free mode with the real lib/ears, which hears computer-made speech instead of the microphone
