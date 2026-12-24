@@ -1,10 +1,14 @@
 #!/bin/zsh -f
 # freefall-mic-key: gives the 🎤 key on this MacBook's own keyboard to Freefall, or gives it back.
 #
-#   freefall-mic-key on       make 🎤 act as F18, the key lib/listen.js waits for, now and at every login
+#   freefall-mic-key on       make 🎤 act as right Control, which lib/listen.js waits for, now and at every login
 #   freefall-mic-key off      undo both: 🎤 goes back to what macOS does with it
 #   freefall-mic-key status   say what is in place; exits 0 if everything is, 1 if not
 #   freefall-mic-key apply    only the remap, without a word; this is what the login item runs
+#
+# Why right Control: holding it doesn't repeat, and each repeat of another key would pause Dictation. By
+# itself it does nothing in other apps, and MacBooks don't have one. Freefall's first version used F18
+# instead; `on` replaces that and `off` removes it.
 #
 # macOS's own hidutil does the remap, and macOS forgets it at every restart. So `on` also adds a login
 # item, ~/Library/LaunchAgents/com.freefall.mic-key.plist, which runs this file. macOS lists it under
@@ -16,6 +20,7 @@ umask 022   # launchd refuses a login item that other users could write to
 
 HIDUTIL=${FREEFALL_HIDUTIL:-/usr/bin/hidutil}          # test/mic-key-test.sh puts stand-ins here
 LAUNCHCTL=${FREEFALL_LAUNCHCTL:-/bin/launchctl}
+DEFAULTS=${FREEFALL_DEFAULTS:-/usr/bin/defaults}
 AGENTS=${FREEFALL_LAUNCH_AGENTS:-$HOME/Library/LaunchAgents}
 WAIT=${FREEFALL_LOGIN_ITEM_WAIT:-10}   # seconds `on` gives the login item to do its job
 
@@ -28,10 +33,12 @@ JOB=gui/$UID/$LABEL
 KEYBOARD='{"Product":"Apple Internal Keyboard / Trackpad","PrimaryUsagePage":1,"PrimaryUsage":6}'
 # Keys the way hidutil numbers them. 🎤 is what F5 becomes in the keyboard's FnFunctionUsageMap,
 # which `ioreg -l -w0` shows.
-MIC=$(( 0xC000000CF )) F18=$(( 0x70000006D ))
-OURS="$MIC $F18"
+MIC=$(( 0xC000000CF )) RIGHT_CONTROL=$(( 0x7000000E4 )) F18=$(( 0x70000006D ))
+OURS="$MIC $RIGHT_CONTROL"
+OLD="$MIC $F18"
 
-typeset -a remaps   # the remaps on the built-in keyboard, each as "FROM TO"
+# The remaps on the built-in keyboard, each as "FROM TO": all of them, Freefall's, and everyone else's.
+typeset -a remaps mine others
 
 say() { print -r -- "$*"; }
 oops() { print -ru2 -- "$*"; }
@@ -41,14 +48,14 @@ oops() { print -ru2 -- "$*"; }
 read_remaps() {
   local out list
   local -a part
-  remaps=()
+  remaps=() mine=() others=()
   out=$("$HIDUTIL" property --matching "$KEYBOARD" --get UserKeyMapping 2>/dev/null) || {
     oops "I couldn't read the keyboard's settings, because macOS's hidutil tool failed."
     return 1
   }
   # hidutil prints a header, then for each keyboard that matches: an ID, "UserKeyMapping", and
   # (null) or a list, spread over several lines:
-  #   ( { HIDKeyboardModifierMappingDst = 30064771181; HIDKeyboardModifierMappingSrc = 51539607759; } )
+  #   ( { HIDKeyboardModifierMappingDst = 30064771300; HIDKeyboardModifierMappingSrc = 51539607759; } )
   part=("${(@s:UserKeyMapping:)out}")
   if (( $#part != 2 )); then
     oops "I expected to find one built-in keyboard on this Mac, but found $(( $#part - 1 ))."
@@ -64,9 +71,10 @@ read_remaps() {
     oops "I couldn't make sense of the remaps already on this keyboard."
     return 1
   fi
+  mine=("${(M@)remaps:#($OURS|$OLD)}") others=("${(@)remaps:#($OURS|$OLD)}")
 }
 
-has_remap() { (( ${remaps[(Ie)$OURS]} )); }
+has_remap() { [[ "$mine" == "$OURS" ]]; }   # and not the old one too
 
 set_remaps() {   # set_remaps "FROM TO"...   replaces the keyboard's whole list
   local pair
@@ -93,21 +101,20 @@ change_remaps() {   # like set_remaps, then checks that it took; if not, puts th
   return 1
 }
 
+set_mine() {   # set_mine ["FROM TO"...]   after read_remaps: these are now Freefall's remaps; the others stay
+  [[ ${(j:,:)mine} == ${(j:,:)@} ]] || change_remaps "$others[@]" "$@"
+}
+
 add_remap() {
   read_remaps || return 1
-  has_remap && return 0
-  if [[ -n ${(M)remaps:#$MIC *} ]]; then
+  if ! has_remap && [[ -n ${(M)others:#$MIC *} ]]; then
     oops "Something else already remaps the 🎤 key, so I left it alone. Turn that off first, then try again."
     return 1
   fi
-  change_remaps "$remaps[@]" "$OURS"
+  set_mine "$OURS"
 }
 
-drop_remap() {
-  read_remaps || return 1
-  has_remap || return 0
-  change_remaps "${(@)remaps:#$OURS}"
-}
+drop_remap() { read_remaps && set_mine; }
 
 # ---------------------------------------------------------------- the login item
 
@@ -180,6 +187,32 @@ remove_item() {
 
 # ---------------------------------------------------------------- the commands
 
+setting() {   # setting ARGUMENTS...   what macOS's defaults tool answers, without spaces and line breaks
+  local text=$("$DEFAULTS" "$@" 2>/dev/null)
+  print -r -- "${text//[[:space:]]/}"
+}
+
+# Other settings that clash with 🎤 as right Control, one line each. None of them can change what 🎤 itself
+# sends: macOS applies the Modifier Keys in System Settings before hidutil's remaps, and each remap only once.
+show_clashes() {
+  local keys shortcuts same_key="so that key opens the listening box just like 🎤 does."
+  local pair="HIDKeyboardModifierMappingDst=$RIGHT_CONTROL;HIDKeyboardModifierMappingSrc="
+  keys=$(setting -currentHost read -g)   # has the Modifier Keys of every keyboard
+  if [[ ${keys//$pair$RIGHT_CONTROL;/} == *$pair* ]]; then
+    say "Note: System Settings → Keyboard → Keyboard Shortcuts → Modifier Keys turns a different key into Control, $same_key"
+  fi
+  if [[ -n ${(M)others:#* $RIGHT_CONTROL} ]]; then
+    say "Note: another program turns a different key into right Control, $same_key"
+  fi
+
+  # Shortcut 164 is Dictation's. macOS stores "press twice" as type "modifier", with the key's flag first.
+  shortcuts=$(setting read com.apple.symbolichotkeys AppleSymbolicHotKeys)
+  if [[ $shortcuts =~ '[{;]164=\{enabled=1;value=\{parameters=\(([0-9]+),[^)]*\);type=modifier;' ]] && (( match[1] & 0x40000 )); then
+    say "Note: while 🎤 acts as right Control, two quick taps on it also start Dictation in whatever app is in front, because Dictation's shortcut is \"Press Control Key Twice\" (System Settings → Keyboard → Dictation)."
+  fi
+  return 0
+}
+
 wait_for_item() {   # until the login item has run, and the remap is there because of it
   local i found result why
   for (( i = 0; i < WAIT * 5; i++ )); do
@@ -203,7 +236,7 @@ wait_for_item() {   # until the login item has run, and the remap is there becau
   return 1
 }
 
-undo_on() {   # back to what switch_on found: $had_remap, $had_item, $had_job
+undo_on() {   # back to what switch_on found: $had_mine, $had_item, $had_job
   local rc=0
   if (( item_touched )); then
     remove_item || rc=1
@@ -212,19 +245,21 @@ undo_on() {   # back to what switch_on found: $had_remap, $had_item, $had_job
       if (( had_job )); then "$LAUNCHCTL" bootstrap "${JOB:h}" "$PLIST" > /dev/null 2>&1 || rc=1; fi
     fi
   fi
-  if (( had_remap )); then add_remap; else drop_remap; fi 2>/dev/null || rc=1
+  { read_remaps && set_mine "$had_mine[@]"; } 2>/dev/null || rc=1
   if (( rc )); then oops "I couldn't put everything back. To clean up, run: freefall --mic-key off"
   else oops "I put everything back the way it was."; fi
 }
 
 switch_on() {
-  local had_remap=0 had_item="" had_job=0 item_touched=0
+  local had_item="" had_job=0 item_touched=0
+  local -a had_mine
   read_remaps || { oops "Nothing was changed."; return 1; }
-  has_remap && had_remap=1
-  if (( had_remap )) && item_ready; then
+  if has_remap && item_ready; then
     say "The 🎤 key already belongs to Freefall, and will again each time you log in. To put it back to normal: freefall --mic-key off"
+    show_clashes
     return 0
   fi
+  had_mine=("$mine[@]")
   [[ -f $PLIST ]] && had_item=$(<"$PLIST")
   item_loaded && had_job=1
 
@@ -237,6 +272,7 @@ switch_on() {
   fi
   trap - INT TERM HUP
   say "The 🎤 key now belongs to Freefall, and a login item will set that up again each time you log in. To put the key back to normal: freefall --mic-key off"
+  show_clashes
 }
 
 switch_off() {
@@ -244,7 +280,7 @@ switch_off() {
   # The login item goes first, so that it can't bring the remap back.
   if [[ -e $PLIST ]] || item_loaded; then found=1; remove_item || item_left=1; fi
   if ! read_remaps; then remap_left=1
-  elif has_remap; then found=1; drop_remap || remap_left=1; fi
+  elif (( $#mine )); then found=1; drop_remap || remap_left=1; fi
 
   if (( remap_left && item_left )); then oops "So the 🎤 key may still be remapped, even after a restart."
   elif (( remap_left )); then oops "So the 🎤 key may still be remapped. There's no login item any more, though, so a restart puts the key back to normal."
@@ -257,15 +293,20 @@ switch_off() {
 show_status() {
   local rc=0
   if ! read_remaps; then rc=1   # it has said why
-  elif has_remap; then say "Remap: on. The 🎤 key acts as F18, the key Freefall listens for."
-  elif [[ -n ${(M)remaps:#$MIC *} ]]; then rc=1; say "Remap: off. Something else remaps the 🎤 key."
+  elif has_remap; then say "Remap: on. The 🎤 key acts as right Control, the key Freefall listens for."
+  elif (( $#mine )); then rc=1; say "Remap: out of date. The 🎤 key acts as F18, as in Freefall's first version. To fix it: freefall --mic-key on"
+  elif [[ -n ${(M)others:#$MIC *} ]]; then rc=1; say "Remap: off. Something else remaps the 🎤 key."
   else rc=1; say "Remap: off. The 🎤 key does what macOS normally does with it."; fi
 
-  if item_ready; then say "Login item: installed. It turns the remap on each time you log in."; return $rc
-  elif item_loaded; then say "Login item: out of date, for example because Freefall was moved. To fix it: freefall --mic-key on"
-  elif [[ -e $PLIST ]]; then say "Login item: its file is there, but macOS hasn't loaded it. To fix it: freefall --mic-key on"
-  else say "Login item: not installed."; fi
-  return 1
+  if item_ready; then say "Login item: installed. It turns the remap on each time you log in."
+  else
+    rc=1
+    if item_loaded; then say "Login item: out of date, for example because Freefall was moved. To fix it: freefall --mic-key on"
+    elif [[ -e $PLIST ]]; then say "Login item: its file is there, but macOS hasn't loaded it. To fix it: freefall --mic-key on"
+    else say "Login item: not installed."; fi
+  fi
+  show_clashes
+  return $rc
 }
 
 main() {

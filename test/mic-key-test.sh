@@ -1,23 +1,24 @@
 #!/bin/zsh
-# Tests lib/freefall-mic-key without touching this Mac's keyboard or login items: stand-ins take the
-# place of hidutil and launchctl, and a temporary folder the place of ~/Library/LaunchAgents.
+# Tests lib/freefall-mic-key without touching this Mac's keyboard, login items or settings: stand-ins take the
+# place of hidutil, launchctl and defaults, and temporary folders that of ~/Library/LaunchAgents.
+# The parts run at the same time, each on a pretend Mac of its own.
+#   mic-key-test.sh [PART...]     all parts by default; their names are at the end of this file
 emulate -R zsh
 HERE=${0:A:h}
 MIC_KEY=${HERE:h}/lib/freefall-mic-key
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/freefall-test.XXXXXX") || exit 1
 trap 'chmod -R u+w "$WORK"; rm -rf "$WORK"' EXIT
 
-export FAKE=$WORK/fake HOME="$WORK/my home"
-export FREEFALL_LAUNCH_AGENTS=$HOME/Library/LaunchAgents
-export FREEFALL_HIDUTIL=$WORK/bin/hidutil FREEFALL_LAUNCHCTL=$WORK/bin/launchctl
-export FREEFALL_LOGIN_ITEM_WAIT=2   # seconds, instead of 10
-PLIST=$FREEFALL_LAUNCH_AGENTS/com.freefall.mic-key.plist
+export FREEFALL_HIDUTIL=$WORK/bin/hidutil FREEFALL_LAUNCHCTL=$WORK/bin/launchctl FREEFALL_DEFAULTS=$WORK/bin/defaults
+unset FREEFALL_LOGIN_ITEM_WAIT
 
 # Keys as hidutil numbers them.
-MIC_F18="51539607759 30064771181"    # 🎤 to F18: ours
+MIC_CTRL="51539607759 30064771300"    # 🎤 to right Control: ours
+MIC_F18="51539607759 30064771181"     # ours too, from Freefall's first version
 MIC_F5="51539607759 30064771134"
-CAPS_CTRL="30064771129 30064771296"  # caps lock to control
-A_B="30064771076 30064771077"        # letter A to B
+CAPS_CTRL="30064771129 30064771296"   # caps lock to left Control
+CAPS_RCTRL="30064771129 30064771300"  # caps lock to right Control
+A_B="30064771076 30064771077"         # letter A to B
 
 # ---------------------------------------------------------------- the stand-ins
 
@@ -128,7 +129,7 @@ case "$1 $2" in
       { sleep 0.2
         /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin FAKE="$FAKE" FAKE_RUN_BY=launchd \
           FREEFALL_HIDUTIL="$FREEFALL_HIDUTIL" FREEFALL_LAUNCHCTL="$FREEFALL_LAUNCHCTL" \
-          FREEFALL_LAUNCH_AGENTS="$FREEFALL_LAUNCH_AGENTS" "${args[@]}" > "$FAKE/job.log" 2>&1
+          FREEFALL_DEFAULTS="$FREEFALL_DEFAULTS" FREEFALL_LAUNCH_AGENTS="$FREEFALL_LAUNCH_AGENTS" "${args[@]}" > "$FAKE/job.log" 2>&1
         print $? > "$FAKE/job-exit"
         rm -f "$FAKE/job-running"
       } > /dev/null 2>&1 &!
@@ -136,38 +137,72 @@ case "$1 $2" in
   *) problem "got unexpected arguments: $*" ;;
 esac
 EOF
+
+# The two settings that freefall-mic-key looks at. By default this Mac has neither of them saved.
+cat > "$WORK/bin/defaults" <<'EOF'
+#!/bin/zsh -f
+print -r -- "$*" >> "$FAKE/defaults.log"
+case "$*" in
+  "-currentHost read -g") file=$FAKE/modifier-keys ;;
+  "read com.apple.symbolichotkeys AppleSymbolicHotKeys") file=$FAKE/shortcuts ;;
+  *) print -r -- "defaults got unexpected arguments: $*" >> "$FAKE/problems"; exit 64 ;;
+esac
+[[ -e $file ]] && exec cat "$file"
+print -u2 "Error: Could not find key"; exit 1
+EOF
 chmod +x "$WORK/bin/"*
+
+# Both print the way the real `defaults read` does.
+modifier_keys_are() {   # modifier_keys_are "FROM TO"...   for the built-in keyboard, in System Settings
+  local pair sep="" out="{\n    \"com.apple.keyboard.modifiermapping.1452-641-0\" =     ("
+  for pair in "$@"; do
+    out+="$sep\n                {\n            HIDKeyboardModifierMappingDst = ${pair#* };\n            HIDKeyboardModifierMappingSrc = ${pair% *};\n        }"
+    sep=","
+  done
+  print -- "$out\n    );\n    \"com.apple.trackpad.version\" = 5;\n}" > "$FAKE/modifier-keys"
+}
+dictation_shortcut_is() {   # dictation_shortcut_is ENABLED TYPE PARAMETER...
+  local enabled=$1 type=$2; shift 2
+  local parameters="                ${(j:,\n                :)@}"
+  print -- "{\n    15 =     {\n        enabled = 0;\n    };\n    164 =     {\n        enabled = $enabled;\n        value =         {\n            parameters =             (\n$parameters\n            );\n            type = $type;\n        };\n    };\n    17 =     {\n        enabled = 1;\n    };\n}" > "$FAKE/shortcuts"
+}
 
 # ---------------------------------------------------------------- the checks
 
-integer checks=0 failures=0
-
 pass_if() {   # pass_if "what should be true" COMMAND...
-  local what=$1; shift
-  checks+=1
-  "$@" && return 0
-  failures+=1
-  print -r -- "    FAILED: $what"
-  print -r -- "      out: $out"; print -r -- "      err: $err"; print -r -- "      exit $code, $(state)"
+  local what="$scenario: $1"; shift
+  if "$@"; then print -r -- "ok    $what"; return; fi
+  print -r -- "FAIL  $what"
+  print -r -- "      out: ${out//$'\n'/ | }"; print -r -- "      err: ${err//$'\n'/ | }"; print -r -- "      exit $code, $(state)"
+  [[ -e $FAKE/problems ]] && print -r -- "      unexpected: ${(j: | :)${(f)"$(<"$FAKE/problems")"}}"
 }
 is() { [[ $1 == "$2" ]]; }
 has() { [[ $1 == *"$2"* ]]; }
+has_no() { [[ $1 != *"$2"* ]]; }
 fails() { (( code != 0 )) && [[ -z $out && -n $err ]]; }   # a non-zero exit, with the reason on stderr
 works() { (( code == 0 )) && [[ -n $out && -z $err ]]; }
 
+pretend_mac() {   # pretend_mac NAME   its own folder, $D, for everything that a part changes
+  D=$WORK/$1; mkdir -p "$D"
+  export FAKE=$D/fake HOME="$D/my home"
+  export FREEFALL_LAUNCH_AGENTS=$HOME/Library/LaunchAgents
+  PLIST=$FREEFALL_LAUNCH_AGENTS/com.freefall.mic-key.plist
+  scenario=""
+}
 test_that() {   # a new scenario, on a Mac with the given "FROM TO" remaps already there
   finish_scenario
-  print -r -- "  $1"; shift
+  scenario=$1 code=0 out="" err=""; shift
   chmod -R u+w "$FREEFALL_LAUNCH_AGENTS" 2>/dev/null
   rm -rf "$FAKE" "$FREEFALL_LAUNCH_AGENTS"; mkdir -p "$FAKE"
   print ok > "$FAKE/hidutil-mode"; print ok > "$FAKE/launchctl-mode"
-  (( $# )) && { print -rl -- "$@" > "$FAKE/reported"; cp "$FAKE/reported" "$FAKE/in-use"; }
+  (( $# )) && has_remaps "$@"
 }
-finish_scenario() { pass_if "nothing unexpected was asked of hidutil or launchctl: $(cat "$FAKE/problems" 2>/dev/null)" test ! -e "$FAKE/problems"; }
+finish_scenario() { [[ -n $scenario ]] && pass_if "nothing unexpected was asked of the stand-ins" test ! -e "$FAKE/problems"; }
 
-run() { "$MIC_KEY" "$@" > "$WORK/out" 2> "$WORK/err"; ran $?; }
+has_remaps() { print -rl -- "$@" > "$FAKE/reported"; cp "$FAKE/reported" "$FAKE/in-use"; }
+run() { "$MIC_KEY" "$@" > "$D/out" 2> "$D/err"; ran $?; }
 ran() {
-  code=$1 out=$(<"$WORK/out") err=$(<"$WORK/err")
+  code=$1 out=$(<"$D/out") err=$(<"$D/err")
   while [[ -e $FAKE/job-running ]]; do sleep 0.05; done   # let the login item finish before looking around
 }
 show() { cat "$1" 2>/dev/null; }
@@ -183,192 +218,330 @@ state() {   # the whole pretend Mac, in one line
   print -r -- "$s"
 }
 ALL_OFF="remaps: none"
-ALL_ON="remaps: $MIC_F18; item file; item loaded"
+ALL_ON="remaps: $MIC_CTRL; item file; item loaded"
 
-print "freefall-mic-key, with stand-ins for hidutil and launchctl:"
-mkdir -p "$FAKE"
+# ---------------------------------------------------------------- the parts
 
-test_that "status, before anything is set up"
-run status
-# Every other test changes things, so go no further unless the stand-ins are really the ones being used.
-[[ -s $FAKE/hidutil.log && -s $FAKE/launchctl.log ]] || { print "The stand-ins aren't being used. Stopping."; exit 1; }
-pass_if "exits 1" is $code 1
-pass_if "says the remap is off" has "$out" "Remap: off"
-pass_if "says there's no login item" has "$out" "Login item: not installed"
+on_part() {
+  test_that "status, before anything is set up"
+  run status
+  pass_if "exits 1" is $code 1
+  pass_if "says the remap is off" has "$out" "Remap: off"
+  pass_if "says there's no login item" has "$out" "Login item: not installed"
 
-test_that "a fresh on"
-run on
-pass_if "works, and says so" works
-pass_if "gives the undo command" has "$out" "freefall --mic-key off"
-pass_if "sets up both parts" is "$(state)" "$ALL_ON"
-pass_if "writes a valid plist" /usr/bin/plutil -lint -s "$PLIST"
-pass_if "runs this script with 'apply'" is "$(/usr/bin/plutil -extract ProgramArguments json -o - "$PLIST" | /usr/bin/plutil -extract 0 raw -o - -) $(/usr/bin/plutil -extract ProgramArguments.1 raw -o - "$PLIST")" "$MIC_KEY apply"
-pass_if "runs at login" is "$(/usr/bin/plutil -extract RunAtLoad raw -o - "$PLIST")" true
-pass_if "the login item did the remap itself, silently" is "$(show "$FAKE/job-exit") $(show "$FAKE/job.log")" "0 "
-run status
-pass_if "status exits 0" works
+  test_that "a fresh on"
+  run on
+  pass_if "works, and says so" works
+  pass_if "gives the undo command" has "$out" "freefall --mic-key off"
+  pass_if "mentions no clash" has_no "$out" "Note"
+  pass_if "sets up both parts" is "$(state)" "$ALL_ON"
+  pass_if "writes a valid plist" /usr/bin/plutil -lint -s "$PLIST"
+  pass_if "runs this script with 'apply'" is "$(/usr/bin/plutil -extract ProgramArguments json -o - "$PLIST" | /usr/bin/plutil -extract 0 raw -o - -) $(/usr/bin/plutil -extract ProgramArguments.1 raw -o - "$PLIST")" "$MIC_KEY apply"
+  pass_if "runs at login" is "$(/usr/bin/plutil -extract RunAtLoad raw -o - "$PLIST")" true
+  pass_if "the login item did the remap itself, silently" is "$(show "$FAKE/job-exit") $(show "$FAKE/job.log")" "0 "
+  run status
+  pass_if "status exits 0" works
 
-test_that "on twice"
-run on; run on
-pass_if "works, and says so" works
-pass_if "gives the undo command" has "$out" "freefall --mic-key off"
-pass_if "has one remap and one login item" is "$(state)" "$ALL_ON"
-pass_if "doesn't register the login item again" is "$(grep -c bootstrap "$FAKE/launchctl.log")" 1
+  test_that "on twice"
+  run on; run on
+  pass_if "works, and says so" works
+  pass_if "gives the undo command" has "$out" "freefall --mic-key off"
+  pass_if "has one remap and one login item" is "$(state)" "$ALL_ON"
+  pass_if "doesn't register the login item again" is "$(grep -c bootstrap "$FAKE/launchctl.log")" 1
+}
 
-test_that "off"
-run on; run off
-pass_if "works, and says so" works
-pass_if "removes both parts" is "$(state)" "$ALL_OFF"
-run status
-pass_if "status exits 1" is $code 1
+off_part() {
+  test_that "off"
+  run on; run off
+  pass_if "works, and says so" works
+  pass_if "removes both parts" is "$(state)" "$ALL_OFF"
+  run status
+  pass_if "status exits 1" is $code 1
 
-test_that "off twice, and off when it was never on"
-run on; run off; run off
-pass_if "works, and says so" works
-pass_if "leaves nothing behind" is "$(state)" "$ALL_OFF"
-test_that "  (never on)"
-run off
-pass_if "works, and says so" works
-pass_if "doesn't change the keyboard's list" test ! -e "$FAKE/reported"
+  test_that "off twice"
+  run on; run off; run off
+  pass_if "works, and says so" works
+  pass_if "leaves nothing behind" is "$(state)" "$ALL_OFF"
 
-test_that "another remap is kept" "$CAPS_CTRL"
-run on
-pass_if "on works" works
-pass_if "on keeps it" is "$(state)" "remaps: $CAPS_CTRL, $MIC_F18; item file; item loaded"
-run off
-pass_if "off works" works
-pass_if "off keeps it" is "$(state)" "remaps: $CAPS_CTRL"
-run apply
-pass_if "apply keeps it" is "$(state)" "remaps: $CAPS_CTRL, $MIC_F18"
+  test_that "off when it was never on"
+  run off
+  pass_if "works, and says so" works
+  pass_if "doesn't change the keyboard's list" test ! -e "$FAKE/reported"
 
-test_that "apply"
-run apply; run apply
-pass_if "says nothing" is "$code$out$err" 0
-pass_if "only does the remap, once" is "$(state) $(grep -c -e --set "$FAKE/hidutil.log")" "remaps: $MIC_F18 1"
+  test_that "apply"
+  run apply; run apply
+  pass_if "says nothing" is "$code$out$err" 0
+  pass_if "only does the remap, once" is "$(state) $(grep -c -e --set "$FAKE/hidutil.log")" "remaps: $MIC_CTRL 1"
 
-for mode in set-fails set-ignored get-fails no-keyboard garbled; do
-  test_that "hidutil fails ($mode)" "$CAPS_CTRL"
-  hidutil_is $mode
+  test_that "an unknown command, or none"
+  run sideways
+  pass_if "fails, and says why" fails
+  run
+  pass_if "fails without a command too, and changes nothing" is "$code $(state)" "2 $ALL_OFF"
+}
+
+other_remaps_part() {
+  test_that "another remap is kept" "$CAPS_CTRL"
+  run on
+  pass_if "on works" works
+  pass_if "on keeps it" is "$(state)" "remaps: $CAPS_CTRL, $MIC_CTRL; item file; item loaded"
+  run off
+  pass_if "off works" works
+  pass_if "off keeps it" is "$(state)" "remaps: $CAPS_CTRL"
+  run apply
+  pass_if "apply keeps it" is "$(state)" "remaps: $CAPS_CTRL, $MIC_CTRL"
+
+  test_that "something else already remaps the 🎤 key" "$MIC_F5"
+  run on
+  pass_if "on refuses, and says why" fails
+  pass_if "on leaves it alone" is "$(state)" "remaps: $MIC_F5"
+  run status
+  pass_if "status exits 1 and says so" is "$code ${${out#*. }%%.*}" "1 Something else remaps the 🎤 key"
+  run off
+  pass_if "off leaves it alone too" is "$code $(state)" "0 remaps: $MIC_F5"
+}
+
+# The remap to F18 that Freefall's first version made counts as Freefall's own.
+first_version_part() {
+  test_that "the first version's remap" "$CAPS_CTRL" "$MIC_F18"
+  run status
+  pass_if "status exits 1, and says it's out of date" has "$code $out" "1 Remap: out of date."
+  pass_if "status says how to fix it" has "$out" "freefall --mic-key on"
+  run apply
+  pass_if "apply replaces it, without a word" is "$code$out$err $(state)" "0 remaps: $CAPS_CTRL, $MIC_CTRL"
+
+  test_that "the first version's remap, then on" "$CAPS_CTRL" "$MIC_F18"
+  run on
+  pass_if "works, and says so" works
+  pass_if "replaces it, and keeps the other remap" is "$(state)" "remaps: $CAPS_CTRL, $MIC_CTRL; item file; item loaded"
+
+  test_that "the first version's remap, then off" "$CAPS_CTRL" "$MIC_F18"
+  run off
+  pass_if "works, and says so" works
+  pass_if "removes it, and keeps the other remap" is "$(state)" "remaps: $CAPS_CTRL"
+
+  test_that "the first version's remap, then an on that fails" "$CAPS_CTRL" "$MIC_F18"
+  launchctl_is bootstrap-fails
+  run on
+  pass_if "fails, and says why" fails
+  pass_if "puts it back" is "$(state)" "remaps: $CAPS_CTRL, $MIC_F18"
+
+  test_that "the first version's remap and login item"
+  run on; has_remaps "$MIC_F18"; run on
+  pass_if "on works" works
+  pass_if "on only has to replace the remap" is "$(state) $(grep -c bootstrap "$FAKE/launchctl.log")" "$ALL_ON 1"
+  has_remaps "$MIC_F18"; run off
+  pass_if "off removes both" is "$code $(state)" "0 $ALL_OFF"
+
+  test_that "both versions' remaps at once" "$MIC_F18" "$MIC_CTRL"
+  run status
+  pass_if "status exits 1, and says it's out of date" has "$code $out" "1 Remap: out of date."
+  run apply
+  pass_if "apply leaves only the new one" is "$code $(state)" "0 remaps: $MIC_CTRL"
+  has_remaps "$MIC_F18" "$MIC_CTRL"; run off
+  pass_if "off removes both" is "$code $(state)" "0 $ALL_OFF"
+
+  test_that "the first version's remap next to somebody else's" "$MIC_F18" "$MIC_F5"
+  run on
+  pass_if "on refuses, and says why" fails
+  pass_if "on leaves them alone" is "$(state)" "remaps: $MIC_F18, $MIC_F5"
+}
+
+hidutil_fails_part() {
+  local mode
+  for mode in set-fails set-ignored get-fails no-keyboard garbled; do
+    test_that "hidutil fails ($mode)" "$CAPS_CTRL"
+    hidutil_is $mode
+    run on
+    pass_if "on fails, and says why" fails
+    pass_if "on changes nothing" is "$(state)" "remaps: $CAPS_CTRL"
+    run apply
+    pass_if "apply fails, and says why" fails
+    pass_if "apply changes nothing" is "$(state)" "remaps: $CAPS_CTRL"
+  done
+
+  test_that "hidutil fails halfway through on"
+  hidutil_is second-set-fails
+  run on
+  pass_if "fails, and says why" fails
+  pass_if "says how to clean up" has "$err" "freefall --mic-key off"
+  hidutil_is ok
+  run off
+  pass_if "off then cleans up" is "$code $(state)" "0 $ALL_OFF"
+
+  test_that "hidutil fails during off"
+  run on; hidutil_is set-fails; run off
+  pass_if "fails, and says why" fails
+  pass_if "still removes the login item" is "$(state)" "remaps: $MIC_CTRL"
+  pass_if "says a restart will do the rest" has "$err" "a restart puts the key back to normal"
+}
+
+launchctl_fails_part() {
+  test_that "launchctl won't load the login item" "$CAPS_CTRL"
+  launchctl_is bootstrap-fails
   run on
   pass_if "on fails, and says why" fails
-  pass_if "on changes nothing" is "$(state)" "remaps: $CAPS_CTRL"
-  run apply
-  pass_if "apply fails, and says why" fails
-  pass_if "apply changes nothing" is "$(state)" "remaps: $CAPS_CTRL"
-done
+  pass_if "on undoes the remap, and nothing else" is "$(state)" "remaps: $CAPS_CTRL"
 
-test_that "hidutil fails halfway through on"
-hidutil_is second-set-fails
-run on
-pass_if "fails, and says why" fails
-pass_if "says how to clean up" has "$err" "freefall --mic-key off"
-hidutil_is ok
-run off
-pass_if "off then cleans up" is "$code $(state)" "0 $ALL_OFF"
+  test_that "launchctl won't unload the login item"
+  run on; launchctl_is bootout-fails; run off
+  pass_if "off fails, and says why" fails
+  pass_if "off still undoes the rest" is "$(state)" "remaps: none; item loaded"
 
-test_that "hidutil fails during off"
-run on; hidutil_is set-fails; run off
-pass_if "fails, and says why" fails
-pass_if "still removes the login item" is "$(state)" "remaps: $MIC_F18"
-pass_if "says a restart will do the rest" has "$err" "a restart puts the key back to normal"
+  test_that "launchctl is slow to unload the login item"
+  run on; launchctl_is slow-bootout; run off
+  pass_if "off waits for it" is "$code $(state)" "0 $ALL_OFF"
 
-test_that "launchctl won't load the login item" "$CAPS_CTRL"
-launchctl_is bootstrap-fails
-run on
-pass_if "on fails, and says why" fails
-pass_if "on undoes the remap, and nothing else" is "$(state)" "remaps: $CAPS_CTRL"
-
-test_that "launchctl won't unload the login item"
-run on; launchctl_is bootout-fails; run off
-pass_if "off fails, and says why" fails
-pass_if "off still undoes the rest" is "$(state)" "remaps: none; item loaded"
-
-test_that "launchctl is slow to unload the login item"
-run on; launchctl_is slow-bootout; run off
-pass_if "off waits for it" is "$code $(state)" "0 $ALL_OFF"
-
-for mode in job-never-runs job-blocked; do
-  test_that "the login item can't do its job ($mode)"
-  launchctl_is $mode
+  test_that "launchctl won't say how the login item did"
+  launchctl_is list-fails
   run on
-  pass_if "on notices, and says why" fails
-  pass_if "on undoes everything" is "$(state)" "$ALL_OFF"
-done
+  pass_if "on goes by the remap alone" works
+  pass_if "on sets up both parts" is "$(state)" "$ALL_ON"
+}
 
-test_that "launchctl won't say how the login item did"
-launchctl_is list-fails
-run on
-pass_if "on goes by the remap alone" works
-pass_if "on sets up both parts" is "$(state)" "$ALL_ON"
+login_item_fails_part() {
+  local mode
+  for mode in job-never-runs job-blocked; do
+    test_that "the login item can't do its job ($mode)"
+    launchctl_is $mode
+    FREEFALL_LOGIN_ITEM_WAIT=2 run on   # it gives up after 2 seconds instead of 10
+    pass_if "on notices, and says why" fails
+    pass_if "on undoes everything" is "$(state)" "$ALL_OFF"
+  done
 
-test_that "on is interrupted"
-launchctl_is job-never-runs
-FREEFALL_LOGIN_ITEM_WAIT=10 "$MIC_KEY" on > "$WORK/out" 2> "$WORK/err" &
-while [[ ! -e $FAKE/loaded ]] && kill -0 $! 2>/dev/null; do sleep 0.05; done   # it's now waiting for the login item
-kill -TERM $!; wait $!; ran $?
-pass_if "stops, and says so" is "$code ${err%%.*}" "130 Interrupted"
-pass_if "undoes everything" is "$(state)" "$ALL_OFF"
+  test_that "on is interrupted"
+  launchctl_is job-never-runs
+  "$MIC_KEY" on > "$D/out" 2> "$D/err" &
+  while [[ ! -e $FAKE/loaded ]] && kill -0 $! 2>/dev/null; do sleep 0.05; done   # it's now waiting for the login item
+  kill -TERM $!; wait $!; ran $?
+  pass_if "stops, and says so" is "$code ${err%%.*}" "130 Interrupted"
+  pass_if "undoes everything" is "$(state)" "$ALL_OFF"
 
-test_that "the login items folder can't be written to"
-mkdir -p "$FREEFALL_LAUNCH_AGENTS"; chmod 555 "$FREEFALL_LAUNCH_AGENTS"
-run on
-pass_if "on fails, and says why" fails
-pass_if "on undoes the remap" is "$(state)" "$ALL_OFF"
-
-test_that "something else already remaps the 🎤 key" "$MIC_F5"
-run on
-pass_if "on refuses, and says why" fails
-pass_if "on leaves it alone" is "$(state)" "remaps: $MIC_F5"
-run status
-pass_if "status exits 1 and says so" is "$code ${${out#*. }%%.*}" "1 Something else remaps the 🎤 key"
-run off
-pass_if "off leaves it alone too" is "$code $(state)" "0 remaps: $MIC_F5"
+  test_that "the login items folder can't be written to"
+  mkdir -p "$FREEFALL_LAUNCH_AGENTS"; chmod 555 "$FREEFALL_LAUNCH_AGENTS"
+  run on
+  pass_if "on fails, and says why" fails
+  pass_if "on undoes the remap" is "$(state)" "$ALL_OFF"
+}
 
 # macOS wants the Input Monitoring permission for a list that includes a letter key. Without it, it ignores
 # the list but reports it back as if it were in use.
-test_that "a letter key is remapped too: no permission" "$A_B"
-run on
-pass_if "on notices, and says why" has "$code $err" "1 macOS refused the change"
-pass_if "on changes nothing" is "$(state)" "remaps: $A_B"
-test_that "a letter key is remapped too: only Terminal has the permission" "$A_B"
-print terminal > "$FAKE/input-monitoring"
-run on
-pass_if "on notices that the login item is refused" has "$code $err" "1 The login item couldn't remap"
-pass_if "on says it's about the permission" has "$err" "Input Monitoring"
-pass_if "on undoes everything" is "$(state)" "remaps: $A_B"
-test_that "a letter key is remapped too: both have the permission" "$A_B"
-print -l terminal launchd > "$FAKE/input-monitoring"
-run on
-pass_if "on works" works
-pass_if "on keeps the letter's remap" is "$(state)" "remaps: $A_B, $MIC_F18; item file; item loaded"
+permission_part() {
+  test_that "a letter key is remapped too: no permission" "$A_B"
+  run on
+  pass_if "on notices, and says why" has "$code $err" "1 macOS refused the change"
+  pass_if "on changes nothing" is "$(state)" "remaps: $A_B"
 
-test_that "a project path with spaces, then Freefall is moved there"
-run on
-odd="$WORK/My Projects & <Tools>/free fall/lib/freefall-mic-key"
-mkdir -p "${odd:h}"; cp "$MIC_KEY" "$odd"
-here=$MIC_KEY; before=$(show "$PLIST"); MIC_KEY=$odd
-run status
-pass_if "status notices the move" is "$code" 1
-launchctl_is bootstrap-fails-once
-run on
-pass_if "if on fails, the old login item is put back" is "$code $(state) $(show "$PLIST")" "1 $ALL_ON $before"
-run on
-pass_if "on works from there" works
-pass_if "on replaces the old login item" is "$(state)" "$ALL_ON"
-pass_if "the plist is valid" /usr/bin/plutil -lint -s "$PLIST"
-pass_if "the plist has the exact path" is "$(/usr/bin/plutil -extract ProgramArguments.0 raw -o - "$PLIST")" "${odd:A}"
-run status
-pass_if "status is happy" works
-run off
-pass_if "off works from there" is "$code $(state)" "0 $ALL_OFF"
-MIC_KEY=$here
+  test_that "a letter key is remapped too: only Terminal has the permission" "$A_B"
+  print terminal > "$FAKE/input-monitoring"
+  run on
+  pass_if "on notices that the login item is refused" has "$code $err" "1 The login item couldn't remap"
+  pass_if "on says it's about the permission" has "$err" "Input Monitoring"
+  pass_if "on undoes everything" is "$(state)" "remaps: $A_B"
 
-test_that "an unknown command, or none"
-run sideways
-pass_if "fails, and says why" fails
-run
-pass_if "fails, and says why" is "$code $(state)" "2 $ALL_OFF"
-finish_scenario
+  test_that "a letter key is remapped too: both have the permission" "$A_B"
+  print -l terminal launchd > "$FAKE/input-monitoring"
+  run on
+  pass_if "on works" works
+  pass_if "on keeps the letter's remap" is "$(state)" "remaps: $A_B, $MIC_CTRL; item file; item loaded"
+}
 
-if (( failures )); then print "$failures of $checks checks FAILED."; exit 1; fi
-print "All $checks checks passed."
+moved_part() {
+  local odd before
+  test_that "a project path with spaces, then Freefall is moved there"
+  run on
+  odd="$D/My Projects & <Tools>/free fall/lib/freefall-mic-key"
+  mkdir -p "${odd:h}"; cp "$MIC_KEY" "$odd"
+  before=$(show "$PLIST"); MIC_KEY=$odd
+  run status
+  pass_if "status notices the move" is "$code" 1
+  launchctl_is bootstrap-fails-once
+  run on
+  pass_if "if on fails, the old login item is put back" is "$code $(state) $(show "$PLIST")" "1 $ALL_ON $before"
+  run on
+  pass_if "on works from there" works
+  pass_if "on replaces the old login item" is "$(state)" "$ALL_ON"
+  pass_if "the plist is valid" /usr/bin/plutil -lint -s "$PLIST"
+  pass_if "the plist has the exact path" is "$(/usr/bin/plutil -extract ProgramArguments.0 raw -o - "$PLIST")" "${odd:A}"
+  run status
+  pass_if "status is happy" works
+  run off
+  pass_if "off works from there" is "$code $(state)" "0 $ALL_OFF"
+}
+
+# Settings that clash with 🎤 as right Control: `on` and `status` mention them, and still work.
+clashes_part() {
+  local note setting
+  test_that "Modifier Keys turns caps lock into Control"
+  note="Modifier Keys turns a different key into Control"
+  modifier_keys_are "$CAPS_RCTRL"
+  run on
+  pass_if "on works" works
+  pass_if "on mentions it" has "$out" "$note"
+  run status
+  pass_if "status mentions it, and exits 0" has "$code $err$out" "0 Remap: on."
+  pass_if "status mentions it in one line" is "$(grep -c "^Note: .*$note" <<<"$out") $(grep -c "^Note" <<<"$out")" "1 1"
+
+  test_that "Modifier Keys that don't matter"
+  modifier_keys_are "$CAPS_CTRL" "30064771300 30064771129" "30064771300 30064771300"   # the last two are right Control itself
+  run status
+  pass_if "status doesn't mention them" is "$(grep -c "^Remap" <<<"$out") $(grep -c "^Note" <<<"$out")" "1 0"
+
+  test_that "another program turns caps lock into right Control" "$CAPS_RCTRL"
+  run on
+  pass_if "on works" works
+  pass_if "on mentions it" has "$out" "another program turns a different key into right Control"
+  pass_if "on keeps it" is "$(state)" "remaps: $CAPS_RCTRL, $MIC_CTRL; item file; item loaded"
+
+  test_that "Dictation starts with Control twice"
+  note='two quick taps on it also start Dictation'
+  dictation_shortcut_is 1 modifier 262144 18446744073709289471
+  run status
+  pass_if "status mentions it in one line" is "$(grep -c "^Note: .*$note" <<<"$out") $(grep -c "^Note" <<<"$out")" "1 1"
+  run on
+  pass_if "on works" works
+  pass_if "on mentions it" has "$out" "$note"
+  run on
+  pass_if "a second on mentions it too" has "$code $out" "$note"
+  run status
+  pass_if "status exits 0 all the same" works
+  pass_if "nobody changes the setting" is "$(grep -c -v -w read "$FAKE/defaults.log")" 0
+
+  # Off, but with Control still in it; Fn twice; right Command twice; Control+Space.
+  for setting in "0 modifier 262144 18446744073709289471" "1 modifier 8388608 18446744073701163007" \
+                 "1 modifier 1048592 18446744073708503023" "1 standard 32 49 262144"; do
+    test_that "a Dictation shortcut that doesn't matter ($setting)"
+    dictation_shortcut_is ${=setting}
+    run status
+    pass_if "status doesn't mention it" is "$(grep -c "^Remap" <<<"$out") $(grep -c "^Note" <<<"$out")" "1 0"
+  done
+}
+
+# ---------------------------------------------------------------- run them
+
+# Every part and its number of checks, so that one that stops halfway can't look like a pass.
+typeset -A expected=(on 19 off 16 other_remaps 11 first_version 24 hidutil_fails 33 launchctl_fails 11
+                      login_item_fails 12 permission 10 moved 9 clashes 26)
+parts=(${(ok)expected}); (( $# )) && parts=("$@")
+for part in $parts; do
+  (( ${+expected[$part]} )) || { print -r -- "There is no part called $part. The parts are: ${(okj:, :)expected}"; exit 1; }
+done
+
+# The parts change things, so none of them starts unless the stand-ins are really the ones being used.
+pretend_mac "dry run"; test_that "status"; run status
+if [[ ! -s $FAKE/hidutil.log || ! -s $FAKE/launchctl.log || ! -s $FAKE/defaults.log ]]; then
+  print "FAIL  The stand-ins aren't being used, so nothing was tested."; exit 1
+fi
+
+for part in $parts; do { pretend_mac $part; ${part}_part; finish_scenario; } > "$WORK/$part.result" 2>&1 & done
+wait
+
+integer passed=0 failed=0 ran
+for part in $parts; do
+  print -r -- "[$part]"; cat "$WORK/$part.result"
+  passed+=$(grep -c '^ok ' "$WORK/$part.result"); ran=$(grep -c -E '^(ok|FAIL) ' "$WORK/$part.result")
+  if (( ran != expected[$part] )); then print -r -- "FAIL  $part: $ran checks ran, instead of $expected[$part]"; failed+=1; fi
+  failed+=$(grep -c '^FAIL ' "$WORK/$part.result")
+done
+if (( failed || ! passed )); then print "FAILED: $failed, passed: $passed"; exit 1; fi
+print "PASS: all $passed checks"
