@@ -58,6 +58,19 @@ case $now in
   *drag*)                                         # leaves its tool server behind in the middle of a drag
     for tag in $PPID ${PPID}0; do "$T/server" freefall-run-$tag < /dev/null > /dev/null 2>&1 & done; print $! > "$D/other window"
     until [[ -s $D/pressed && $(<"$D/pressed") == *$'\n'* ]]; do sleep 0.02; done; go_on ;;
+  *steps*|*question*)                             # 60 steps, or a question as the eleventh
+    for i in {1..60}; do
+      tool=screenshot; [[ $now == *question* ]] && (( i == 11 )) && tool=ask_user
+      print -r -- '{"type":"assistant","message":{"usage":{"input_tokens":2000},"content":[{"type":"tool_use","name":"mcp__mac__'$tool'","input":{"question":"Send it?"}}]}}'
+      print -r -- '{"type":"user","message":{"content":[{"type":"tool_result","content":[{"type":"text","text":"ok"},{"type":"image","data":""}]}]}}'
+      sleep 0.02
+    done ;;
+  *offline*)
+    for i in {1..5}; do print -r -- '{"type":"system","subtype":"api_retry","attempt":'$i',"max_retries":10,"error_status":null,"error":"unknown"}'; done; sleep 0.5
+    print -r -- '{"type":"result","subtype":"success","is_error":true,"result":"API Error: Connection error."}'; exit 1 ;;
+  *big*)                                          # a conversation that has got long, with a question answered in a dialog
+    print -r -- "2026-01-01T00:00:00Z ASK Send \"Hi\" to Ann?"$'\n'"She is waiting."$'\n'"2026-01-01T00:00:01Z ANSWER Yes" >> "$D"/state/run.*/actions.log
+    print -r -- '{"type":"assistant","message":{"usage":{"input_tokens":10,"cache_read_input_tokens":50000},"content":[]}}' ;;
   *trail*) words "The end is missing."; exit 0 ;;
   *fail*) exit 3 ;;
 esac
@@ -199,6 +212,44 @@ just_before_part() (   # a stop just before a task begins: that one must not run
   types "and now"; check "the next task runs, and the AI knows about the stop" 6 '[[ $(last_task) == "$STOPPED and now" ]]'
 )
 
+limits_part() (   # pausing to save AI usage, and who may allow more
+  open_window limits
+  pauses() { grep -c "Paused to save your AI usage" "$D/out"; }
+  types "/limit 10 40"; check "a lower limit counts at once" 3 'shows "pauses and asks after 10 steps in one task, and after 40 in one window"'
+  types "do the steps"; check "a task pauses at the limit, and says why" 6 'free && shows "This task has taken 10 steps." && shows "Say or type \"continue\"" && (( $(tasks) == 1 ))'
+  check "it is not called an emergency stop" 1 '! grep -qi "stopp" "$D/out" && captions | tail -n 1 | grep -q "end ⏸ Paused"'
+  types "Continue."; check "\"continue\" goes on, and the AI must ask again before risky steps" 6 '(( $(pauses) == 2 || $(tasks) == 2 )) && [[ $(last_task) == "(You were paused, only to save"*"ask again, even if I said yes"*"Continue." ]]'
+  within 6 free; types "a question comes"; check "a question to you is never cut off by the limit" 6 'shows "asking you: Send it?" && free'
+  types "more steps"; within 6 '(( $(tasks) == 4 )) && free'; types "even more steps"; within 6 '(( $(tasks) == 5 )) && free'
+  check "a window has a limit of its own" 2 'shows "This window has used 4"'
+  n=$(pauses); types "hello"; check "an answer without any steps still works then" 6 '(( $(tasks) == 6 )) && free && (( $(pauses) == n ))'
+
+  types "/limit 100"$'\n'"yes"; check "a \"yes\" that was typed before the question doesn't count" 3 'shows "Type yes to allow it"'
+  types "no"; check "without your yes, nothing changes" 3 'shows "Nothing was changed." && [[ $(<"$D/state/limit") == "10 40" ]]'
+  types "wait here"; within 6 'grep -q "wait here" "$D/tasks" && shows "Working on it."'
+  types "/long 500"; types "yes"; says "stop now please"; within 6 '[[ $(last_task) == *"stop now please" ]] && free'
+  check "nor does one typed during a task, for example by the AI" 3 '(( $(grep -c "Type yes to allow it" "$D/out") == 2 )) && ! shows "Now type or say the long job"'
+  types "no"; within 3 '(( $(grep -c "Nothing was changed" "$D/out") == 2 ))'
+  n=$(tasks); says "/long 500"; sleep 0.3; check "a voice can't allow a long job" 3 '(( $(grep -c "Type yes to allow it" "$D/out") == 2 && $(tasks) == n ))'
+  mkdir "$D/state/run.other"; print $$ > "$D/state/run.other/busy"; types "/long 500"; check "nor can anyone while a Freefall is working" 3 'shows "Freefall is working on a task right now"'; rm -r "$D/state/run.other"
+  types "/long 70"; within 3 '(( $(grep -c "Type yes to allow it" "$D/out") == 3 ))'; types "yes"; within 3 'shows "Now type or say the long job"'
+  n=$(pauses); types "all the steps"; check "a long job that you have allowed runs to its end" 8 '[[ $(last_task) == *"all the steps" ]] && free && (( $(pauses) == n )) && shows "60 steps"'
+  types "/limit 10 1000"; within 3 '(( $(grep -c "Type yes to allow it" "$D/out") == 4 ))'; types "yes"; within 3 '[[ $(<"$D/state/limit") == "10 1000" ]]'
+  types "steps once more"; check "after it, the usual limit counts again" 6 '[[ $(last_task) == *"steps once more" ]] && free && (( $(pauses) == n + 1 ))'
+  types "/usage"; check "/usage shows what this window has used" 3 'shows "This window so far: "'
+)
+afresh_part() (   # a long conversation starts afresh, and keeps every word of yours
+  open_window afresh; local rule='Rule: never press "Send" & never spend more than $20, even if I ask later.'
+  types "$rule This one is big."; within 6 '(( $(tasks) == 1 )) && free'
+  types "wait for the invoices"; within 6 '(( $(tasks) == 2 )) && [[ $(grep -c "Working on it." "$D/out") == 1 ]]'; says "Stop."; within 6 'free && shows "Stopped."'
+  types "next, also big"; within 6 '(( $(grep -c "All done" "$D/out") >= 2 )) && free'; : > "$D/tasks"; : > "$D/args"
+  types "What now?"; check "a long conversation starts afresh" 6 'grep -q "What now?" "$D/tasks" && ! grep -qx -- --resume "$D/args"'
+  check "an early rule is still there, word for word" 1 'grep -qF -- "User: $rule This one is big." "$D/tasks"'
+  check "so is a task that you stopped, as unfinished" 1 '[[ "$(<"$D/tasks")" == *"User: wait for the invoices"$'\''\n'\''"You: (The user stopped this before it was finished.)"* ]]'
+  check "and what you allowed in a dialog, only for what it was about" 1 '[[ "$(<"$D/tasks")" == *"You asked in a dialog: Send \"Hi\" to Ann?"$'\''\n'\''"She is waiting."$'\''\n'\''"The user answered: Yes"* ]] && grep -q "A yes in a dialog counted only for what it was about" "$D/tasks"'
+  within 6 free; types "And then?"; check "the one after that goes on normally" 6 '[[ $(last_task) == "And then?" ]] && grep -qx -- --resume "$D/args"'
+)
+
 questions_part() (   # the AI asks something in a dialog, and you say the answer
   open_window questions --no-captions
   types "ask me"; within 6 'shows "Working on it."'
@@ -216,6 +267,8 @@ ends_part() (   # tasks that end in unusual ways
   within 6 'free'; types "trail off"; check "a caption doesn't stay if the AI ends without a result" 6 'captions | grep -qx "end The end is missing."'
   within 6 'free'; types "drag it"; within 6 '[[ -s $D/other\ window ]] && shows "Working on it."'
   says "stop"; check "a tool server that is left behind can still let go of the mouse button" 6 '[[ -s $D/let\ go && $(<"$D/let go") == "freefall-run-$WINDOW" ]] && free'
+  types "offline now"; check "without internet it says so once, in plain words" 6 '(( $(grep -c "No connection to Claude. Is the internet on?" "$D/out") == 1 )) && shows "Check the internet, then give the task again."'
+  within 6 free; types "and now"; check "and the next task works" 6 '[[ $(last_task) == *"and now" ]] && free'
   other=$(<"$D/other window"); check "and the one of another Freefall is left alone" 1 '! gone $other && ! pgrep -f "freefall-run-$WINDOW\$" > /dev/null'
   kill -KILL $other
   exec 3>&-; check "Freefall closes at the end of the input" 5 'gone $WINDOW'
@@ -328,6 +381,9 @@ hands_free_part() (   # talking without holding a key
   hears prompt "wait again"; within 6 '[[ $(last_task) == "$STOPPED wait again" ]]'; box press
   check "Cmd+Comma stops the task and switches the microphone off" 6 'shows "you switched hands-free mode off" && heard "the microphone is off" && free'
   types "/pause 3"; types "/hands-free"; check "/hands-free switches it on again, with the new /pause" 6 'grep -qx -- "start --pause 3" "$D/told"'
+  within 6 'heard "ready" && (( $(grep -c "hands-free: listening" "$D/state/listen.log") >= 2 ))'; types "/limit 5 50"; hears prompt "All the steps."
+  check "a pause to save AI usage leaves the microphone on" 6 'shows "Paused to save your AI usage" && free && sleep 0.5 && (( $(grep -c "the microphone is off" "$D/state/listen.log") == 1 ))'
+  hears prompt "Continue."; check "so you can just say \"continue\"" 6 '[[ $(last_task) == *"Go on with the task now."*"Continue." ]] && free'
   types "/quit"; check "closing Freefall switches the microphone off" 6 'gone $WINDOW && ! pgrep -f "${T#/private}/ears" > /dev/null'
 )
 
@@ -355,7 +411,7 @@ EOE
   exec 3>&-; within 6 'gone $WINDOW'
 )
 
-parts=(spoken talking stopping just_before questions hands_free listening ends typed piped one_task two_windows leaving) expected=85
+parts=(spoken talking stopping just_before limits afresh questions hands_free listening ends typed piped one_task two_windows leaving) expected=108
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   slot; [[ $part == leaving ]] && wait   # that part starts up to 3 windows by itself

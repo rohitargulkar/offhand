@@ -36,6 +36,8 @@ hands_free=0
 SESSION_ID="" SESSION_BRAIN="" BRAIN_PID="" ACCOUNT="" RUN=""
 LISTENER="" LISTENER_SINCE=0 LISTENER_CRASHES=0
 PICKED=0 HANDLED=0 GOES_ON="" WHY=""   # when the current task was read, and the last stop dealt with; whether it follows an interrupted one
+TASKS=0 STEPS=0 PICTURES=0 SINCE=0 SIZE=0 LAST=0 PAUSED=0 LONG=0 TALK=""   # used in this window; steps since you last let it go on; what was said
+FRESH_ABOVE=${FREEFALL_FRESH_ABOVE:-40000}   # tokens; in a longer conversation, each step costs more for the old pictures than for the new
 SPOKEN=0 SAID="" NOTE=""          # is this task spoken? what you said during a task; what the AI should know about that
 
 if [[ -t 1 ]]; then
@@ -74,6 +76,9 @@ In interactive mode you can also talk, in any app, even while a task is running:
   Hands-free: press Cmd+Comma, then just talk. Each pause sends what you said. During a task, that
   waits until the task is done. Press Cmd+Comma again to turn everything off, or type /hands-free.
 Just "stop", "cancel" or "never mind" stops the task.
+/usage shows what this window has used of your plan so far. After 40 steps in one task, or 300 in one
+window, Freefall pauses and asks. /limit 60 changes that, /limit off never pauses. For one long job, e.g.
+overnight: /long 500, then the job. Only you can allow that, by typing yes.
 /gpt and /claude switch brains, /new starts a fresh conversation, /pause 3 sets the pause, /quit exits.
 EOF
 }
@@ -315,6 +320,89 @@ set_pause() {   # hands-free: how long a silence ends what you say. Open windows
   say "Hands-free: a silence of $(pause_length) now ends what you say."
 }
 
+step_limits() {   # sets TASK_LIMIT and WINDOW_LIMIT; 0 is no limit
+  TASK_LIMIT=40 WINDOW_LIMIT=300
+  local a="" b=""
+  [[ -s $STATE/limit ]] && read -r a b < "$STATE/limit"
+  [[ $a == <-> && $b == <-> ]] && TASK_LIMIT=$a WINDOW_LIMIT=$b
+}
+set_limit() {   # /limit, /limit 60, /limit 60 500, /limit off
+  local -a n=(${=1})
+  step_limits
+  [[ ${n[1]} == off ]] && n=(0 0)
+  if (( $#n )); then
+    local new=${n[1]} window=${n[2]:-$WINDOW_LIMIT}
+    [[ ${n[1]} == <-> && ${n[2]:-$WINDOW_LIMIT} == <-> ]] || { say "Like this: /limit 60 (steps per task), /limit 60 500 (per task and per window) or /limit off."; return 2; }
+    if (( TASK_LIMIT && (new == 0 || new > TASK_LIMIT) || WINDOW_LIMIT && (window == 0 || window > WINDOW_LIMIT) )); then
+      confirm "That lets Freefall use more of your AI plan before it pauses." || return 1
+    fi
+    mkdir -p "$STATE" && print -r -- "${n[1]} ${n[2]:-$WINDOW_LIMIT}" > "$STATE/limit.tmp" && mv -f "$STATE/limit.tmp" "$STATE/limit" || return 1
+    step_limits
+  fi
+  if (( TASK_LIMIT || WINDOW_LIMIT )); then
+    say "Freefall pauses and asks after ${${TASK_LIMIT:#0}:-any number of} steps in one task, and after ${${WINDOW_LIMIT:#0}:-any number of} in one window."
+  else say "Freefall never pauses to save AI usage. /limit 40 300 brings that back."; fi
+}
+# Only you may allow more: not a voice, not the AI, which could type into this window while it works.
+confirm() {   # confirm TEXT: true if you type "yes" now. Whatever was typed before doesn't count.
+  local answer="" busy
+  for busy in $STATE/run.*/busy(N); do
+    kill -0 "$(<"$busy")" 2>/dev/null && { say "Freefall is working on a task right now. Try again when it's done."; return 1; }
+  done
+  drop_typed
+  print -rn -- "$1 Type yes to allow it: "
+  read -r answer; [[ -t 0 ]] || print
+  [[ ${(L)answer//[[:space:].!]/} == yes ]] && return 0
+  say "Nothing was changed."; return 1
+}
+set_long() {   # /long 500: the next task is a long job, e.g. for the night
+  local n=${1//[[:space:]]/}
+  [[ $n == <1-5000> ]] || { say "Like this: /long 500 lets your next task take up to 500 steps without a pause (5000 at most)."; return 2; }
+  confirm "Your next task may take up to $n steps without a pause. Freefall still asks before risky steps, and then waits for you." || return 1
+  LONG=$n
+  say "Now type or say the long job. After it, the usual limits count again."
+}
+steps_left() {   # for the next task; empty is no limit
+  (( LONG )) && { print -r -- $LONG; return; }
+  step_limits
+  local n=""
+  (( TASK_LIMIT )) && n=$TASK_LIMIT
+  (( WINDOW_LIMIT )) && { local w=$(( WINDOW_LIMIT > SINCE ? WINDOW_LIMIT - SINCE : 0 )); [[ -z $n ]] || (( w < n )) && n=$w; }
+  (( n == 0 )) && [[ -n $n ]] && n=0.5   # pauses at the first step; an answer without a step is still fine
+  print -r -- "$n"
+}
+count_usage() {   # after a task
+  local a=0 b=0 c=0
+  [[ -s $RUN/usage ]] && read -r a b c < "$RUN/usage"
+  (( TASKS++, STEPS += a, PICTURES += b, SINCE += LONG ? 0 : a, LAST = a )); (( c > 0 )) && SIZE=$c
+  rm -f "$RUN/usage"
+}
+show_usage() {
+  say "This window so far: $TASKS tasks, $STEPS steps by the AI, $PICTURES pictures of the screen. The conversation is about $(( SIZE / 1000 )),000 tokens long."
+  say "${c_dim}Every step uses some of your plan, more so in a long conversation. /new starts a fresh one. Your plan's own limits are in the $(brain_label) app.${c_off}"
+  set_limit ""
+}
+means_go_on() { [[ $(bare_word "$1") == (continue|goon|keepgoing|carryon|yescontinue|pleasecontinue) ]]; }
+remember() {   # remember TASK HOW_IT_ENDED: word for word, for start_afresh
+  local dialogs=$(awk '$1 ~ /^[0-9-]+T/ { on = 0 } $2 == "TASK" && NF == 2 { all = ""; next }
+    $1 ~ /^[0-9-]+T/ && ($2 == "ASK" || $2 == "ANSWER") { on = 1; sub(/^[^ ]+ /, ""); sub(/^ASK /, "You asked in a dialog: "); sub(/^ANSWER /, "The user answered: ") }
+    on { all = all $0 "\n" } END { printf "%s", all }' "$RUN/actions.log" 2>/dev/null)
+  local answer="" ; [[ -s $RUN/answer ]] && answer=$(<"$RUN/answer")
+  case $2 in
+    130) answer="(The user stopped this before it was finished.)" ;;
+    131) answer="(Paused before it was finished, to save AI usage.)" ;;
+    0) : ${answer:="(The user said the next thing before this was finished.)"} ;;
+    *) answer="(This ended with an error and may be unfinished.)" ;;
+  esac
+  local nl=$'\n'
+  TALK+="${TALK:+$nl}User: $1$nl${dialogs:+$dialogs$nl}You: $answer"
+}
+start_afresh() {   # a long conversation: begin a new one that knows everything you said, but without the old pictures
+  [[ -n $SESSION_ID && $SESSION_BRAIN == $brain && -z $NOTE && -n $TALK ]] || return 0
+  (( SIZE > FRESH_ABOVE && ${#TALK} < 30000 )) || return 0   # never shortened: rather go on as before
+  NOTE="(Our conversation got long, so it starts afresh. You no longer see the old screenshots, but here is all that was said, word for word. Every rule and limit from the user still counts. A yes in a dialog counted only for what it was about."$'\n'"$TALK"$'\n'"Here is the next message.) "
+  SESSION_ID="" SIZE=0
+}
 toggle_hands_free() {
   (( voice )) || { say "Voice is off in this window (--no-voice)."; return; }
   print talk > "$RUN/listen.request"
@@ -377,6 +465,8 @@ drop_typed() {   # after a stop: what was typed during the task must not start b
 
 # ---------------------------------------------------------------- running a task
 
+paused() { [[ -s $RUN/STOP && "$(<"$RUN/STOP")" == "paused after "* ]]; }
+
 run_task() {
   local task=$1 resume="" rc=0 watcher printer capfile="" interrupted=0 answer=0 missed="" mode=""
   [[ -n $SESSION_ID && $SESSION_BRAIN == $brain ]] && resume=$SESSION_ID
@@ -388,7 +478,8 @@ run_task() {
 
   /usr/bin/osascript -l JavaScript "$LIB/watcher.js" "$RUN/STOP" $$ "$RUN/halted" $GOES_ON < /dev/null &
   watcher=$!
-  FREEFALL_CAPTION_FILE=$capfile /usr/bin/osascript -l JavaScript "$LIB/printer.js" "$RUN/session" "$RUN/STOP" $printer_style < "$RUN/events" &
+  rm -f "$RUN/usage" "$RUN/answer" "$RUN/explained"
+  FREEFALL_USAGE_FILE=$RUN/usage FREEFALL_STEPS=$(steps_left) FREEFALL_CAPTION_FILE=$capfile /usr/bin/osascript -l JavaScript "$LIB/printer.js" "$RUN/session" "$RUN/STOP" $printer_style < "$RUN/events" &
   printer=$!
   if [[ $brain == gpt ]]; then
     start_gpt "$task" "$resume" > "$RUN/events" 2>> "$RUN/brain.log" < /dev/null &
@@ -414,6 +505,7 @@ run_task() {
   done
   if (( interrupted )); then
     caption hide   # quietly: what you said comes next
+  elif paused; then : # said below
   elif [[ -e $RUN/STOP ]]; then
     say "${c_red}■ Stopping: $(<"$RUN/STOP")${c_off}"
     caption live "■ Stopping: $(<"$RUN/STOP")"
@@ -427,6 +519,8 @@ run_task() {
   kill $watcher 2>/dev/null
   wait $watcher 2>/dev/null
 
+  count_usage
+
   # Also after a stop, so that the next task can be about this one.
   if [[ -s $RUN/session ]]; then SESSION_ID=$(<"$RUN/session"); SESSION_BRAIN=$brain; fi
   [[ -s $RUN/session ]] || missed=" You hadn't read my message before it yet: \"$task\""
@@ -437,13 +531,28 @@ run_task() {
     (( answer )) && NOTE="(This is my spoken answer to the question you just asked in the dialog. The dialog is closed now.) "
     return 0
   fi
+  if paused; then
+    NOTE="(You were paused, only to save the user's AI usage. This is my next message.$missed) " PAUSED=1
+    step_limits
+    local why="This task has taken $LAST steps."
+    (( ! LONG && WINDOW_LIMIT && SINCE >= WINDOW_LIMIT )) && why="This window has used $SINCE steps of the AI."
+    say "${c_yellow}⏸ Paused to save your AI usage.${c_off} $why"
+    if (( interactive )); then
+      say "   Say or type \"continue\" to go on, or give another task. /limit changes when it pauses."
+      caption end "⏸ Paused to save your AI usage. $why Say “continue” to go on."
+    else
+      say "   Run freefall without a task to be able to go on after a pause; /limit there changes when it pauses."
+      caption end "⏸ Paused to save your AI usage. $why"
+    fi
+    return 131
+  fi
   if [[ -e $RUN/STOP ]]; then
     NOTE="(I had stopped you. The stop is over now, and this is my next message.$missed) "
     say "${c_yellow}Stopped.${c_off} Nothing else happens until you give another task."
     caption end "■ Stopped: $(<"$RUN/STOP")"
     return 130
   fi
-  if (( rc != 0 )); then
+  if (( rc != 0 )) && [[ ! -e $RUN/explained ]]; then
     say "${c_red}The $(brain_label) CLI exited with an error (code $rc).${c_off} Last lines of its log:"
     tail -n 12 "$RUN/brain.log" 2>/dev/null | sed 's/^/    /'
     caption end "✖ $(brain_label) hit an error. The details are in the Freefall window."
@@ -484,7 +593,7 @@ print_prompt() { print -n -- "${c_cyan}🪂 ${c_off}"; }
 
 repl() {
   banner
-  local line word first note
+  local line word first note ended
   (( hands_free )) && toggle_hands_free
   while true; do
     print_prompt
@@ -502,7 +611,10 @@ repl() {
       /quit|/exit|/q|quit|exit) break ;;
       /gpt|/chatgpt|/codex) switch_brain gpt; continue ;;
       /claude) switch_brain claude; continue ;;
-      /new|/reset) SESSION_ID="" NOTE=""; say "${c_dim}Fresh conversation.${c_off}"; continue ;;
+      /usage) show_usage; continue ;;
+      /limit*) (( SPOKEN )) || set_limit "${line#*limit}"; continue ;;
+      /long*) (( SPOKEN )) || set_long "${line#*long}"; continue ;;
+      /new|/reset) SESSION_ID="" NOTE="" TALK="" SIZE=0 PAUSED=0; say "${c_dim}Fresh conversation.${c_off}"; continue ;;
       /voice|/talk) open_listener; continue ;;
       /hands-free|/handsfree) toggle_hands_free; continue ;;
       /pause*) set_pause "${word#/pause}"; continue ;;
@@ -525,9 +637,18 @@ repl() {
       rm -f "$RUN/busy"
       continue
     fi
+    if (( PAUSED )) && means_go_on "$line"; then
+      SINCE=$(( WINDOW_LIMIT && SINCE >= WINDOW_LIMIT ? 0 : SINCE ))
+      NOTE="(You were paused, only to save the user's AI usage. Go on with the task now. Look at the screen first. Before anything hard to undo, ask again, even if I said yes before the pause.) "
+    fi
+    PAUSED=0
+    start_afresh
     note=$NOTE NOTE=""             # only the AI sees the note
     run_task "$note$line"
-    (( $? == 130 )) && drop_typed
+    ended=$?
+    (( ended == 130 )) && drop_typed
+    [[ -z $GOES_ON ]] && LONG=0    # what you say during a long job belongs to it
+    remember "$line" $ended
     rm -f "$RUN/busy"
   done
 }
