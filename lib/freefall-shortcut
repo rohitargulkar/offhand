@@ -35,7 +35,7 @@ xml() { local s=${1//&/&amp;}; s=${s//</&lt;}; print -r -- "${s//>/&gt;}"; }
 
 item_file() {   # what the login item's file should say
   # Crashed: start it again after a crash, but not over and over if Freefall was deleted or moved.
-  # Interactive: macOS would otherwise slow it down, and could miss a short tap.
+  # Interactive: macOS would otherwise slow it down, and the note would come late.
   cat <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -155,7 +155,7 @@ switch_on() {
   trap 'oops "Interrupted."; undo_on; exit 130' INT TERM HUP
   add_item && wait_for_starter || { undo_on; return 1; }
   trap - INT TERM HUP
-  say "The shortcut is on, and a login item keeps it on after a restart. When no Freefall window is open, Cmd+Comma now opens one that listens straight away. So does a short tap on the 🎤 key, if that key belongs to Freefall (freefall --mic-key on)."
+  say "The shortcut is on, and a login item keeps it on after a restart. When no Freefall window is open, Cmd+Comma now opens one that listens straight away."
   say "While this is on, Cmd+Comma never opens the settings of your other apps; use their menus for that. To switch it off: freefall --shortcut off"
 }
 
@@ -173,7 +173,7 @@ show_status() {
   if item_ready; then
     result=$(item_result)
     if [[ $result == (running|) ]]; then
-      say "Shortcut: on. When no Freefall window is open, Cmd+Comma or a short tap on right Control (🎤) opens one."
+      say "Shortcut: on. When no Freefall window is open, Cmd+Comma opens one that listens straight away."
       return 0
     fi
     say "Shortcut: not working. Its login item is installed, but has stopped (code $result). To fix it: freefall --shortcut on"
