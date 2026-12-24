@@ -7,10 +7,33 @@ function check(what, got, want) {
 }
 function load(p) { return $.NSString.stringWithContentsOfFileEncodingError($(p), $.NSUTF8StringEncoding, null).js; }
 function run(argv) {
-  var dir = argv[0], cap = new Function(load(dir + '/captions.js') + '\nreturn { split: split, readingTime: readingTime };')();
-  var pr = new Function(load(dir + '/printer.js') + '\nreturn { plain: plain, short: short };')();
+  var dir = argv[0], cap = new Function(load(dir + '/captions.js') + '\nreturn { split: split, readingTime: readingTime, goesOn: goesOn };')();
+  var pr = new Function(load(dir + '/printer.js') + '\nreturn { plain: plain, short: short, finishedPart: finishedPart };')();
   function vis(s) { return s.replace(/\u00A0/g, '~').replace(/\n/g, ' / '); }
   function plain(what, md, want) { check('plain: ' + what, vis(pr.plain(md)), want); }
+
+  // While the AI is still writing: which part can be shown already?
+  function finished(what, s, want) { check('still writing: ' + what, pr.finishedPart(s), want); }
+  finished('no sentence is complete', 'I opened Safari and', '');
+  finished('it may go on after the dot', 'I opened Safari.', '');
+  finished('one is complete', 'I opened Safari. Then', 'I opened Safari.');
+  finished('two are', 'I opened Safari. It is slow! Now', 'I opened Safari. It is slow!');
+  finished('a paragraph is', 'I opened Safari.\n\nThe', 'I opened Safari.');
+  finished('titles, short forms and numbers end no sentence', 'I wrote to Dr. Smith at 9 a.m. on Dec. 28 about 3.5 kg', '');
+  finished('the number of a list item is no sentence', '1. Open', '');
+  finished('bold that is still open waits', 'Fine. **Read this. Then', 'Fine.');
+  finished('so does an open link', 'Fine. See [the list. Now', 'Fine.');
+  finished('and open code', 'Fine. Use `a. B', 'Fine.');
+  finished('a quotation is complete with its mark', 'It says \u201CWelcome.\u201D Now', 'It says \u201CWelcome.\u201D');
+  check('goes on: what comes after the captions that have been up', cap.goesOn('One two. Three four.', 'One two. Three\u00A0four. Five six.', ['One two.']), 'Three\u00A0four. Five six.');
+  check('goes on: nothing new', cap.goesOn('One two.', 'One two.', ['One two.']), '');
+  check('goes on: other words are a new text', cap.goesOn('One two.', 'One three.', ['One two.']), null);
+  check('goes on: so is anything when nothing is up', cap.goesOn('', 'One.', []), null);
+  var text = 'A parachute works by catching air. When it opens, it slows you down a lot. That is why you land softly. Modern ones look like wings, so you can steer them.';
+  for (var n = 1; n < text.length; n++) { // wherever the text is cut, no word is lost or shown twice
+    var start = pr.finishedPart(text.slice(0, n));
+    if (start) { var up = cap.split(start, 60).slice(0, 1); check('goes on: at ' + n, up.concat(cap.split(cap.goesOn(start, text, up), 60)).join(' '), text); }
+  }
 
   plain('a short note stays as it is', 'Opening Safari', 'Opening Safari');
   plain('bold', 'Typing **Hello from Freefall** into the new document.', 'Typing Hello from Freefall into the new document.');

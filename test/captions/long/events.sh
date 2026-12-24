@@ -52,6 +52,17 @@ is  "one ✅ is enough" "$caps[3]" "end${nl}✅ Opened YouTube."
 play "$hello" "$result"
 is  "no words at all" "$caps[2]" "end${nl}✅ Done"
 
+writes() { print -r -- '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":'"$(json "$1")"'}}}'; }
+begins='{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}'
+one="A parachute works by catching a large amount of air as you fall." two=" When it opens, you slow down a lot."
+play "$hello" "$begins" "$(writes 'Hello. This')" "$begins" "$(writes "${one[1,40]}")" "$(writes "${one[41,-1]} When")" "$(writes "${two[6,-1]} Then")" "$(says "$one$two Then you land.")" "$result"
+is  "a long answer: a very short first sentence waits" "$caps[3]" ""
+is  "a sentence that isn't complete waits, too" "$caps[5]" ""
+is  "the first sentence is shown while the AI is still writing" "$caps[6]" "live${nl}$one"
+is  "then the second" "$caps[7]" "live${nl}$one$two"
+is  "and then all of it" "$caps[9]" "end${nl}✅ $one$two Then you land."
+[[ $(grep -c parachute <<<"$log") == 1 ]]; is "the Terminal window gets it once" $? 0
+
 long=$(<"$W/long.md")
 play "$hello" "$(says "$long")" "$result"
 has "the long text arrives with its last words" "$caps[2]" "copper lantern umbrella."

@@ -202,7 +202,7 @@ start_claude() {
     --allowedTools "mcp__mac"
     --permission-mode dontAsk
     --restricted --disable-slash-commands
-    --output-format stream-json --verbose
+    --output-format stream-json --verbose --include-partial-messages
   )
   [[ -n $model ]] && args+=(--model "$model")
   [[ -n $resume ]] && args+=(--resume "$resume")
@@ -329,7 +329,7 @@ next_task() {   # waits for a typed line or a spoken task; sets REPLY and SPOKEN
       print -r -- "🎤 $REPLY"
       return 0
     fi
-    zselect -t 20 -r 0          # wait up to 0.2 s for a typed line (a half-typed one stays in the terminal)
+    zselect -t 5 -r 0           # wait up to 0.05 s for a typed line (a half-typed one stays in the terminal)
     (( $? == 1 )) && continue   # nothing yet
     read -r REPLY || [[ -n $REPLY && ! -t 0 ]]   # the last line that is piped in may have no line end
     return
@@ -384,7 +384,7 @@ run_task() {
       fi
     fi
     [[ -e $RUN/STOP ]] && break
-    sleep 0.15
+    zselect -t 5   # 0.05 s
   done
   if (( interrupted )); then
     caption hide   # quietly: what you said comes next
@@ -535,18 +535,22 @@ main() {
   mkdir -p "$STATE" || exit 1
   cp "$LIB/prompt.md" "$STATE/AGENTS.md"   # Codex reads its instructions from here
   RUN=$(mktemp -d "$STATE/run.XXXXXX") || exit 1
+  # All of this at the same time, so that you can start sooner. If a check fails, the helpers end with this.
+  local permissions=""
+  [[ -z $fake_screen ]] && { check_permissions > "$RUN/permissions" & permissions=$!; }
+  start_captions
+  [[ -z $task ]] && start_listener
   check_brain || exit 1
-  if [[ -z $fake_screen ]] && ! check_permissions; then
+  if [[ -n $permissions ]] && ! wait $permissions; then
+    cat "$RUN/permissions"
     [[ -n $task ]] && exit 1
   fi
-  start_captions
   if [[ -n $task ]]; then
     print -r -- $$ > "$RUN/busy"   # tells the listening box of another Freefall window
     run_task "$task"
     exit $?
   fi
   interactive=1
-  start_listener
   repl
 }
 
