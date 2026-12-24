@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Tests lib/starter.js and lib/freefall-shortcut without touching this Mac's keys, screen, login items or Terminal.
 # Stand-ins take the place of launchctl, ~/Library/LaunchAgents, `open` with Terminal, and the Freefall window. The
-# starter runs in its test mode. To be safe, and to check that mode, the calls that would take a key, look at one or
+# starter runs in its test mode. To be safe, and to check that mode, the calls that would take the shortcut or
 # show the note are cut out of the copy that is tested: they only write "REAL" in its log, and that is a failure.
 #   shortcut-test.sh [PART...]     all parts by default; their names are at the end of this file
 emulate -R zsh
@@ -15,7 +15,7 @@ unset FREEFALL_STATE FREEFALL_STARTER_WAIT FREEFALL_LOGIN_ITEM_WAIT
 F=$WORK/freefall   # each part gets a copy of this folder
 mkdir -p "$F/lib" "$WORK/bin"
 cp "${HERE:h}/lib/freefall-shortcut" "$F/lib/"
-{ sed -E -e 's/\$\.(RegisterEventHotKey|UnregisterEventHotKey|CGEventSource[A-Za-z]*|CGSessionCopyCurrentDictionary)\(/real("\1", /g' \
+{ sed -E -e 's/\$\.(RegisterEventHotKey|UnregisterEventHotKey|CGSessionCopyCurrentDictionary)\(/real("\1", /g' \
     -e 's/panel\.orderFrontRegardless/real("window")/' "${HERE:h}/lib/starter.js"
   print 'function real(name) { log("REAL " + name); return 0; }'
 } > "$F/lib/starter.js"
@@ -92,7 +92,7 @@ result() {
 }
 check() { within ${3:-1} "$2"; result $? "$1"; }                  # check WHAT CONDITION [SECONDS]: it's true by then
 stays() { ! within $3 "! { $2; }"; result $? "$1"; }              # stays WHAT CONDITION SECONDS: it's true all that time
-do_() { print -r -- "$1" > "$FAKE/word" && mv -f "$FAKE/word" "$FAKE/request"; within 2 '[[ ! -e $FAKE/request ]]'; }
+do_() { print -r -- "$1" > "$FAKE/word" && mv -f "$FAKE/word" "$FAKE/request"; within 2 '[[ ! -e $FAKE/request ]]'; sleep 0.1; }   # so that two in a row don't look like one
 
 starter() {   # a starter by itself, without the login item; a new window may take 1.5 seconds
   FREEFALL_STARTER_TEST=$FAKE/request FREEFALL_STARTER_WAIT=1500 FREEFALL_OPEN=$WORK/bin/open \
@@ -108,19 +108,19 @@ close_window() { rm -f "$STATE/listener"; kill ${1:-$window} 2>/dev/null; }
 
 # ---------------------------------------------------------------- the parts
 
-# Who has the keys, and what counts as a press.
+# Who has the shortcut, and what counts as a press.
 keys_part() {
   local i tries n
   starter
   check "without a window, it takes the shortcut" '(( $(seen "waiting for the shortcut") == 1 ))'
   window
-  check "it gives the shortcut up within a second of a window opening" '(( $(seen "a Freefall window has the keys") == 1 ))' 1
-  do_ press; do_ tap; stays "then the keys are none of its business" '(( $(opened) == 0 ))' 0.4
+  check "it gives the shortcut up within a second of a window opening" '(( $(seen "a Freefall window has the shortcut") == 1 ))' 1
+  do_ press; stays "then the shortcut is none of its business" '(( $(opened) == 0 ))' 0.4
   close_window; check "it takes the shortcut back within a second of the window closing" '(( $(seen "waiting for the shortcut") == 2 ))' 1
 
   for i in 1 2 3; do   # it still has the shortcut when these come, but so does the window
-    tries=$i; window; [[ $i == 3 ]] && do_ tap || do_ press
-    within 1 '(( $(seen "a Freefall window has the keys") == i + 1 ))'; (( i < 3 )) && { close_window; within 3 '(( $(seen "waiting for the shortcut") == i + 2 ))'; }
+    tries=$i; window; do_ press
+    within 1 '(( $(seen "a Freefall window has the shortcut") == i + 1 ))'; (( i < 3 )) && { close_window; within 3 '(( $(seen "waiting for the shortcut") == i + 2 ))'; }
   done
   result $(( tries != 3 || $(opened) )) "a press just as a window opens is left to the window"
 
@@ -128,16 +128,14 @@ keys_part() {
   local other=$window; window; mkdir "$STATE/run.other"
   close_window; sleep 1.2; print -rn -- $other > "$STATE/listener"
   stays "when one of two windows closes, it stays out of the way" '(( $(seen "waiting for the shortcut") == n ))' 0.6
-  kill -9 $other; check "a window that crashed no longer counts" '(( $(seen "waiting for the shortcut") == n + 1 ))' 2
+  kill -9 $other; check "a window that crashed no longer counts" '(( $(seen "waiting for the shortcut") == n + 1 ))' 4
 
   /bin/sleep 30 & print -rn -- $! > "$STATE/listener"
-  stays "a number in an old file that now belongs to another program doesn't count" '(( $(seen "a Freefall window has the keys") == 4 ))' 0.6
+  stays "a number in an old file that now belongs to another program doesn't count" '(( $(seen "a Freefall window has the shortcut") == 4 ))' 1.2
   rm -f "$STATE/listener"; kill $!
 
-  do_ "tap with shift"; do_ "tap with key"; do_ hold; sleep 0.6; do_ "let go"
-  stays "right Control in a shortcut, or held for longer, isn't a tap" '(( $(opened) == 0 ))' 0.3
-  do_ lock; do_ press; do_ tap; stays "at the lock screen, nothing starts" '(( $(opened) == 0 ))' 0.3
-  do_ unlock; do_ tap; check "a short tap on right Control starts Freefall" '(( $(opened) == 1 && $(seen "Freefall is there") == 1 ))' 2
+  do_ lock; do_ press; stays "at the lock screen, nothing starts" '(( $(opened) == 0 ))' 0.3
+  do_ unlock; do_ press; check "after unlocking, it does" '(( $(opened) == 1 && $(seen "Freefall is there") == 1 ))' 2
 }
 
 # From the press to the new window, or to the note that there is none.
@@ -148,11 +146,11 @@ start_part() {
   check "Terminal runs Freefall in hands-free mode" '[[ "$(<"$FAKE/freefall.log")" == --hands-free ]]'
   check "the file for Terminal is only yours, and leaves nothing in between" \
     '[[ $(stat -f %Lp "$STATE/Freefall.command") == 700 && $(tail -1 "$STATE/Freefall.command") == "exec "*" --hands-free" ]]'
-  check "the note goes when the window is there" '(( $(seen "note: gone") == 1 && $(seen "a Freefall window has the keys") == 1 ))'
+  check "the note goes when the window is there" '(( $(seen "note: gone") == 1 && $(seen "a Freefall window has the shortcut") == 1 ))'
   close_window $(<"$STATE/listener"); within 3 '(( $(seen "waiting for the shortcut") == 2 ))'
 
   print fails > "$FAKE/freefall-mode"
-  do_ press; do_ press; do_ tap; stays "while it starts, more presses do nothing" '(( $(opened) == 2 ))' 0.8
+  do_ press; do_ press; do_ press; stays "while it starts, more presses do nothing" '(( $(opened) == 2 ))' 0.8
   check "if no window comes, the note says so" '(( $(seen "note: .*didn’t start. Its Terminal window may say why") == 1 ))' 2
   print fails > "$FAKE/open-mode"
   do_ press; check "after that it can be tried again; if Terminal doesn't open, the note says so" '(( $(opened) == 3 && $(seen "note: .*Terminal didn’t open") == 1 ))'
@@ -213,12 +211,12 @@ item_part() {
 
 # ---------------------------------------------------------------- run them
 
-typeset -A expected=(keys 11 start 10 item 22)   # the number of checks, so that a part that stops halfway can't look like a pass
+typeset -A expected=(keys 10 start 10 item 22)   # the number of checks, so that a part that stops halfway can't look like a pass
 parts=(${(ok)expected}); (( $# )) && parts=("$@")
 for part in $parts; do
   (( ${+expected[$part]} )) || { print -r -- "There is no part called $part. The parts are: ${(okj:, :)expected}"; exit 1; }
 done
-if (( $(grep -c 'real("' "$F/lib/starter.js") != 6 )); then print "FAIL  The test no longer fits lib/starter.js, so nothing was tested."; exit 1; fi
+if (( $(grep -c 'real("' "$F/lib/starter.js") != 4 )); then print "FAIL  The test no longer fits lib/starter.js, so nothing was tested."; exit 1; fi
 
 for part in $parts; do { pretend_mac $part; ${part}_part; } > "$WORK/$part.result" 2>&1 & done
 wait
