@@ -21,7 +21,7 @@ export FREEFALL_CLAUDE=$here/brain FREEFALL_CODEX=$here/brain
 command=("$out/app copy/freefall" --dry-run --no-voice --fake-screen "$out/app copy/lib/prompt.md")
 
 within() { local n=$(( $1 * 20 )); while (( n-- > 0 )); do eval "$2" && return 0; sleep 0.05; done; print "FAIL  timed out waiting for: $2"; return 1; }
-start_part() { D="$out/$1"; mkdir -p "$D/state"; export FREEFALL_STATE=$D/state TASKS=$D/tasks; : > "$D/user"; perl "$here/record.pl" "$D/state" > "$D/file" & recorder=$!; }
+start_part() { D="$out/$1"; mkdir -p "$D/state"; export FREEFALL_STATE=$D/state TEST_TASKS=$D/tasks; : > "$D/user"; perl "$here/record.pl" "$D/state" > "$D/file" & recorder=$!; }
 end_part() {
   within 10 '! pgrep -f "captions.js $D/state/" > /dev/null'   # the last caption fades, then its window goes
   kill $recorder; wait $recorder 2>/dev/null

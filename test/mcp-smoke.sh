@@ -841,8 +841,8 @@ box_stop_part() (
 box_looking_part() (
   box box-looking $$
   { call screenshot; call zoom '{"x":0,"y":0,"width":100,"height":60}'; call wait '{"seconds":0.2}'
-    within 12 '(( $(grep -c image/jpeg "$D/replies") == 3 ))'; grep -c image/jpeg "$D/replies" > "$D/meanwhile"; rm -f "$D/listening"; } | $server > "$D/replies"
-  check "looking and waiting go on while the box is open" "$(is "$(<"$D/meanwhile")" 3)"
+    within 12 '(( $(grep -c image/jpeg "$D/replies") == 2 )) && grep -qE "Waited 0.2s|image/jpeg.*image/jpeg.*image/jpeg" "$D/replies"'; print -r -- "$(grep -c image/jpeg "$D/replies") $(grep -c "Waited 0.2" "$D/replies")" > "$D/meanwhile"; rm -f "$D/listening"; } | $server > "$D/replies"
+  check "looking and waiting go on while the box is open" "$(is "$(<"$D/meanwhile")" "2 1")"
 )
 
 ended_part() (   # the launcher ends the server after every task

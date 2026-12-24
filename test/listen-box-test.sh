@@ -1,41 +1,68 @@
 #!/bin/zsh
 # Checks the listening box (lib/listen.js): all its keys, sending and cancelling, and talking during a task.
-#   listen-box-test.sh [LISTEN_JS]
-# Works at any time: in test mode the box shows nothing, takes no keys and leaves the microphone off.
+#   listen-box-test.sh [LISTEN_JS] [PART...]     all parts, or only these: the names are at the end of this file
+# Works at any time: in test mode the box shows nothing, takes no keys and leaves the microphone off. The real calls are
+# cut out of the copies that are tested (no-real-mic.zsh), and a version without a test mode is refused.
 emulate -R zsh
-js=${1:-${0:A:h:h}/lib/listen.js}
+js=${0:A:h:h}/lib/listen.js
+[[ $1 == *.js ]] && { js=${1:A}; shift; }
+[[ -r $js ]] || { print -u2 "listen-box-test: there is no file $js"; exit 2; }
+wanted=("$@")
 T=$(mktemp -d "${TMPDIR:-/tmp}/freefall-box.XXXXXX") || exit 1; T=${T:A}
 trap 'rm -rf "$T"' EXIT
+source "${0:A:h}/no-real-mic.zsh" || exit 2
+export FREEFALL_LISTEN_TEST=1
+source_js=$js; js=$T/plain/listen.js   # only disarmed copies are ever started
+mkdir "$T/plain" && cp "$source_js" "$js" || exit 2
+disarm "$js"
 
 # A copy of the box with stand-ins for macOS Dictation, the keyboard focus and mouse clicks, to check that the
 # microphone goes on and off when it should. Each file in $D does something once: "stops" ends Dictation,
 # "lost" gives the keyboard to another app. As on a real Mac, a start takes a moment (TEST_MIC_LANDS), a stop
-# that comes before it is lost, and Dictation starts in whatever has the keyboard when the start arrives.
-mkdir "$T/mic"; { sed -e 's/return testing || panel.isKeyWindow;/return !exists(ENV.TEST_BOX + "\/lost");/' \
-  -e 's/^\( *\)micAt = Date.now() + 80;$/\1micAt = Date.now() + 80; remove(ENV.TEST_BOX + "\/lost");/' \
-  -e 's/\$\.CGEventSourceSecondsSinceLastEventType(0, 1)/(exists(ENV.TEST_BOX + "\/click") ? 0.1 : 999)/' "$js"; cat <<'EOJ'
-var testDictation = { from: 0, end: 0, landed: false };
-function beginDictation() { testDictation = { from: Date.now(), end: 0, landed: false }; log('mic: start'); }
-function endDictation(keepWords) {
-  var d = testDictation;
-  dictationState();
-  if (!d.landed || !d.from || d.end) return;
-  d.end = Date.now() + 150; log('mic: off, ' + (keepWords ? 'keeps' : 'drops') + ' the words');
-}
-function dictationState() {
-  var d = testDictation, now = Date.now(), file = ENV.TEST_BOX, lost = exists(file + '/lost');
-  if (d.from && !d.landed && now - d.from >= Number(ENV.TEST_MIC_LANDS)) {
-    d.landed = true; log(lost ? 'mic: ON IN ANOTHER APP' : 'mic: on');
-    if (lost) d.from = 0;
+# that comes before it is lost, and Dictation starts in whatever has the keyboard when the start arrives, also
+# after the listener that asked for it has gone: so $D/dictation holds its state. $D/stuck: it never goes off.
+mkdir "$T/mic"; { sed -e 's/return testing || panel.isKeyWindow;/return testKeyboard();/' \
+  -e 's/^\( *\)micAt = Date.now() + 80;$/\1micAt = Date.now() + 80; remove(ENV.TEST_BOX + "\/lost"); write(ENV.TEST_BOX + "\/keyboard", String(me));/' \
+  -e 's/^\( *\)panel\.orderOut(\$());$/\1panel.orderOut($()); testStep(); remove(ENV.TEST_BOX + "\/keyboard");/' \
+  -e 's/\$\.CGEventSourceSecondsSinceLastEventType(0, 1)/(exists(ENV.TEST_BOX + "\/click") ? 0.1 : 999)/' "$source_js"; cat <<'EOJ'
+var testDictation = {};
+function testKeyboard() { var box = ENV.TEST_BOX; return !exists(box + '/lost') && alive(Number(read(box + '/keyboard'))); }
+function testStep(change) { // brings the state up to date, changes it, and returns it
+  var file = ENV.TEST_BOX + '/dictation', d = JSON.parse(read(file) || '{"starts":[],"on":0,"end":0,"other":false}'), now = Date.now(), before = JSON.stringify(d);
+  var keys = testKeyboard(), lands = Number(ENV.TEST_MIC_LANDS), me = Number($.NSProcessInfo.processInfo.processIdentifier);
+  if (d.on && !d.other && !keys && !exists(ENV.TEST_BOX + '/stuck')) { d.on = 0; if (!d.end) log('mic: off, lost the keyboard'); }
+  if (d.on && d.other && keys) { d.on = 0; log('mic: off, the box took the keyboard'); }
+  if (d.on && !d.other && exists(ENV.TEST_BOX + '/stops')) { remove(ENV.TEST_BOX + '/stops'); d.on = 0; log('mic: off by itself'); }
+  if (d.on && d.end && now > d.end) d.on = 0;
+  while (d.starts.length && now - d.starts[0] >= lands) {
+    d.starts.shift();
+    if (d.on) { log('mic: off, a second start changes nothing'); continue; }
+    d.on = now; d.end = 0; d.other = !keys; d.pid = me;
+    log(keys ? 'mic: on' : 'mic: ON IN ANOTHER APP');
   }
-  if (d.landed && d.from && lost) { d.from = 0; if (!d.end) log('mic: off, lost the keyboard'); }
-  if (d.landed && d.from && exists(file + '/stops')) { remove(file + '/stops'); d.from = 0; log('mic: off by itself'); }
-  if (d.from && d.end && now > d.end) d.from = 0;
-  return !d.landed || !d.from ? IDLE : d.end || now - d.from < Number(ENV.TEST_MIC_LANDS) + 70 ? CHANGING : LISTENING;
+  if (change) change(d, now);
+  if (JSON.stringify(d) !== before) write(file, JSON.stringify(d));
+  return d;
 }
+function beginDictation() { log('mic: start'); testStep(function (d, now) { d.starts.push(now); }); }
+function endDictation(keepWords) {
+  testStep(function (d, now) {
+    if (!d.on || d.other || d.end || exists(ENV.TEST_BOX + '/stuck')) return;
+    d.end = now + 150; log('mic: off, ' + (keepWords ? 'keeps' : 'drops') + ' the words');
+  });
+}
+function dictationState() { var d = testStep(); return !d.on || d.other ? IDLE : d.end || Date.now() - d.on < 70 ? CHANGING : LISTENING; }
+function micInUse() { return testStep().on > 0; }
 EOJ
 } > "$T/mic/listen.js"
-[[ $(grep -c 'ENV.TEST_BOX + "/' "$T/mic/listen.js") == 3 ]] || print "FAIL  the test no longer fits lib/listen.js" > "$T/stand-ins.result"
+# If one of the stand-ins doesn't fit, nothing is started at all.
+fits() { (( $(grep -cF -- "$2" "$T/mic/listen.js") == $1 )) || refuse "a stand-in no longer fits $source_js: $2"; }
+fits 1 'function hasKeyboard() { return testKeyboard(); }'
+fits 1 'write(ENV.TEST_BOX + "/keyboard", String(me));'
+fits 1 '(exists(ENV.TEST_BOX + "/click") ? 0.1 : 999)'
+for name in beginDictation endDictation dictationState micInUse; do fits 2 "function $name("; done   # the real one, and after it the stand-in, which counts
+grep -qF 'panel.orderOut($()); testStep(); remove(ENV.TEST_BOX + "/keyboard");' "$T/mic/listen.js" || refuse "a stand-in no longer fits $source_js: closing the box"
+disarm "$T/mic/listen.js"
 
 # A stand-in for lib/ears, which listens in hands-free mode. It "hears" the lines that a test puts into $D/hears,
 # and writes down what it is told. $D/deaf: it doesn't react any more.
@@ -57,9 +84,14 @@ hears() { print -r -- "$1"$'\t'"$2" > "$D/hears.tmp" && mv -f "$D/hears.tmp" "$D
 within() { local tries_left=$(( $1 * 20 )); while (( tries_left-- > 0 )); do eval "$2" 2>/dev/null && return 0; sleep 0.05; done; return 1; }
 check() { if within 3 "$2"; then print -r -- "ok    $1"; else print -r -- "FAIL  $1"; fi; }
 do_() { print -r -- "$1" > "$R/word.tmp" && mv -f "$R/word.tmp" "$R/listen.request"; within 2 '[[ ! -e $R/listen.request ]]'; sleep ${2:-0.1}; }
+listen() {   # listen RUN_DIR LAUNCHER_PID OWNER_FILE: the only place that starts a listener
+  armed "$js" && refuse "$js was never disarmed"
+  [[ -n $FREEFALL_LISTEN_TEST ]] || refuse "the test mode is off"
+  exec /usr/bin/osascript -l JavaScript "$js" "$@"
+}
 box() {   # box NAME [MS]: a listener with its own state folder $D and run folder $R; Dictation takes MS to start
-  D=$T/$1 R=$T/$1/run.a; mkdir -p "$R"; sleep 50 & launcher=$!
-  TEST_BOX=$D TEST_MIC_LANDS=${2:-100} FREEFALL_EARS=$ears FREEFALL_LISTEN_TEST=1 /usr/bin/osascript -l JavaScript "$js" "$R" $launcher "$D/listener" > /dev/null 2> "$D/log" &
+  D=$T/$1 R=$T/$1/run.a; mkdir -p "$R"; sleep 90 & launcher=$!
+  TEST_BOX=$D TEST_MIC_LANDS=${2:-100} FREEFALL_EARS=$ears listen "$R" $launcher "$D/listener" > /dev/null 2> "$D/log" &
   within 5 '(( $(seen ready) ))' || print "FAIL  $1: the listener didn't start"
 }
 leave() { kill $launcher 2>/dev/null; check "$1: the listener leaves when Freefall does, and cleans up" '! pgrep -f "listen.js.* $R " > /dev/null && [[ ! -e $D/listener && ! -e $D/listening ]]'; }
@@ -217,16 +249,67 @@ task_part() (
 two_windows_part() (
   ears=$T/ears; box two; first=$launcher A=$R; on press
   R=$D/run.z; mkdir "$R"; sleep 50 & second=$!
-  FREEFALL_LISTEN_TEST=1 /usr/bin/osascript -l JavaScript "$js" "$R" $second "$D/listener" > /dev/null 2> "$D/log2" &
+  listen "$R" $second "$D/listener" > /dev/null 2> "$D/log2" &
   check "a second window takes the keys" 'grep -q "ready.*right Shift.*right Control.*Cmd+Comma" "$D/log2" && (( $(seen "another Freefall window has the keys") == 1 ))'
   off "hands-free mode in the first one goes off then" 1
   R=$A; do_ typed; check "/voice in the first window gets them back" 'grep -q "another Freefall window has the keys" "$D/log2" && (( $(seen ready) == 2 ))'
   kill $first $second 2>/dev/null; check "both leave" '! pgrep -f "$D/run" > /dev/null'
 )
 
-parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off hands_free_stop press task two_windows) expected=92
+# However late Dictation starts: once the box has closed, the microphone is off, and it never comes on elsewhere.
+# after_off N: the box closed N times, each time only once the start it had asked for was on and off again.
+after_off() {
+  local want=""; repeat $1 want+="mic: start,mic: on,mic: off,cancelled,"
+  [[ "$(grep -oE "mic: (start|on$|off)|cancelled" "$D/log" | tr '\n' ,)" == "$want" ]]
+}
+late() (   # late SECONDS
+  local ms=$(( $1 * 1000 )) wait=$(( $1 + 4 )) n=0; js=$T/mic/listen.js; box late_$1 $(( ms ? ms : 1 ))
+  closed() { within $wait "after_off $(( ++n ))"; if [[ $? == 0 ]]; then print "ok    $1 s late: $2"; else print "FAIL  $1 s late: $2"; fi; }
+  do_ hold 0; within 2 '(( $(seen "mic: start") == 1 ))'; do_ "let go" 0; closed $1 "letting go early closes the box once the microphone is off"
+  do_ press 0; do_ release 0; within 2 '(( $(seen "mic: start") == 2 ))'; do_ esc 0; closed $1 "so does Esc"
+  : > "$D/click"; do_ press 0; do_ release 0; within 2 '(( $(seen "mic: start") == 3 ))'; : > "$D/lost"; closed $1 "clicking elsewhere"; rm -f "$D/click"
+  corner="pointer 1 $(( $(/usr/bin/osascript -l JavaScript -e 'ObjC.import("Cocoa"); Number($.NSScreen.screens.objectAtIndex(0).frame.size.height)') - 1 ))"
+  print $launcher > "$R/busy"; do_ press 0; do_ release 0; within 2 '(( $(seen "mic: start") == 4 ))'; do_ "$corner" 0
+  if within 1 '[[ -s $R/STOP ]]'; then print "ok    $1 s late: the emergency stop stops the task at once"; else print "FAIL  $1 s late: the emergency stop stops the task at once"; fi
+  closed $1 "and then closes the box in the same way"; rm -f "$R/busy" "$R/STOP"; do_ "pointer 300 300"
+  # a crash just after the start was asked for: the next listener takes over
+  do_ press 0; do_ release 0; within 2 '(( $(seen "mic: start") == 5 ))'; pkill -9 -f "listen.js.* $R "; sleep 0.3
+  TEST_BOX=$D TEST_MIC_LANDS=$(( ms ? ms : 1 )) listen "$R" $launcher "$D/listener" > /dev/null 2>> "$D/log" &
+  within $(( wait + 4 )) '[[ ! -e $D/mic ]] && (( $(seen "last listener crashed") == 1 ))'
+  if [[ "$(<"$D/dictation")" == '{"starts":[],"on":0,'* ]] && (( $(seen "mic: off") == 5 )); then print "ok    $1 s late: after a crash, the next listener switches it off"; else print "FAIL  $1 s late: after a crash, the next listener switches it off"; fi
+  sleep 0.5; do_ press 0; do_ release 0; within 2 '(( $(seen "mic: start") == 6 ))'; kill $launcher
+  within $wait '! pgrep -f "listen.js.* $R " > /dev/null'
+  if (( $(seen "mic: start") == 6 && $(seen "mic: off") == 6 && $(seen "cancelled: Freefall closed") == 1 )) && [[ ! -e $D/mic && ! -e $D/listener ]]; then print "ok    $1 s late: quitting Freefall waits for it too"; else print "FAIL  $1 s late: quitting Freefall waits for it too"; fi
+)
+late_0_part() ( late 0 )
+late_2_part() ( late 2 )
+late_5_part() ( late 5 )
+late_10_part() ( late 10 )
+no_answer_part() (   # Dictation never starts, or starts after Freefall has given up
+  js=$T/mic/listen.js; box no_answer 25000
+  do_ hold 0; within 2 '(( $(seen "mic: start") == 1 ))'; do_ "let go"; sleep 5; check "after 5 seconds without an answer, the box is still there" '(( $(seen cancelled) == 0 ))'
+  within 20 '(( $(seen cancelled) == 1 ))'; check "in the end it says that it can't tell, not that the microphone is off" '(( $(seen "note: .*can.*t tell if the microphone is off") == 1 ))'
+  within 10 '(( $(seen "note: .*microphone is off again") == 1 ))'; check "if it comes on after that, it is switched off, and the box says so" '[[ "$(<"$D/dictation")" == *"\"on\":0,"* ]] && (( $(seen "box took the keyboard") == 1 && $(seen "note: .*off again") == 1 ))'
+  within 25 '[[ ! -e $D/mic ]]'; leave no_answer
+)
+stuck_part() (   # Dictation doesn't react to "off"
+  js=$T/mic/listen.js; box stuck; : > "$D/stuck"
+  do_ hold; listening 1; do_ "say pay the bill" 0.2; do_ "let go"
+  within 14 '(( $(seen cancelled) == 1 ))'; check "if the microphone can't be switched off, it says so and sends nothing" '(( $(seen "note: .*may still be on.*weren.*t sent") == 1 )) && [[ ! -e $R/voice-task ]]'
+  check "it never says that it is off" '(( $(seen "Dictation ended|microphone is off") == 0 ))'
+  rm -f "$D/stuck"; check "it keeps trying, and says when it has worked" '(( $(seen "^[^ ]+ mic: off") == 1 && $(seen "note: .*microphone is off again") == 1 ))'
+  leave stuck
+)
+
+parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off hands_free_stop press task two_windows) expected=127
+slow_parts=(late_0 late_2 late_5 late_10 no_answer stuck)   # one after the other, these would take minutes
+for part in $wanted; do (( ${parts[(Ie)$part]} || ${slow_parts[(Ie)$part]} )) || { print -u2 "listen-box-test: there is no part $part. There are: $parts $slow_parts"; exit 2; }; done
+(( $#wanted )) && { parts=(${parts:*wanted}) slow_parts=(${slow_parts:*wanted}) expected=0; }
 for part in $parts; do ${part}_part > "$T/$part.result" 2>&1 & done; wait
+for part in $slow_parts; do ${part}_part > "$T/$part.result" 2>&1 & done; wait
+parts+=($slow_parts); setopt null_glob
 for part in $parts; do print -r -- "[$part]"; cat "$T/$part.result"; done
-if grep -q '^FAIL' "$T"/*.result; then for log in "$T"/*/log "$T"/two/log2; do print -r -- "--- ${log#$T/}"; cat "$log"; done; print FAIL; exit 1; fi
+if grep -q '^FAIL' "$T"/*.result; then for log in "$T"/*/log "$T"/two/log2(N); do print -r -- "--- ${log#$T/}"; cat "$log"; done; print FAIL; exit 1; fi
 passed=$(cat "$T"/*.result | grep -c '^ok')
+(( passed && ! expected )) && { print "PASS, only: $parts"; exit; }
 (( passed == expected )) && print PASS || { print "FAIL: $passed of $expected checks ran"; exit 1; }

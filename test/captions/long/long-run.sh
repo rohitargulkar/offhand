@@ -14,7 +14,7 @@ osascript -l JavaScript "$W/plain.js" "$out/app copy/lib/printer.js" "$W/long.md
 osascript -l JavaScript "$W/parts.js" "$out/app copy/lib/captions.js" "$out/long.txt" > "$out/parts"
 
 within() { local n=$(( $1 * 20 )); while (( n-- > 0 )); do eval "$2" && return 0; sleep 0.05; done; print -r -- "FAIL  timed out waiting for: $2"; return 1; }
-start_part() { D="$out/$1"; mkdir -p "$D/state"; export FREEFALL_STATE=$D/state TASKS=$D/tasks; : > "$D/user"; perl "$H/record.pl" "$D/state" > "$D/file" & recorder=$!; }
+start_part() { D="$out/$1"; mkdir -p "$D/state"; export FREEFALL_STATE=$D/state TEST_TASKS=$D/tasks; : > "$D/user"; perl "$H/record.pl" "$D/state" > "$D/file" & recorder=$!; }
 end_part() {
   within ${1:-15} '! pgrep -f "captions.js $D/state/" > /dev/null' && user "the caption window has gone"
   kill $recorder; wait $recorder 2>/dev/null

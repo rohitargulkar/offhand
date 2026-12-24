@@ -13,6 +13,9 @@ trap 'rm -rf "$T"' EXIT
 # A copy of Freefall whose caption window only writes down what it would show.
 A="$T/a copy"
 mkdir "$A" && cp -p "$F/freefall" "$A/" && cp -Rp "$F/lib" "$A/" || exit 1
+source "$F/test/no-real-mic.zsh" || exit 2
+disarm "$A/lib/listen.js"   # it can't use the real Dictation, keyboard or shortcuts any more
+export FREEFALL_LISTEN_TEST=1
 cat > "$A/lib/captions.js" <<'EOF'
 ObjC.import('Foundation'); ObjC.bindFunction('kill', ['int', ['int', 'int']]);
 function run(argv) {
@@ -411,7 +414,7 @@ EOE
   exec 3>&-; within 6 'gone $WINDOW'
 )
 
-parts=(spoken talking stopping just_before limits afresh questions hands_free listening ends typed piped one_task two_windows leaving) expected=108
+parts=(spoken talking stopping just_before limits afresh questions hands_free listening ends typed piped one_task two_windows leaving) expected=109
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   slot; [[ $part == leaving ]] && wait   # that part starts up to 3 windows by itself

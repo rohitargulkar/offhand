@@ -15,7 +15,7 @@ play() {   # play EVENT...: afterwards $caps has what the caption file held afte
   exec 4>&-; wait $!
   log=$(<"$T/out")
 }
-is() { if [[ "$2" == "$3" ]]; then ok=$((ok + 1)); else bad=$((bad + 1)); print -r -- "FAIL  $1"; print -r -- "        got  ${(qqqq)${2[1,150]}}"; print -r -- "        want ${(qqqq)${3[1,150]}}"; fi; }
+is() { if [[ "$2" == "$3" ]]; then ok=$((ok + 1)); else bad=$((bad + 1)); print -r -- "FAIL  $1"; print -r -- "        got  ${(qqqq)${2[1,250]}}"; print -r -- "        want ${(qqqq)${3[1,150]}}"; fi; }
 has() { if [[ "$2" == *"$3"* ]]; then ok=$((ok + 1)); else bad=$((bad + 1)); print -r -- "FAIL  $1: no \"$3\""; fi; }
 json() { osascript -l JavaScript -e 'function run(a) { return JSON.stringify(a[0]); }' -- "$1"; }
 says() { print -r -- '{"type":"assistant","message":{"content":[{"type":"text","text":'"$(json "$1")"'}]}}'; }
@@ -36,12 +36,14 @@ is  "2. emoji where the old limit was: the caption is written, whole" "$caps[2]"
 play "$hello" '{"type":"result","subtype":"error","is_error":true,"result":"'"${(l:158::x:)}🎉🎉"'"}'
 is  "2. emoji at the limit of an error text" "$caps[2]" "end${nl}✖ ${(l:158::x:)}…"
 
+play '{"type":"thread.started","thread_id":"t"}' '{"type":"error","message":"Reconnecting... 1/5"}' '{"type":"error","message":"Reconnecting... 3/5"}' '{"type":"error","message":"Reconnecting... 4/5"}' '{"type":"item.completed","item":{"type":"agent_message","text":"Back again."}}' '{"type":"turn.completed"}'
+is  "3. reconnecting for a while is no failure, and is said once in plain words" "$caps[2]|$caps[3]|$caps[4]" "|live${nl}⚠️ No connection to ChatGPT. Is the internet on? Freefall keeps trying.|live${nl}⚠️ No connection to ChatGPT. Is the internet on? Freefall keeps trying."
+is  "3. and the task goes on" "$caps[6]" "end${nl}✅ Back again."
+has "3. the log warns, too" "$log" 'No connection to ChatGPT. Is the internet on?'
 play '{"type":"thread.started","thread_id":"t"}' '{"type":"error","message":"Reconnecting... 1/5"}' '{"type":"item.completed","item":{"type":"agent_message","text":"Back again."}}' '{"type":"turn.completed"}'
-is  "3. reconnecting is no failure" "$caps[2]" "live${nl}⚠️ Reconnecting...${nb}1/5"
-is  "3. and the task goes on" "$caps[4]" "end${nl}✅ Back again."
-has "3. the log warns, too" "$log" '⚠️  Reconnecting... 1/5'
+is  "3. a connection that is back at once isn't mentioned" "$caps[2]|$caps[3]" "|live${nl}Back again."
 play '{"type":"thread.started","thread_id":"t"}' '{"type":"error","message":"No connection"}' '{"type":"turn.failed","error":{"message":"No connection"}}'
-is  "3. a real failure is still one" "$caps[3]" "end${nl}✖ No connection"
+is  "3. a real failure is still one, and says what to do" "$caps[3]" "end${nl}✖ No connection to ChatGPT. Check the internet, then give the task again."
 
 play "$hello" "$(says "## Done${nl}${nl}- Opened Safari${nl}- Played the song")" "$result"
 is  "4. a final message with a heading and a list" "$caps[3]" "end${nl}✅ Done:${nb}Opened Safari.${nl}Played the song"
