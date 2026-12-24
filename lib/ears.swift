@@ -41,9 +41,11 @@ let AFTER_STOP = "(?:[\\s,]+(?:\(STOP)|it|that|this|now|right now|right there|pl
 let stopAlone = pattern("^\(BEFORE_STOP)\(STOP)\(AFTER_STOP)\\s*(?:$|[,.;:!?-]+\\s*|(?=\\s(?:open|close|go|do|don't|search|find|show|play|make|write|type|click|use|try|let's|i|i'd|we|you)\\b))")
 /// "Stop the music": it stops too, but the sentence needs its first word.
 let stopFirst = pattern("^\(BEFORE_STOP)\(STOP)\\b")
-let name = pattern("^(?:(?:hey|hi|hello|okay|ok|yo|so|and|um|uh)[\\s,.!]+)*free[ -]?fall\\b[\\s,.;:!?-]*")
-let unfinished = pattern("(?:,|\\b(?:and|or|but|so|because|if|when|while|then|to|the|a|an|of|with|from|for|at|into|my|your|our|their|his|is|are|um|uh|uhm|er|erm|hmm)[\\s.…]*)$")
-let filler = pattern("^(?:(?:um+|uh+|uhm|er+m?|ah+|eh|oh+|h?m+|mhm|uh-huh|mm-hmm|huh)[\\s,.!?…-]*)*$")
+// The recogniser writes the name as "free fall", and sometimes "refall" or "free for".
+let name = pattern("^(?:(?:hey|hi|hello|okay|ok|yo|so|and|oh|er|h?[ue]?m+|uh)[\\s,.!]+)*(?:(?:free|re|three)[ -]?fall\\b|free for[,.])[\\s,.;:!?-]*")
+// (A trailing "and" is often written "Ann".)
+let unfinished = pattern("(?:,|\\b(?:and|or|but|so|because|if|when|while|then|to|the|a|an|of|with|from|for|at|into|my|your|our|their|his|is|are|ann|um|uh|uhm|er|erm|hmm)[\\s.…]*)$")
+let filler = pattern("^(?:(?:h?[ue]?m+|uh+|er+|ah+|eh|oh+|mhm|uh-huh|mm-hmm|huh)[\\s,.!?…-]*)*$")
 
 func pattern(_ s: String) -> NSRegularExpression { try! NSRegularExpression(pattern: s, options: .caseInsensitive) }
 /// How much of the text the pattern takes up, from its start; nil if it doesn't fit.
@@ -449,9 +451,9 @@ actor Ears {
     for phrase in phrases + (guess.isEmpty ? [] : [Phrase(text: guess, start: max(voiceFrom, heardFrom), end: now, sure: 1, cut: false)]) {
       var parts = phrase.text.replacingOccurrences(of: "([.!?])\\s+", with: "$1\n", options: .regularExpression).components(separatedBy: "\n")
       // Where the recogniser had to finish early, its full stop means nothing: only a real gap starts a new sentence.
-      if let b = before, b.cut || fits(sentenceEnd, b.text) == nil, phrase.start - b.end < 0.5, let last = sentences.popLast() {
-        let joined = fits(unfinished, last) == nil ? last : last.trimmingCharacters(in: CharacterSet(charactersIn: ". …"))
-        parts[0] = joined + " " + parts[0]
+      if let b = before, b.cut || fits(sentenceEnd, b.text) == nil, let last = sentences.popLast() {
+        let end = fits(unfinished, last) == nil ? last : last.trimmingCharacters(in: CharacterSet(charactersIn: ". …"))
+        if phrase.start - b.end < 0.5 { parts[0] = end + " " + parts[0] } else { sentences.append(end) }
       }
       sentences += parts; before = phrase
     }
@@ -504,7 +506,7 @@ actor Ears {
     let prompt = capital(rest(text, after: fits(name, text) ?? 0))
     if !isWord(prompt) { return events.send("dropped", "only the name") }
     if fits(filler, prompt) != nil { return events.send("dropped", "only a filler word") }
-    if sure < 0.3 && stopped == 0 { return events.send("dropped", "too unclear") }
+    if sure < 0.25 && stopped == 0 { return events.send("dropped", "too unclear") }
     events.send("prompt", prompt)
   }
 
