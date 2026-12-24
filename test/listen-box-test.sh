@@ -275,7 +275,7 @@ late() (   # late SECONDS
   # a crash just after the start was asked for: the next listener takes over
   do_ press 0; do_ release 0; within 2 '(( $(seen "mic: start") == 5 ))'; pkill -9 -f "listen.js.* $R "; sleep 0.3
   TEST_BOX=$D TEST_MIC_LANDS=$(( ms ? ms : 1 )) listen "$R" $launcher "$D/listener" > /dev/null 2>> "$D/log" &
-  within $(( wait + 4 )) '[[ ! -e $D/mic ]] && (( $(seen "last listener crashed") == 1 ))'
+  within $(( wait + 4 )) '(( $(seen "last listener crashed") == 1 )) && [[ ! -e $D/mic ]]'   # in this order: it takes the file away for a moment before it says so
   if [[ "$(<"$D/dictation")" == '{"starts":[],"on":0,'* ]] && (( $(seen "mic: off") == 5 )); then print "ok    $1 s late: after a crash, the next listener switches it off"; else print "FAIL  $1 s late: after a crash, the next listener switches it off"; fi
   sleep 0.5; do_ press 0; do_ release 0; within 2 '(( $(seen "mic: start") == 6 ))'; kill $launcher
   within $wait '! pgrep -f "listen.js.* $R " > /dev/null'
@@ -301,7 +301,7 @@ stuck_part() (   # Dictation doesn't react to "off"
   leave stuck
 )
 
-parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off hands_free_stop press task two_windows) expected=127
+parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off hands_free_stop press task two_windows) expected=128
 slow_parts=(late_0 late_2 late_5 late_10 no_answer stuck)   # one after the other, these would take minutes
 for part in $wanted; do (( ${parts[(Ie)$part]} || ${slow_parts[(Ie)$part]} )) || { print -u2 "listen-box-test: there is no part $part. There are: $parts $slow_parts"; exit 2; }; done
 (( $#wanted )) && { parts=(${parts:*wanted}) slow_parts=(${slow_parts:*wanted}) expected=0; }
