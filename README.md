@@ -75,7 +75,7 @@ A small sign at the top of the screen shows what is going on: 🎤 listening (wi
 - **Questions**, such as whether it may send something, have to be answered with a click or with the held keys below. A voice in the room can't say yes for you.
 - **The emergency stop** (see below) also switches the microphone off, even when no task is running.
 
-Freefall can't tell your voice from other people's, so switch this off when others are talking. Your speech is turned into text on this Mac, not on a server. The first time, Freefall needs a moment to get ready, and macOS asks whether Terminal may use the microphone. To begin listening as soon as Freefall starts, use `./freefall --hands-free`.
+Freefall can't tell your voice from other people's, so switch this off when others are talking, and when you leave the Mac. Your speech is turned into text on this Mac, not on a server. The first time, Freefall needs a moment to get ready, and macOS asks whether Terminal may use the microphone. To begin listening as soon as Freefall starts, use `./freefall --hands-free`.
 
 Cmd+Comma can also start Freefall when no window is open. This adds a small login item called `freefall-shortcut`; `off` removes it again:
 
@@ -85,7 +85,7 @@ Cmd+Comma can also start Freefall when no window is open. This adds a small logi
 
 #### Hold to talk: one thing at a time
 
-**Hold Cmd and the right Shift key**, talk, and let go. Letting go sends it. A dark box appears at the bottom of the screen. Wait until it says **Listening**; your words appear as you speak. **Esc** or a click somewhere else cancels.
+**Hold Cmd and the right Shift key**, talk, and let go. Letting go sends it, once the microphone is off. That usually takes a moment, but up to half a minute if Dictation is slow; the box then says "Switching the microphone off…". If Freefall can't be sure that it is off, it says so and doesn't send your words. If the orange dot stays at the top of the screen, press Esc or the Dictation key. A dark box appears at the bottom of the screen. Wait until it says **Listening**; your words appear as you speak. **Esc** or a click somewhere else cancels.
 
 This also works while Freefall is busy, but unlike in hands-free mode it interrupts: Freefall holds still while you speak, then drops what it was doing and does what you said. It still knows what you talked about before. If you cancel, it goes on with its task. If you only say "stop", "cancel" or "never mind", it stops. When it asks you something in a dialog, you can say the answer the same way.
 
@@ -131,7 +131,7 @@ Anything you had typed into the Freefall window during that task is dropped, so 
 
 ### How much of your AI plan it uses
 
-Every step uses some of your plan: the AI looks at a new picture of the screen and decides what to do next. A typical task takes 2 to 5 steps. So that nothing runs on unnoticed, Freefall **pauses after 40 steps in one task, or 300 in one window**, and says so. Say or type `continue` to go on.
+Every step uses some of your plan: the AI looks at a new picture of the screen and decides what to do next. A typical task takes 2 to 5 steps. So that nothing runs on unnoticed, Freefall **pauses after 40 steps in one task, or 300 in one window**, and says so. Say or type `continue` to go on for another 40 steps. In hands-free mode, anyone in the room could say that, too.
 
 | Type this | What it does |
 | --- | --- |
@@ -140,9 +140,9 @@ Every step uses some of your plan: the AI looks at a new picture of the screen a
 | `/long 500` | lets your next task take up to 500 steps, for a long job while you're away; then give it that job |
 | `/new` | starts a fresh conversation, which makes each step cheaper |
 
-Only you can allow more: you have to type `yes`, and no voice, text on the screen or AI can do that for you. A pause never cuts off a question to you. And also in a long job, Freefall asks before risky steps and waits for your answer.
+Only you can change these limits or allow a long job: you have to type `yes`, and no voice, text on the screen or AI can do that for you. A pause never cuts off a question to you. And also in a long job, Freefall asks before risky steps and waits for your answer.
 
-When a conversation gets long, Freefall starts it afresh by itself. It drops the old pictures, but keeps everything you said, word for word.
+When a conversation gets long, Freefall starts it afresh by itself. It drops the old pictures, but keeps everything you said, word for word. If you have said very much (about 30,000 characters), it goes on in the old conversation instead of leaving anything out. `/gpt` and `/claude` also start a new conversation, but there the AI doesn't know what you said before, including your rules.
 
 ### What it asks you first
 
@@ -164,7 +164,7 @@ freefall (zsh launcher)
  └─ lib/watcher.js   emergency stop (top-left corner / held Esc)
 ```
 
-Each action returns a fresh screenshot, so the AI sees the result straight away. Screenshots go to Claude at 1280×800 and to ChatGPT at about 1229×768, and clicks are scaled back to your screen. The Claude brain gets only the Mac tools, with Claude Code's own file and shell tools turned off. The ChatGPT brain runs in Codex's read-only sandbox, with its shell, web search, helper agents and your other Codex tools turned off.
+Each action returns a fresh screenshot, so the AI sees the result straight away. Only waiting doesn't, if nothing on the screen has changed. Screenshots go to Claude at 1280×800 and to ChatGPT at about 1229×768, and clicks are scaled back to your screen. The Claude brain gets only the Mac tools, with Claude Code's own file and shell tools turned off. The ChatGPT brain runs in Codex's read-only sandbox, with its shell, web search, helper agents and your other Codex tools turned off.
 
 How it differs from the real Skydive: this version works screenshot by screenshot instead of from a live video stream, so it is slower. It uses only the main display, and keyboard shortcuts assume a US keyboard layout. Typing pastes through the clipboard and then restores whatever was there.
 
@@ -186,10 +186,10 @@ How it differs from the real Skydive: this version works screenshot by screensho
 
 ```bash
 ./test/mcp-smoke.sh          # the mouse, keyboard and screenshot tools, with stand-ins for the real ones (7 s)
-./test/voice-flow-test.sh    # spoken and typed tasks, stopping and leaving, with a stand-in for the AI (45 s)
+./test/voice-flow-test.sh    # spoken and typed tasks, stopping and leaving, with a stand-in for the AI (1½ minutes)
 ./test/limits-test.sh         # limits, long jobs, fresh starts and stops, in a copy without the listener (40 s)
 ./test/refusal-test.sh        # a safety refusal stops a whole test, shown with dummy scripts (15 s)
-./test/listen-box-test.sh    # the listening box, its keys and hands-free mode, with stand-ins for the microphone (14 s)
+./test/listen-box-test.sh    # the listening box, its keys and hands-free mode, with stand-ins for the microphone (1½ minutes)
 ./test/mic-key-test.sh       # the 🎤 key switch, without changing any key (6 s)
 ./test/captions-test.sh     # how answers become captions, with a see-through window (35 s)
 ./test/shortcut-test.sh     # starting Freefall with the shortcut, without taking any key (10 s)
@@ -198,7 +198,7 @@ How it differs from the real Skydive: this version works screenshot by screensho
 ./test/stress-test.sh       # many prompts in a row, stops at every moment, crashes (2 minutes)
 ```
 
-These show nothing on the screen and don't use the mouse, the keyboard or the microphone. To see a real AI at work without letting it touch anything:
+These use stand-ins, so they show nothing on the screen (`captions-test.sh` opens a window, but an invisible one) and don't move the mouse, press keys or use the microphone. The tests that start the listener first cut the real microphone, keyboard and shortcut calls out of their copy, and refuse to run if they can't. Watch the orange dot when you change that part. What only a person can check is in `docs/hand-tests.md`. To see a real AI at work without letting it touch anything:
 
 ```bash
 osascript -l JavaScript test/make-fake-screen.js /tmp/fake.png
