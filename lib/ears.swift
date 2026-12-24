@@ -288,7 +288,7 @@ final class Recogniser {
 // MARK: - Ears
 
 actor Ears {
-  private struct Phrase { var text: String, start: Double, end: Double, sure: Double, cut: Bool }
+  private struct Phrase { var text: String, start: Double, end: Double, said: Double, sure: Double, cut: Bool }
 
   private var pause: Double, working = false, muted = false
   private var background = Background()
@@ -299,7 +299,7 @@ actor Ears {
   private var spare: Task<Recogniser, Error>?     // the next one
   private var settling = false, peeked = false
   private var phrases: [Phrase] = []              // the final words of this prompt,
-  private var guess = "", guessAt = 0.0           // and those that may still change
+  private var guess = "", newsAt = 0.0            // and those that may still change; when the last new words came
   private var stops = 0, shown = ""
   private var playing = false, played: [(from: Double, to: Double)] = []      // when other apps made sound
 
@@ -341,7 +341,7 @@ actor Ears {
   private func listen() async {
     let new = await take()
     new.report { await self.got($0) }
-    recogniser = new; heardFrom = now - Double(early.count) / RATE; heard = []; peeked = false
+    recogniser = new; heardFrom = now - Double(early.count) / RATE; heard = []; peeked = false; newsAt = now
     give(early); early = []
     prepare()
   }
@@ -360,22 +360,44 @@ actor Ears {
       if await !new.finish() { fail("macOS's speech recognition stopped working. Switch hands-free mode on again.") }
       prepare()
     }
+    // A voice after the last word, and no words for it? Have it heard again before it could get lost.
+    if !muted, let last = phrases.last, voiceTo - max(last.said, heardFrom) > 0.4, let more = await secondLook(from: max(last.said, heardFrom)), let end = more.end {
+      phrases.append(Phrase(text: more.text, start: max(last.said, heardFrom), end: near(end), said: end, sure: 1, cut: true))
+    }
     settling = false; recogniser = nil; heard = []; guess = ""
     if !muted { look(all: true) }
   }
 
-  /// While a task runs, a short remark may be "stop". So have another recogniser look at it as soon as the voice rests,
-  /// which leaves the first one undisturbed in case the sentence goes on.
-  private func peek() async {
-    let words = Words(), second = await take()
+  /// What another recogniser makes of the sound since then: its words, and when the last one ended. This leaves the first
+  /// recogniser undisturbed: it must never be made to finish while a word may be under way, or that word is lost.
+  private func secondLook(from: Double) async -> (text: String, end: Double?)? {
+    let words = Words(), second = await take(), start = max(from, heardFrom)
     prepare()
     second.report { await words.take($0) }
-    second.hear(heard)
-    guard await second.finish() else { return }
-    let text = await words.text, before = (phrases, guess)
-    phrases.removeAll { $0.start >= heardFrom }; guess = text        // it has heard these again
+    second.hear(Array(heard.dropFirst(Int((start - heardFrom) * RATE))))
+    guard await second.finish() else { return nil }
+    return (await words.text.trimmingCharacters(in: .whitespacesAndNewlines), await words.end.map { start + $0 })
+  }
+
+  /// While a task runs, a short remark may be "stop", so it's looked at as soon as the voice rests.
+  private func peek() async {
+    guard let look = await secondLook(from: heardFrom) else { return }
+    let before = (phrases, guess)
+    phrases.removeAll { $0.start >= heardFrom }; guess = look.text      // it has heard these again
     lookForStop(current())
     (phrases, guess) = before
+  }
+
+  /// Something stays loud, but no new words come. If there really are none, end the prompt, and start afresh for the next one.
+  private func endInNoise() async {
+    let look = await secondLook(from: now - 20)
+    let last = look?.end ?? phrases.last?.end ?? heardFrom, silent = now - last
+    guard look != nil, silent >= wait(look!.text) else { newsAt += 0.5; return }      // look again in half a second
+    let latest = Array(heard.suffix(Int(min(1, silent) * RATE)))        // the next word may have begun in here
+    await settle()
+    if !phrases.isEmpty { finish() }
+    early = latest
+    await listen()
   }
 
   // MARK: one block of sound at a time
@@ -397,58 +419,47 @@ actor Ears {
 
   private func decide() async {
     let quiet = now - voiceTo
+    if let first = phrases.first, now - first.start > LONGEST {
+      await settle(); forget()
+      return events.send("dropped", "someone talked for five minutes without a pause")
+    }
     if recogniser != nil {
       if quiet >= PHRASE_GAP { await settle() } else if working && quiet >= WORD_GAP && !peeked && voiceTo - voiceFrom < 3 {
         peeked = true; await peek()
-      } else if !guess.isEmpty && now - guessAt >= max(0.5, wait() - 1) {
-        await settle(); await listen()            // something is still loud, but there are no new words
-      } else if guess.isEmpty && now - heardFrom > 15 {
-        let last = Array(heard.suffix(Int(RATE))), before = phrases.count
-        await settle()                            // only noise: start afresh, but keep the last second, in which a word may have begun
-        if phrases.count == before { early = last }
-        await listen()
-      }
+      } else if now - newsAt >= (guess.isEmpty && phrases.isEmpty ? 15 : max(1.2, wait() - 1)) && now - voiceFrom >= 1.2 { return await endInNoise() }
     }
-    guard guess.isEmpty, let last = phrases.last else { return }
-    if now - last.end >= wait() {
-      if recogniser != nil {
-        // There was another sound since. If it has just begun, it may be the next word: the recogniser needs a second to tell.
-        if now - voiceFrom < 1.2 { return }
-        await settle()
-        guard let last = phrases.last, now - last.end >= wait() else { return }
-      }
-      finish()
-    } else if now - phrases[0].start > LONGEST { forget(); events.send("dropped", "someone talked for five minutes without a pause") }
+    // While a recogniser still listens, the next word may be under way.
+    guard recogniser == nil, let last = phrases.last else { return }
+    if now - last.end >= wait() { finish() }
   }
 
   /// The pause after the last word that ends the prompt.
-  private func wait() -> Double { fits(unfinished, phrases.last?.text ?? "") == nil ? pause : pause * UNFINISHED }
+  private func wait(_ text: String = "") -> Double { fits(unfinished, text.isEmpty ? phrases.last?.text ?? "" : text) == nil ? pause : pause * UNFINISHED }
 
   // MARK: words
+
+  /// When did the last word end? In a quiet room, when the voice did.
+  private func near(_ end: Double) -> Double { end > voiceTo || voiceTo - end < 0.4 ? voiceTo : end }
 
   private func got(_ result: SpeechTranscriber.Result) {
     if muted { return }
     let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
     if result.isFinal {
       guess = ""
-      let words = result.text.runs.filter { $0.audioTimeRange != nil && isWord(String(result.text[$0.range].characters)) }
+      let words = timed(result.text)
       if let first = words.first?.audioTimeRange, let last = words.last, let time = last.audioTimeRange {
-        // When did the last word end? In a quiet room, when the voice did. In lasting noise the recogniser only knows when
-        // the word began, and its length tells roughly the rest.
-        let letters = Double(result.text[last.range].characters.count)
-        var end = heardFrom + min(time.end.seconds, time.start.seconds + 0.35 + 0.09 * letters)
-        if end > voiceTo || voiceTo - end < 0.4 { end = voiceTo }
+        let end = heardFrom + ending(result.text, last)
         let sure = words.map { $0.transcriptionConfidence ?? 1 }.reduce(0, +) / Double(words.count)
-        phrases.append(Phrase(text: text, start: heardFrom + first.start.seconds, end: end, sure: sure, cut: settling))
+        phrases.append(Phrase(text: text, start: heardFrom + first.start.seconds, end: near(end), said: heardFrom + time.end.seconds, sure: sure, cut: settling)); newsAt = now
       }
-    } else if isWord(text) && text != guess { guess = text; guessAt = now }
+    } else if isWord(text) && text != guess { guess = text; newsAt = now }
     look(all: false)
   }
 
   /// The prompt so far, and how many times it was cut short by a stop word, which also cancels what was said before.
   private func current() -> (text: String, stop: String, stops: Int) {
     var sentences: [String] = [], before: Phrase?
-    for phrase in phrases + (guess.isEmpty ? [] : [Phrase(text: guess, start: max(voiceFrom, heardFrom), end: now, sure: 1, cut: false)]) {
+    for phrase in phrases + (guess.isEmpty ? [] : [Phrase(text: guess, start: max(voiceFrom, heardFrom), end: now, said: now, sure: 1, cut: false)]) {
       var parts = phrase.text.replacingOccurrences(of: "([.!?])\\s+", with: "$1\n", options: .regularExpression).components(separatedBy: "\n")
       // Where the recogniser had to finish early, its full stop means nothing: only a real gap starts a new sentence.
       if let b = before, b.cut || fits(sentenceEnd, b.text) == nil, let last = sentences.popLast() {
@@ -518,8 +529,23 @@ actor Ears {
 
 /// Collects the final words of a second look.
 actor Words {
-  var text = ""
-  func take(_ result: SpeechTranscriber.Result) { if result.isFinal { text += String(result.text.characters) } }
+  var text = "", end: Double?
+  func take(_ result: SpeechTranscriber.Result) {
+    guard result.isFinal else { return }
+    text += String(result.text.characters)
+    if let last = timed(result.text).last { end = ending(result.text, last) }
+  }
+}
+
+func timed(_ text: AttributedString) -> [AttributedString.Runs.Run] {
+  text.runs.filter { $0.audioTimeRange != nil && isWord(String(text[$0.range].characters)) }
+}
+
+/// The recogniser may let the last word reach to the end of what it heard. When it began is certain; its length tells
+/// roughly the rest.
+func ending(_ text: AttributedString, _ last: AttributedString.Runs.Run) -> Double {
+  let time = last.audioTimeRange!
+  return min(time.end.seconds, time.start.seconds + 0.35 + 0.09 * Double(text[last.range].characters.count))
 }
 
 let sentenceEnd = pattern("[.!?]\\s*$")

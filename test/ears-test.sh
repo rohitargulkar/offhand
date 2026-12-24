@@ -70,6 +70,8 @@ sound noise2.wav hum:6:0.5 silence:2 tone:4:0.3 silence:2 music:8:0.4 silence:3
 sound loud.wav music:1:0.05 weather.wav music:4:0.05 silence:1
 sound other.wav open.wav silence:4 named.wav silence:4 hey.wav silence:4 stop.wav silence:3
 sound mute.wav open.wav silence:0.5 undo.wav silence:1.5 yes.wav silence:3
+words book "Who wrote this book? And when was it published for the first time?"; words night "Open the settings. Is the night mode switched on at the moment?"
+words table "Look at this table. Which of these numbers is the largest?"; sound whole.wav book.wav silence:5 night.wav silence:7 table.wav silence:4
 sound two.wav weather.wav silence:2.3 undo.wav silence:3
 WIDE=9 sound wide.wav open.wav silence:3
 afconvert -f caff -d LEF32@44100 -c 2 undo.wav stereo.caf && afconvert -f WAVE -d LEI16@24000 yes.wav low.wav && mv stereo.caf stereo.wav
@@ -96,6 +98,7 @@ job hear stop 1 1.5 'print working on' stop
 job hear instead 1 4.7 'print working on' instead
 job hear loud 4 3.5 '' loud
 job hear two 4 3.5 '' two
+job hear whole 4 7.5 '' whole
 job hear idle 4 1.5 '' stop
 job hear song 4 1.5 'print working on' music
 wait
@@ -107,6 +110,7 @@ took=$(( $(at quick prompt) - end )); check "\"pause 1\" makes that 1 second (me
 want='prompt:Open Safari*earch for cats./'; is "a short thinking pause doesn't end the prompt" think
 want='prompt:Send a message to*y brother./'; is "after an unfinished sentence it waits longer" brother
 want='prompt:Open Safari and search for the weather in Boston./prompt:Undo that./'; is "two prompts in a row lose and repeat nothing" two
+want='prompt:Who wrote*published for the*time[.?]/prompt:Open*switched on at the moment[.?]/prompt:Look*is the largest[.?]/'; is "two sentences in one prompt stay whole" whole
 want='prompt:Yes./prompt:Undo that./prompt:Louder./dropped:only a filler word/'; is "short prompts get through, and \"um\" doesn't" short
 want='stop:Stop./'; is "while working, \"stop\" is reported, and isn't a prompt" stop
 end=$(/usr/bin/perl end.pl stop.wav)
