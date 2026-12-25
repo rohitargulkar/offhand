@@ -27,7 +27,7 @@ trap 'rm -rf "$WORK"' EXIT
 cat > "$WORK/mac.js" <<'EOF'
 // Runs one of the two files with stand-ins for everything that could touch the real Mac. Whatever has no
 // stand-in here is refused. Time is make-believe too, so minutes take no time.
-//   osascript -l JavaScript mac.js dry-run|actions|stops|speaking|questions|safety|names|sharing|elements|settle|watcher|killed FILE FOLDER
+//   osascript -l JavaScript mac.js dry-run|actions|stops|speaking|questions|safety|names|sharing|words|elements|settle|watcher|killed FILE FOLDER
 //   osascript -l JavaScript mac.js pictures FOLDER SCREEN     the pictures that the real server has sent
 ObjC.import('Foundation'); ObjC.import('AppKit'); ObjC.import('CoreGraphics');
 var CMD = 0x100000, SHIFT = 0x20000, FRONT_APP = 4711, BOX = 4242, RUN = '/make-believe/run';
@@ -157,7 +157,7 @@ function makeMac() {
 }
 
 // Loads the file into this Mac. The result reaches inside it: these names can be read, and replaced.
-var INSIDE = ['activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText'];
+var INSIDE = ['hasWords', 'wordsOn', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText'];
 function load(mac, wait) {
   var inside = '\n;return {' + INSIDE.map(function (n) { return 'get ' + n + '() { return ' + n + '; }, set ' + n + '(value) { ' + n + ' = value; }'; }).join() + '};';
   return new Function('$', 'Application', 'delay', 'Date', 'Ref', read(file) + inside)(mac.bridge, mac.apps, wait || mac.pass, mac.clock, function () { return [0]; });
@@ -723,6 +723,76 @@ function sharingChecks() {
   });
 }
 
+// ---- waiting for words on the screen, and steps that were sent along
+function wordChecks() {
+  var FIELD = { role: 'AXTextField', name: 'Search Wikipedia', window: 'W', x: 1, y: 1 };
+  function words(name, test) { check('words: ' + name, function (mac) {
+    loadTools(mac); pretend(mac, { at: button('Search'), cursor: function () { return mac.field === undefined ? FIELD : mac.field; }, list: [item('Search Wikipedia', 500, 300, { role: 'AXTextField' }), item('Send', 700, 300)] });
+    mac.files[RUN + '/words-ready'] = '1'; mac.words = 'Start page'; mac.look = 'start';
+    mac.inside.glance = function () { mac.pass(0.1); return mac.look; }; mac.inside.lastLook = 'start';
+    mac.inside.changes = function (a, b) { return a === b ? [] : [1, 2, 3, 4, 5]; }; mac.inside.wordsOn = function () { mac.pass(0.05); return mac.words; };
+  }, test); }
+  function shows(mac, at, look, text) { mac.at(at, function () { mac.look = look; mac.words = text; }); }
+  var GO = { text: 'wikipedia.org', press_return: true, wait_for: 'Search Wikipedia' }, FIND = { text: 'otters', press_return: true };
+  function typed(mac) { return mac.typed.map(function (t) { return t.text; }).join() + '|' + mac.events.filter(function (e) { return e.name === '+v'; }).length; }
+  function along(mac, tool, args) { mac.inside.sentAt = mac.clock.now(); return mac.call(tool, args); }   // sent together with the last one
+  function pasted(mac) { return mac.events.filter(function (e) { return e.name === '+v'; }).length; }
+
+  words('it goes on as soon as the words are there', function (mac) {
+    shows(mac, 3, 'page', 'Wikipedia\nSearch Wikipedia'); var r = mac.call('type_text', GO);
+    mac.want(/"Search Wikipedia" is there, after/.test(r), r); mac.want(mac.now > 3 && mac.now < 4.5, 'it took until ' + mac.now);
+  });
+  words('and what was sent along is done right away', function (mac) {
+    shows(mac, 2, 'page', 'Search Wikipedia'); mac.call('type_text', GO); var t = mac.now; var r = along(mac, 'type_text', FIND); mac.want(/^Done/.test(r) && pasted(mac) === 2, r + typed(mac)); mac.want(mac.now - t < 3, 'it took ' + (mac.now - t));
+  });
+  words('if they don\'t come, it says so after 15 seconds, and nothing that was sent along is done', function (mac) {
+    var r = mac.call('type_text', GO); mac.want(/didn't appear within 15s/.test(r) && mac.now > 14 && mac.now < 18, r + mac.now); var n = pasted(mac);
+    r = along(mac, 'type_text', FIND); mac.want(pasted(mac) === n && /Nothing was done: you sent this together/.test(r), r);
+    r = along(mac, 'wait', { wait_for: 'Otter' }); mac.want(/Nothing to wait for/.test(r), r);
+    mac.pass(2); r = mac.call('type_text', FIND); mac.want(pasted(mac) === n + 1, 'later, when the AI has looked: ' + r);
+  });
+  words('words that were there before only count once the screen has changed', function (mac) {
+    mac.words = 'Search Wikipedia'; shows(mac, 6, 'page', 'Search Wikipedia results'); var r = mac.call('type_text', GO); mac.want(/is there/.test(r) && mac.now > 6, r + ' at ' + mac.now);
+  });
+  words('a page that is still moving isn\'t ready yet, but a video beside it doesn\'t hold it up for long', function (mac) {
+    for (var i = 0; i < 100; i++) shows(mac, 2 + i / 10, 'film' + i, 'Search Wikipedia'); var r = mac.call('type_text', GO); mac.want(/is there/.test(r) && mac.now > 3.4 && mac.now < 5.5, r + ' at ' + mac.now);
+  });
+  words('a stop while it waits ends it', function (mac) { mac.at(3, function () { mac.files[STOP] = 'Esc held down'; }); var r = mac.call('type_text', GO); mac.want(/EMERGENCY STOP/.test(r) && mac.now < 4.5, r + ' at ' + mac.now); });
+  words('a risky step that was sent along still asks', function (mac) {
+    shows(mac, 2, 'page', 'Search Wikipedia'); mac.call('type_text', GO); mac.ui.at = button('Send'); say(mac, 'No'); var before = did(mac); var r = along(mac, 'click_element', { name: 'Send' });
+    mac.want(mac.dialogs.length === 1 && did(mac) === before && /didn't agree/.test(r), mac.dialogs.length + r);
+  });
+  words('text that was sent along isn\'t typed if the keyboard isn\'t in a field', function (mac) {
+    shows(mac, 2, 'page', 'Search Wikipedia'); mac.call('type_text', GO); mac.field = { error: 'nothing' }; var n = pasted(mac), r = along(mac, 'type_text', FIND); mac.want(pasted(mac) === n, r);
+  });
+  words('if you use the mouse meanwhile, it waits for you, and looks again', function (mac) {
+    shows(mac, 2, 'page', 'Search Wikipedia'); mac.call('type_text', GO); mac.userMouse = mac.now + 0.5; mac.pass(0.5); mac.look = 'yours'; mac.inside.lastLook = 'page';
+    var n = pasted(mac), r = along(mac, 'type_text', FIND); mac.want(pasted(mac) === n && /just used the mouse/.test(r), r);
+  });
+  words('if macOS can\'t read words yet, it is as before, and nothing is done unseen', function (mac) {
+    delete mac.files[RUN + '/words-ready']; var r = mac.call('type_text', GO); mac.want(/can't be read just now/.test(r) && mac.now < 4, r + mac.now); var n = pasted(mac); along(mac, 'type_text', FIND); mac.want(pasted(mac) === n, 'it went on blindly');
+  });
+  words('reading that fails finds nothing, and breaks nothing', function (mac) { mac.inside.wordsOn = function () { return ''; }; var r = mac.call('type_text', GO); mac.want(/didn't appear/.test(r), r); });
+  words('the name of a field counts, too, even if it can\'t be seen', function (mac) {
+    var list = mac.ui.list; mac.ui.list = [item('Address', 500, 60, { role: 'AXTextField' })]; mac.at(3, function () { mac.look = 'page'; mac.words = 'The Free Encyclopedia'; mac.ui.list = list; });
+    var r = mac.call('type_text', GO); mac.want(/is there, after/.test(r) && mac.now > 3 && mac.now < 5, r + ' at ' + mac.now);
+  });
+  words('but not a name that was there before, as long as nothing has changed', function (mac) { var r = mac.call('type_text', GO); mac.want(/didn't appear/.test(r), r); });
+  words('wait with words', function (mac) { shows(mac, 20, 'page', 'Your image is ready'); var r = mac.call('wait', { seconds: 60, wait_for: 'image is ready' }); mac.want(/is there, after/.test(r) && mac.now > 20 && mac.now < 21.5, r + mac.now); });
+  words('OFFHAND_WORDS=0: wait_for is ignored', function (mac) { mac.inside.CFG.words = false; var r = mac.call('type_text', GO); mac.want(/^Done/.test(r) && mac.now < 4 && !/there|appear/.test(r.split('\n')[0]), r); });
+  words('scrolling ends where the words are', function (mac) {
+    var n = 0; mac.inside.glance = function () { mac.pass(0.1); n++; return 'part' + n; }; mac.inside.wordsOn = function () { return n >= 5 ? 'See also' : 'text'; };
+    var r = mac.call('scroll', { direction: 'down', until_text: 'See also' }); mac.want(/It can be seen now, after 12 notches/.test(r), r);
+  });
+  words('or at the end of the page, and it says so', function (mac) { var r = mac.call('scroll', { direction: 'down', until_text: 'See also' }); mac.want(/the page ends there/.test(r) && mac.now < 3, r + mac.now); });
+  words('nothing is scrolled if they can be seen already', function (mac) { mac.words = 'See also'; var r = mac.call('scroll', { direction: 'down', until_text: 'see also' }); mac.want(/^Nothing was scrolled/.test(r) && !did(mac), r); });
+  words('which words count as the same', function (mac) {
+    var has = mac.inside.hasWords, yes = [['FakeBrowser File', 'Fake Browser'], ['Search\nWikipedia', 'search wikipedia'], ['5earch Wikipedia', 'Search Wikipedia'], ['Otter - Wikipedia', 'Otter'], ['Caf\u00E9 menu', 'caf\u00E9'], ['Order #1234', 'order 1234']];
+    var no = [['Otters', 'Otter'], ['potter', 'otter'], ['Start', ''], ['Sign in', 'Sign up'], ['Send', 'Sent'], ['Search Google', 'Search Wikipedia'], ['', 'Otter']];
+    yes.forEach(function (c) { mac.want(has(c[0], c[1]), 'missed: ' + c[1] + ' in ' + c[0]); }); no.forEach(function (c) { mac.want(!has(c[0], c[1]), 'wrong: ' + c[1] + ' in ' + c[0]); });
+  });
+}
+
 function safetyChecks() {
   safe('risky buttons need a Yes, and a No means that nothing happens', {}, function (mac) {
     ['Send', 'Delete', 'Pay $42.00', 'Buy now', 'Place order', 'Move to Trash', 'Post', 'Publish', 'Submit', 'Install', 'Don\u2019t Save', 'Cancel subscription', 'Empty Trash', 'Remove account', 'I agree', 'Allow', 'SUBSCRIBE'].forEach(function (name) {
@@ -1277,6 +1347,7 @@ function run(argv) {
     case 'safety': return safetyChecks();
     case 'names': return names();
     case 'sharing': return sharingChecks();
+    case 'words': return wordChecks();
     case 'elements': return elementChecks();
     case 'settle': return settleChecks();
     case 'done': return doneChecks();
@@ -1347,6 +1418,7 @@ speaking_part()  { make_believe speaking "$SERVER"; }
 safety_part()    { make_believe safety "$SERVER"; }
 names_part()     { make_believe names "$SERVER"; }
 sharing_part()   { make_believe sharing "$SERVER"; }
+words_part()     { make_believe words "$SERVER"; }
 elements_part()  { make_believe elements "$SERVER"; }
 settle_part()    { make_believe settle "$SERVER"; }
 done_part()      { make_believe done "$SERVER"; }
@@ -1528,7 +1600,7 @@ read -r _ W H <<< "$lines[-1]"                                          # the si
 k=$(( W * 800 > H * 1280 ? 1280.0 / W : 800.0 / H )); (( k > 1 )) && k=1   # and of the screenshots in pixels
 SW=$(( int(floor(W * k + 0.5)) )) SH=$(( int(floor(H * k + 0.5)) ))
 
-(( $# )) && parts=("$@") || parts=(actions stops speaking questions safety names sharing elements settle done place steps watcher protocol looking positions keys box_closes box_dies box_stop box_looking ended watching killed)
+(( $# )) && parts=("$@") || parts=(actions stops speaking questions safety names sharing words elements settle done place steps watcher protocol looking positions keys box_closes box_dies box_stop box_looking ended watching killed)
 for part in $parts; do
   while running=(${(M)jobstates:#running*}); (( $#running >= 3 )); do sleep 0.02; done   # three at a time, so that you can go on working
   { ${part}_part && print "the end"; } > "$WORK/$part.result" 2>&1 &
