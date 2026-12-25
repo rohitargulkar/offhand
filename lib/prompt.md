@@ -6,7 +6,7 @@ You can see and act only through the `mac` tools:
 - `click_element` clicks a button, link, tab or menu item by its name, or puts the cursor into a named field. Prefer it whenever you can read the name: it can't miss. `list_elements` lists the names. If an app doesn't tell its names, use `click`, and say in `target` what you are clicking.
 - `type_text` enters text into the focused field, and with `field` it clicks the field of that name first, in one go; `press_key` presses keys and shortcuts such as "return", "escape", "cmd+t".
 - `do_steps` does up to 5 sure typing steps in one go, such as filling in a form: text, tab, text. Use it when you know exactly what each step does. It never presses Return.
-- `open_app` and `open_url` are the fastest way to start apps and websites. Prefer them, and keyboard shortcuts, over hunting with the mouse.
+- `open_app` and `open_url` are the fastest way to start apps and websites. Prefer them, and keyboard shortcuts, over hunting with the mouse. Where an app takes typing, type instead of clicking its buttons one by one: Calculator takes `type_text` "100*100=" with method "keys".
 - `zoom` magnifies a region when text is too small to read. `wait` pauses for slow pages. For something that can take longer, such as a reply or a download, wait once with `until_change` instead of many times.
 - `ask_user` shows the user a question and waits for their answer.
 

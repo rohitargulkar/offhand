@@ -1253,7 +1253,14 @@ function elementChecks() {
     sentTogether(mac); r = mac.call('press_key', { keys: 'down' }); mac.want(/keyboard is somewhere else/.test(r) && !did(mac), 'one step later: ' + r);
     mac.pass(5); mac.call('open_app', { name: 'Notes' }); sentTogether(mac); r = mac.call('type_text', { text: 'hello' }); mac.want(/^Nothing was typed/.test(r) && !did(mac), 'text without a text field: ' + r);
     mac.pass(5); mac.call('open_app', { name: 'Notes' }); mac.inside.frontWindow = function () { return { app: 'Mail', pid: 3, title: '' }; }; sentTogether(mac); r = mac.call('press_key', { keys: 'escape' }); mac.want(/another app, Mail, is in front/.test(r) && !did(mac), 'you have switched: ' + r);
-    mac.inside.frontWindow = notes; mac.pass(5); mac.call('open_app', { name: 'Notes' }); mac.pass(9); mac.inside.sentAt = 0; mac.events = []; r = mac.call('press_key', { keys: 'escape' }); mac.want(/keyboard is somewhere else/.test(r) && !did(mac), 'when the AI has seen the picture: ' + r);
+    mac.inside.frontWindow = notes; mac.pass(5); mac.call('open_app', { name: 'Notes' }); mac.pass(9); mac.inside.sentAt = 0; mac.events = []; r = mac.call('press_key', { keys: 'escape' }); mac.want(/^Done/.test(r) && did(mac), 'also when the AI has looked first: ' + r);
+    mac.pass(9); mac.events = []; r = mac.call('press_key', { keys: 'down' }); mac.want(/keyboard is somewhere else/.test(r) && !did(mac), 'but not the step after that: ' + r);
+  });
+  named('Calculator takes a sum without a text field, but no other text, and no other app does', typing(null), function (mac) {
+    function go(app, tool, args) { mac.inside.frontWindow = function () { return { app: app, pid: 2, title: '' }; }; mac.pass(5); mac.typed = []; mac.call('press_key', { keys: 'cmd+t' }); sentTogether(mac); mac.typed = []; return mac.call(tool, args); }
+    var sum = { text: '100*100=', method: 'keys' }, r = go('Calculator', 'type_text', sum); mac.want(/^Done/.test(r) && did(mac), 'type_text: ' + r); r = go('Calculator', 'do_steps', { steps: [{ text: '100*100=' }] }); mac.want(/^Done/.test(r) && did(mac), 'do_steps: ' + r);
+    r = go('Calculator', 'type_text', { text: 'quit', method: 'keys' }); mac.want(/^Nothing was typed/.test(r) && !did(mac), 'letters: ' + r); r = go('Mail', 'type_text', sum); mac.want(/^Nothing was typed/.test(r) && !did(mac), 'another app: ' + r);
+    r = go('Mail', 'do_steps', { steps: [{ text: '5' }] }); mac.want(/^Nothing was done/.test(r) && !did(mac), 'steps in another app: ' + r);
   });
   // Pasting with a stand-in for the clipboard helper: what it says, and how long it lends the clipboard
   function lent(mac, said, seconds) { var from = 0, told = []; mac.told = told;
