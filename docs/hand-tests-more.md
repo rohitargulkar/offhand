@@ -1,6 +1,8 @@
-# 5 quick tests: pasting, the app lock and the background (about 6 minutes)
+# What to try in the new version (about 12 minutes)
 
-Right-click the round button, choose **Quit Offhand**, and start it again as described at the end.
+Right-click the round button, choose **Quit Offhand**, and start it again with `offhand`.
+
+First the comparison, if you have 5 minutes: [the otter search on the old and the new version](hand-tests-words.md). Then these.
 
 ## 1. Pasting
 
@@ -34,3 +36,11 @@ If a line says FAIL, show it to Claude, and skip the rest.
 ## 5. Speed
 
 After a few normal tasks, type `/speed`. "checking" and "doing" should be lower than before for clicks and typing.
+
+## If something is worse than before
+
+This brings the old version back. Quit Offhand and start it again afterwards:
+
+```bash
+ln -sfn ~/offhand-faster/offhand ~/.local/bin/offhand
+```
