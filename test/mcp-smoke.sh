@@ -515,6 +515,10 @@ function questionChecks() {
     mac.answer = answer('Yes', 'only to "Bob"'); var r = mac.call('ask_user', { question: 'Send it?' });
     mac.want(r.indexOf('only to "Bob"') > 0 && !/yes|clicked/i.test(r), r);
   });
+  tools('question: typing yes and pressing Return is a Yes, although Return presses No', function (mac) {
+    ['yes', 'Yes!', 'ok', 'yes, delete it', 'go ahead'].forEach(function (w) { mac.answer = answer('No', w); var r = mac.call('ask_user', { question: 'Send it?' }); mac.want(/which is a Yes/.test(r), w + ': ' + r); });
+    ['', 'no', 'yes but only to Bob', 'onl', 'not yet', 'yesterday'].forEach(function (w) { mac.answer = answer('No', w); var r = mac.call('ask_user', { question: 'Send it?' }); mac.want(!/is a Yes/.test(r), w + ': ' + r); });
+  });
   tools('question: a click on Yes is a Yes', function (mac) {
     mac.answer = answer('Yes'); var r = mac.call('ask_user', { question: 'Send it?' });
     mac.want(/clicked "Yes"/.test(r), r);
@@ -638,6 +642,54 @@ function say(mac, answer, words) { mac.answer = function () { return { buttonRet
 function did(mac) { return mac.events.filter(function (e) { return e.type !== 5; }).length + mac.typed.length + (mac.presses || []).length; }
 function safe(name, ui, test) { check('safety: ' + name, function (mac) { loadTools(mac); pretend(mac, ui); }, test); }
 var AT = { x: 500, y: 300 };
+
+// What the user has asked for in so many words needs no question. '!' done at once, '?' asked first
+function ownWordChecks() {
+  var ASKED = '/make-believe/run/asked';
+  function start(words, ui) { built = []; var mac = makeMac(); loadTools(mac); pretend(mac, ui || {}); mac.inside.CFG.askedFile = ASKED; mac.inside.CFG.rulesFile = '/make-believe/rules'; if (words !== null) mac.files[ASKED] = words + '\n'; say(mac, 'No'); return mac; }
+  function press(mac, name, more) { mac.ui.at = button(name, more); mac.dialogs = []; var n = did(mac); mac.call('click', { x: 445, y: 267, target: name }); return did(mac) > n ? '!' : mac.dialogs.length ? '?' : '-'; }
+  function group(title, list, want) { var wrong = list.filter(function (x) { return press(start(x[0], x[2]), x[1]) !== want; }); print((wrong.length ? 'FAIL  ' : 'ok    ') + 'own words: ' + title + ': ' + (list.length - wrong.length) + ' of ' + list.length + (wrong.length ? '. Not: ' + wrong.map(function (x) { return x.slice(0, 2).join(' > '); }).join(' | ') : '')); }
+  group('no question about what the user has just said', [['delete this note', 'Delete'], ['delete this note', 'Delete Note'], ['Delete this note.', 'Move to Trash'], ['can you delete that screenshot please', 'Move to Trash'], ['open notes and delete the shopping list', 'Delete'], ['in notes delete the shopping list', 'Delete'],
+    ['open the note called groceries and delete it', 'Delete'], ['just remove it', 'Remove'], ['get rid of this event', 'Delete Event'], ['don\'t ask me, just delete it', 'Delete'], ['delete this note without asking', 'Delete'], ['erase everything', 'Erase All'], ['delete all my notes in this folder', 'Delete All'], ['empty the trash', 'Empty Trash'],
+    ['text mom that i\'m late', 'Send'], ['send bob the file', 'Send'], ['on imessage text mom hi', 'Send'], ['reply to this email saying thanks', 'Send'], ['tell anna i said hi', 'Send'], ['ask bob when he comes', 'Send'], ['let anna know i am late', 'Send'], ['email my professor about the exam', 'Send'], ['post this on x', 'Post'], ['submit my homework', 'Submit'],
+    ['install zoom', 'Install'], ['sign me up for the newsletter', 'Sign up'], ['log out of gmail', 'Log out'], ['log out of gmail', 'Sign out'], ['unfollow him', 'Unfollow'], ['leave this group', 'Leave group'], ['accept the terms', 'Accept']], '!');
+  group('but about everything else that is hard to undo', [['clean up my notes', 'Delete'], ['open my notes', 'Delete'], ['search for otters', 'Send'], ['delete this note', 'Send'], ['text mom hi', 'Delete'], ['', 'Delete'], ['yes', 'Delete'], ['continue', 'Delete'], ['tell me the weather', 'Send'], ['ask me a question', 'Send'], ['install zoom', 'I agree'], ['install zoom', 'Allow'], ['post this on x', 'Submit'], ['text mom hi', 'Post'], ['log out of gmail', 'Close account']], '?');
+  group('and about more than they said', [['delete this note', 'Delete All'], ['delete this note', 'Delete Folder'], ['delete this note', 'Delete Account'], ['delete this photo', 'Delete permanently'], ['delete this note', 'Empty Trash'], ['remove this song', 'Delete Playlist'], ['send this to bob', 'Send to everyone']], '?');
+  group('about money, always', [['buy the cheapest one', 'Buy now'], ['order a pizza', 'Place order'], ['pay the bill', 'Pay $42.00'], ['subscribe to it', 'Subscribe'], ['book the table', 'Book now']], '?');
+  group('if they said not to, or only asked how', [['don\'t delete anything', 'Delete'], ['open my notes but do not delete them', 'Delete'], ['write to mom but don\'t send it', 'Send'], ['write the reply without sending it', 'Send'], ['how do i delete a note', 'Delete'], ['where can i delete this', 'Delete'], ['draft an email to bob', 'Send'], ['email bob but let me check it first', 'Send'],
+    ['delete this note but ask me before you do it', 'Delete'], ['never send anything. open mail', 'Send']], '?');
+  group('if it is only a name, a thing, or what a text is to say', [['open the last post', 'Post'], ['read my email', 'Send'], ['open the text from mom', 'Send'], ['text mom delete the app', 'Delete'], ['write a note saying delete the old files', 'Delete'], ['search for how remove works', 'Remove'], ['search for delete me', 'Delete'], ['open the note called delete later', 'Delete'], ['click the delete button', 'Delete'],
+    ['write a note: "delete the old files"', 'Delete'], ['type "send" into the field', 'Send'], ['summarize the last message', 'Send'], ['show me my comments', 'Send']], '?');
+  safe('own words: one note is one, and "Are you sure?" belongs to it', {}, function (mac) {
+    mac = Object.assign(start('delete this note'), { want: mac.want }); mac.want(press(mac, 'Delete') === '!', 'the first'); mac.pass(2); mac.want(press(mac, 'Delete', { dialog: true, words: 'Delete this note?' }) === '!', 'the question of the app'); mac.pass(2); mac.want(press(mac, 'Delete') === '?', 'another note');
+    mac.pass(100); mac.want(press(mac, 'Delete', { dialog: true, words: 'Delete this note?' }) === '?', 'a dialog much later');
+  });
+  safe('own words: all of them are many, and two are two', {}, function (mac) {
+    var want = mac.want, m = start('delete all the old screenshots'); for (var i = 0; i < 12; i++) { want.call(mac, press(m, 'Move to Trash') === '!', 'number ' + i); m.pass(1); }
+    m = start('delete the milk note and the bread note'); want.call(mac, press(m, 'Delete') + press(m, 'Delete') + press(m, 'Delete') === '!!?', 'two'); m = start('delete this note. then delete that one'); want.call(mac, press(m, 'Delete') + press(m, 'Delete') + press(m, 'Delete') === '!!?', 'two sentences');
+  });
+  safe('own words: a step that wasn\'t done isn\'t counted', {}, function (mac) {
+    var m = start('delete this note'); m.inside.frontWindow = function () { return { app: 'Safari', pid: FRONT_APP, title: '' }; }; m.ui.at = button('Delete'); m.files[STOP] = 'Esc held down'; m.call('click', { x: 445, y: 267, target: 'Delete' }); mac.want(!m.files[ASKED + '-done'] && !did(m), 'stopped, but counted');
+  });
+  safe('own words: a rule of the user counts more', {}, function (mac) {
+    [['Always ask before you delete something', '?', '!'], ['Never send anything without asking me', '!', '?'], ['Always ask me first', '?', '?'], ['From now on, use Safari', '!', '!']].forEach(function (c) {
+      [['delete this note', 'Delete'], ['text mom hi', 'Send']].forEach(function (t, i) { var m = start(t[0]); m.files['/make-believe/rules'] = 'Be quick\n' + c[0] + '\n'; mac.want(press(m, t[1]) === c[i + 1], c[0] + ' > ' + t[0]); });
+    });
+  });
+  safe('own words: a switch in System Settings, but not for privacy and security', {}, function (mac) {
+    function flip(words, name, page) { var m = start(words, { app: 'System Settings' }); m.ui.at = button(name, { window: page }); m.ui.at.chain[0].role = 'AXSwitch'; m.call('click', { x: 445, y: 267, target: name }); return m.dialogs.length ? '?' : did(m) ? '!' : '-'; }
+    mac.want(flip('turn off bluetooth', 'Bluetooth', 'Bluetooth') === '!', 'Bluetooth'); mac.want(flip('open settings', 'Bluetooth', 'Bluetooth') === '?', 'not asked for'); mac.want(flip('turn off the firewall', 'Firewall', 'Network') === '?', 'the firewall'); mac.want(flip('turn on terminal there', 'Terminal', 'Privacy & Security') === '?', 'privacy');
+  });
+  safe('own words: a command only word for word', {}, function (mac) {
+    function run(words, line) { var m = start(words, { app: 'Terminal', focus: { role: 'AXTextArea', name: 'shell' } }); m.call('type_text', { text: line, press_return: true }); return m.dialogs.length ? '?' : /Return/.test(m.story()) ? '!' : '-'; }
+    mac.want(run('run git status in the terminal', 'git status') === '!', 'the same'); mac.want(run('run "ls -la"', 'ls -la') === '!', 'in quotes'); mac.want(run('run git status', 'git push') === '?', 'another one'); mac.want(run('run git status', 'git status; rm x') === '?', 'more'); mac.want(run('run git push --dry-run', 'git push') === '?', 'only a part'); mac.want(run('open the terminal', 'ls') === '?', 'none');
+  });
+  safe('own words: without them, everything asks as before', {}, function (mac) { var m = start(null); mac.want(press(m, 'Delete') === '?', 'no file'); m = start('delete this note'); m.inside.CFG.askedFile = ''; mac.want(press(m, 'Delete') === '?', 'no setting'); });
+  safe('a button without a name: the AI must look closer first, and only then you are asked', {}, function (mac) {
+    var m = start('play it'), go = { x: 445, y: 267, target: 'button' }; m.ui.at = button(''); var r = m.call('click', go); mac.want(!m.dialogs.length && !did(m) && /Use zoom/.test(r), r); r = m.call('click', go); mac.want(m.dialogs.length === 1 && !did(m), r);
+    m = start('play it'); m.ui.at = button(''); m.call('click', go); r = m.call('click', { x: 445, y: 267, target: 'play button' }); mac.want(/^Done/.test(r) && !m.dialogs.length, r);
+  });
+}
 
 // Names in every disguise, from the stress test of 24 December 2026: '-' refused, '?' asked, '!' clicked at once.
 function names() {
@@ -1071,12 +1123,12 @@ function elementChecks() {
   apps('nothing works in a locked app, and nobody is asked', 'no app Robinhood\n', SHOP, function (mac) {
     Object.keys(EVERY).forEach(function (t) { var r = mac.call(t, EVERY[t]); mac.want(LOCKED.test(r) && !did(mac) && !mac.dialogs.length && !mac.ran.length, t + ': ' + r + ' ' + mac.story()); });
   });
-  apps('a click goes by the window that is there, and not by the app in front', 'no app Robinhood\nask off\n', { app: 'Safari', list: LIST, at: button('Search') }, function (mac) {
+  apps('a click goes by the window that is there, and not by the app in front', 'no app Robinhood\n', { app: 'Safari', list: LIST, at: button('Search') }, function (mac) {
     mac.inside.windowAt = function (p) { return { app: p.x < 500 ? 'Robinhood' : 'Safari', pid: 5, title: '' }; };
     var r = mac.call('click', { x: 100, y: 200, target: 'Search' }); mac.want(LOCKED.test(r) && !did(mac), r); r = mac.call('click', { x: 900, y: 200, target: 'Search' }); mac.want(/^Done/.test(r), r);
     r = mac.call('drag', { from_x: 900, from_y: 200, to_x: 100, to_y: 200 }); mac.want(LOCKED.test(r), 'a drag into it: ' + r);
   });
-  apps('a locked website: by its address, and only that one', 'no site robinhood.com\nask off\n', { app: 'Google Chrome', list: LIST, at: button('Search') }, function (mac) {
+  apps('a locked website: by its address, and only that one', 'no site robinhood.com\n', { app: 'Google Chrome', list: LIST, at: button('Search') }, function (mac) {
     function on(page, title) { mac.ui.focus = { role: 'AXTextField', name: 'x', page: page }; mac.ui.title = title || ''; mac.events = []; return mac.call('click', EVERY.click); }
     var r = on('Robinhood https://www.robinhood.com/stocks/AAPL'); mac.want(LOCKED.test(r), 'there: ' + r);
     r = on('robinhood.com review https://news.example.com/robinhood.com'); mac.want(/^Done/.test(r), 'a page about it: ' + r);
@@ -1085,28 +1137,31 @@ function elementChecks() {
     r = mac.call('open_url', { url: 'https://robinhood.com/login' }); mac.want(LOCKED.test(r) && !mac.ran.some(function (x) { return /open/.test(x.line); }), 'opening it: ' + r);
     r = mac.call('open_url', { url: 'https://example.com/?next=https://robinhood.com' }); mac.want(/^Done/.test(r), 'another site: ' + r);
   });
-  apps('the first time in an app it asks once, and keeps a Yes', '', { app: 'Notes', list: LIST, at: button('Search') }, function (mac, rules) {
-    say(mac, 'Yes'); var r = mac.call('click', EVERY.click); mac.want(/^Done/.test(r) && mac.dialogs.length === 1 && /use "Notes"/.test(mac.dialogs[0].text) && rules() === 'yes app Notes\n', r + ' ' + rules());
+  apps('with /apps ask on: the first time in an app it asks once, and keeps a Yes', 'ask on\n', { app: 'Notes', list: LIST, at: button('Search') }, function (mac, rules) {
+    say(mac, 'Yes'); var r = mac.call('click', EVERY.click); mac.want(/^Done/.test(r) && mac.dialogs.length === 1 && /use "Notes"/.test(mac.dialogs[0].text) && rules() === 'ask on\nyes app Notes\n', r + ' ' + rules());
     mac.call('press_key', { keys: 'cmd+t' }); mac.call('list_elements'); mac.want(mac.dialogs.length === 1, 'asked again');
   });
-  apps('a No means no, for the rest of the task, and isn\'t kept', 'yes app Safari\n', { app: 'Mail', list: LIST, at: button('Search') }, function (mac, rules) {
+  apps('a No means no, for the rest of the task, and isn\'t kept', 'ask on\nyes app Safari\n', { app: 'Mail', list: LIST, at: button('Search') }, function (mac, rules) {
     say(mac, 'No'); ['click', 'press_key', 'open_app'].forEach(function (t) { var r = mac.call(t, t === 'open_app' ? { name: 'Mail' } : EVERY[t]); mac.want(/^ERROR Nothing was done/.test(r) && !did(mac) && !mac.ran.length, t + ': ' + r); });
-    mac.want(mac.dialogs.length === 1 && rules() === 'yes app Safari\n', mac.dialogs.length + ' ' + rules());
+    mac.want(mac.dialogs.length === 1 && rules() === 'ask on\nyes app Safari\n', mac.dialogs.length + ' ' + rules());
   });
-  apps('a Yes to use the app is no Yes to a risky button in it', '', { app: 'Mail', at: button('Send') }, function (mac) {
+  apps('a Yes to use the app is no Yes to a risky button in it', 'ask on\n', { app: 'Mail', at: button('Send') }, function (mac) {
     var n = 0; mac.answer = function () { return { buttonReturned: ++n === 1 ? 'Yes' : 'No', textReturned: '', gaveUp: false }; };
     var r = mac.call('click', { x: 445, y: 267, target: 'Send' }); mac.want(mac.dialogs.length === 2 && !did(mac) && /didn't agree/.test(r), r);
   });
-  apps('a Yes to its own question that named the app is enough, and still counts for the step', '', { app: 'Mail', at: button('Send') }, function (mac) {
+  apps('a Yes to its own question that named the app is enough, and still counts for the step', 'ask on\n', { app: 'Mail', at: button('Send') }, function (mac) {
     say(mac, 'Yes'); mac.call('ask_user', { question: 'Shall I send this email in Mail?' }); var r = mac.call('click', { x: 445, y: 267, target: 'Send' }); mac.want(/^Done/.test(r) && mac.dialogs.length === 1, mac.dialogs.length + ' ' + r);
   });
-  apps('the menu bar, the Dock and its own button are no apps', '', { app: 'Dock', at: button('Search') }, function (mac) {
+  apps('the menu bar, the Dock and its own button are no apps', 'ask on\n', { app: 'Dock', at: button('Search') }, function (mac) {
     ['Dock', 'Window Server', 'Control Center', 'button-1245958049-27671'].forEach(function (n) { mac.ui.app = n; mac.call('click', EVERY.click); }); mac.want(!mac.dialogs.length, 'it asked');
   });
-  apps('what you say yourself, such as "scroll down", needs no question, but a lock still counts', 'no app Robinhood\n', { app: 'Notes', at: button('Search') }, function (mac) {
+  apps('what you say yourself, such as "scroll down", needs no question, but a lock still counts', 'ask on\nno app Robinhood\n', { app: 'Notes', at: button('Search') }, function (mac) {
     mac.inside.CFG.instant = true; var r = mac.call('scroll', { direction: 'down' }); mac.want(/^Done/.test(r) && !mac.dialogs.length, r); mac.ui.app = 'Robinhood'; r = mac.call('scroll', { direction: 'down' }); mac.want(LOCKED.test(r), r);
   });
-  apps('a part of a word is another app', 'no app Notes\nask off\n', { app: 'Stickynotes', at: button('Search') }, function (mac) { var r = mac.call('click', EVERY.click); mac.want(/^Done/.test(r), r); });
+  apps('without that, no app needs a question', '', { app: 'Notes', list: LIST, at: button('Search') }, function (mac, rules) {
+    ['Notes', 'Safari', 'Claude', 'Terminal'].forEach(function (n) { mac.ui.app = n; var r = mac.call('click', EVERY.click); mac.want(/^Done/.test(r), n + ': ' + r); }); mac.want(!mac.dialogs.length && !rules(), 'it asked');
+  });
+  apps('a part of a word is another app', 'no app Notes\n', { app: 'Stickynotes', at: button('Search') }, function (mac) { var r = mac.call('click', EVERY.click); mac.want(/^Done/.test(r), r); });
   // ---- working in a window in the background
   function behind(name, ui, test) { named('background: ' + name, Object.assign({}, ui), function (mac) {
     var inside = mac.inside, whole = inside.screen; inside.screen = function () { return inside.bg ? { w: inside.bg.w, h: inside.bg.h } : whole(); }; mac.sent = []; mac.win = { app: 'Notes', pid: 77, id: 9, title: 'My notes', x: 300, y: 100, w: 800, h: 500, seen: true };
@@ -1476,6 +1531,7 @@ function run(argv) {
     case 'questions': return questionChecks();
     case 'safety': return safetyChecks();
     case 'names': return names();
+    case 'own_words': return ownWordChecks();
     case 'sharing': return sharingChecks();
     case 'words': return wordChecks();
     case 'elements': return elementChecks();
@@ -1546,6 +1602,7 @@ actions_part()   { make_believe actions "$SERVER"; }
 stops_part()     { make_believe stops "$SERVER"; }
 speaking_part()  { make_believe speaking "$SERVER"; }
 safety_part()    { make_believe safety "$SERVER"; }
+own_words_part() { make_believe own_words "$SERVER"; }
 names_part()     { make_believe names "$SERVER"; }
 sharing_part()   { make_believe sharing "$SERVER"; }
 words_part()     { make_believe words "$SERVER"; }
@@ -1730,7 +1787,7 @@ read -r _ W H <<< "$lines[-1]"                                          # the si
 k=$(( W * 800 > H * 1280 ? 1280.0 / W : 800.0 / H )); (( k > 1 )) && k=1   # and of the screenshots in pixels
 SW=$(( int(floor(W * k + 0.5)) )) SH=$(( int(floor(H * k + 0.5)) ))
 
-(( $# )) && parts=("$@") || parts=(actions stops speaking questions safety names sharing words elements settle done place steps watcher protocol looking positions keys box_closes box_dies box_stop box_looking ended watching killed)
+(( $# )) && parts=("$@") || parts=(actions stops speaking questions safety names own_words sharing words elements settle done place steps watcher protocol looking positions keys box_closes box_dies box_stop box_looking ended watching killed)
 for part in $parts; do
   while running=(${(M)jobstates:#running*}); (( $#running >= 3 )); do sleep 0.02; done   # three at a time, so that you can go on working
   { ${part}_part && print "the end"; } > "$WORK/$part.result" 2>&1 &

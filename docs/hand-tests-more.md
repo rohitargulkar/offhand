@@ -8,8 +8,7 @@ First the comparison, if you have 5 minutes: [the otter search on the old and th
 
 1. Copy a sentence of your own somewhere (Cmd+C).
 2. Type: `Open Notes, make a new note and write a shopping list with five things`
-3. It should ask once whether it may use Notes. Click **Yes**.
-4. The list should be right, with nothing of your own sentence in it. Then press Cmd+V somewhere: your sentence should still be there.
+3. The list should be right, with nothing of your own sentence in it. Then press Cmd+V somewhere: your sentence should still be there.
 
 ## 2. The lock
 
@@ -17,7 +16,12 @@ First the comparison, if you have 5 minutes: [the otter search on the old and th
 2. Open it yourself, and type: `Click on the search field`. It should say that this is locked, and do nothing.
 3. `/apps` shows what is locked.
 
-## 3. Does the background work on this Mac?
+## 3. Questions only when they matter
+
+1. Open a test note in Notes and type: `Delete this note`. It should do it without a question.
+2. Open another one and type: `Clean up my notes`. Before it deletes anything, it should ask. Type `no` and press Return.
+
+## 4. Does the background work on this Mac?
 
 Run this in Terminal. It opens a small window behind the others, and doesn't touch your mouse:
 
@@ -27,13 +31,13 @@ Run this in Terminal. It opens a small window behind the others, and doesn't tou
 
 If a line says FAIL, show it to Claude, and skip the rest.
 
-## 4. The background with a real app
+## 5. The background with a real app
 
 1. Type `/background on`. Open Notes, and then put another window in front of it.
 2. Type: `In the background, make a new note in Notes and write hello`
 3. Go on using your Mac meanwhile. Notes should stay behind, your mouse should stay yours, and the note should be there at the end.
 
-## 5. Speed
+## 6. Speed
 
 After a few normal tasks, type `/speed`. "checking" and "doing" should be lower than before for clicks and typing.
 

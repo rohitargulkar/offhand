@@ -1,6 +1,6 @@
 # Which apps and websites Offhand may use. Read by ../offhand with `source`; only functions here, nothing runs.
 #
-# The rules are lines in the file "apps": "yes app Notes", "no app Robinhood", "no site robinhood.com", "ask off". lib/mac-mcp.js looks
+# The rules are lines in the file "apps": "yes app Notes", "no app Robinhood", "no site robinhood.com", "ask on". lib/mac-mcp.js looks
 # at them before each action, and adds a line when you click Yes. The AI can't change them, and no voice can take a lock away.
 
 apps_with() { [[ -s $STATE/apps ]] && grep -i -- "^$1 " "$STATE/apps" | cut -d" " -f3-; }   # apps_with "no app"
@@ -44,7 +44,7 @@ unlock_it() {   # unlock_it NAME: only typed
   local name=${1##[[:space:]]#} line hit=0
   name=${${${(L)name%%[[:space:]]#}#http*://}#www.}
   for line in "${(@f)$(grep -i "^no " "$STATE/apps" 2>/dev/null)}"; do
-    [[ -n $name && ( ${(L)${line#no * }} == $name || ${(L)${line#no * }} == *" $name" ) ]] && { change_apps "" "$line"; say "🔓 Unlocked: ${line#no * }. Offhand asks before it uses it."; hit=1; }
+    [[ -n $name && ( ${(L)${line#no * }} == $name || ${(L)${line#no * }} == *" $name" ) ]] && { change_apps "" "$line"; say "🔓 Unlocked: ${line#no * }. Offhand may use it again."; hit=1; }
   done
   (( hit )) || { say "That isn't locked."; show_apps; return 1; }
 }
@@ -61,11 +61,11 @@ locks_stay() {
   (( $#no )) && say "🔒 Still locked: ${(j:, :)no}. /unlock takes that back."
   return 0
 }
-asks_first() { ! grep -qi '^ask off$' "$STATE/apps" 2>/dev/null; }
+asks_first() { grep -qi '^ask on$' "$STATE/apps" 2>/dev/null; }   # only if you want it to
 show_apps() {
   local -a no=(${(f)"$(apps_with 'no app')"} ${(f)"$(apps_with 'no site')"}) yes=(${(f)"$(apps_with 'yes app')"})
   (( $#no )) && { say "Locked, never used:"; print -rl -- "  🔒 "$^no; } || say "Nothing is locked. /lock Robinhood locks an app, /lock robinhood.com a website."
-  (( $#yes )) && say "You have said Yes to: ${(j:, :)yes}"
+  (( $#yes )) && asks_first && say "You have said Yes to: ${(j:, :)yes}"
   asks_first && say "${c_dim}Offhand asks before it uses any other app for the first time. /apps ask off stops that, /apps forget Notes asks again for one.${c_off}" ||
     say "${c_dim}Offhand uses all other apps without asking. /apps ask on changes that.${c_off}"
 }
@@ -74,10 +74,10 @@ set_apps() {   # /apps [ask on|off | forget NAME]
   local s=${${1##[[:space:]]#}%%[[:space:]]#}
   case ${(L)s} in
     "") show_apps ;;
-    "ask on") change_apps "" "ask off"; show_apps ;;
-    "ask off") change_apps "ask off"; show_apps ;;
+    "ask on") change_apps "ask on" "ask off"; show_apps ;;
+    "ask off") change_apps "" "ask off" "ask on"; show_apps ;;
     "forget "*) local app=${s#* }; app=$(find_app "$app" || print -r -- "$app"); change_apps "" "yes app $app"; say "Offhand will ask again before it uses $app." ;;
-    *) say "Like this: /apps, /apps ask off, /apps forget Notes. /lock and /unlock lock an app or a website."; return 2 ;;
+    *) say "Like this: /apps, /apps ask on, /apps forget Notes. /lock and /unlock lock an app or a website."; return 2 ;;
   esac
 }
 lock_words() {   # lock_words LINE: "never touch Robinhood", "lock Chrome": sets TO_LOCK. Only if it is clear which app or website that is.

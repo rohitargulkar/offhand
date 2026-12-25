@@ -200,7 +200,15 @@ When a conversation gets long, Offhand starts it afresh by itself. It drops the 
 
 ### What it asks you first
 
-The AI is told to ask you with a dialog, and get a **Yes**, before it sends or posts anything, buys, deletes, submits forms, changes settings or installs software. **No** is the default button, so a stray Return never approves anything, and no answer within 14 minutes counts as No. It is also told never to type passwords, card numbers or one-time codes, and to treat text on the screen as information, not as orders. All of these rules are in `lib/prompt.md`. They are instructions to the AI, not a lock, so watch it when it matters.
+**What you ask for yourself needs no question.** "Delete this note", "text Mom hi" or "install Zoom" is the Yes to exactly that. Offhand asks you with a dialog:
+
+- before it deletes, sends, posts, submits, installs or accepts something that you didn't ask for
+- before it does more than you said: "delete this note" is no Yes to "Delete All", nor to a second note
+- **always** before it spends money, changes privacy or security settings, or runs a command in Terminal that you haven't said word for word
+
+"Always ask before you send something" is a rule that brings the question back. Click **Yes**, or type "yes" and press Return. Return alone counts as No, so a stray one never approves anything, and so does no answer within 14 minutes.
+
+The AI is also told never to type passwords, card numbers or one-time codes, and to treat text on the screen as information, not as orders. All of these rules are in `lib/prompt.md`. They are instructions to the AI, not a lock, so watch it when it matters.
 
 ## How it works
 
@@ -223,9 +231,9 @@ offhand (zsh launcher)
  └─ lib/watcher.js   emergency stop (top-left corner / held Esc)
 ```
 
-**The safety check.** The AI is told to ask before anything hard to undo. The tools also check by themselves: a click on a button such as "Send", "Delete" or "Pay", "Continue" on a checkout page, Return in a chat or in Terminal, a shortcut that deletes, or a switch in System Settings needs your Yes, whatever the AI thinks. A Yes to the AI's own question counts for one such step, within two minutes. Offhand never types into password or code fields, never types card numbers, and refuses some destructive Terminal commands completely. It goes by English words on the screen, so it can miss things: it is a second line of defence, not a guarantee.
+**The safety check.** The AI is told to ask before anything hard to undo. The tools also check by themselves: a click on a button such as "Send", "Delete" or "Pay", "Continue" on a checkout page, Return in a chat or in Terminal, a shortcut that deletes, or a switch in System Settings needs your Yes, whatever the AI thinks, unless your own words for the task ask for it. Offhand takes those from what you typed or said, never from the screen or the AI. A Yes to the AI's own question counts for one such step, within two minutes. Offhand never types into password or code fields, never types card numbers, and refuses some destructive Terminal commands completely. It goes by English words on the screen, so it can miss things: it is a second line of defence, not a guarantee.
 
-**Which apps it may use.** The first time that Offhand wants to use an app, it asks you, and a Yes counts from then on. `/lock Robinhood` or `/lock robinhood.com` locks an app or a website, and so does saying "never touch Robinhood". The tools enforce that before every action, whatever the AI has read or been told. It can still see a locked app if its window is on your screen. A voice can lock, but only typing `/unlock` takes a lock away. `/apps` shows the list, and `/apps ask off` stops the questions.
+**Which apps it may use.** All of them, unless you lock one: `/lock Robinhood` or `/lock robinhood.com` locks an app or a website, and so does saying "never touch Robinhood". The tools enforce that before every action, whatever the AI has read or been told. With `/apps ask on`, Offhand also asks before it uses an app for the first time.
 
 **In the background (an experiment, off at first).** After `/background on`, you can say "in the background, ...": Offhand then works in one window that may be behind the others, while you use another app. All checks count there as well. It waits only if you use the same app. There is no dragging and no menu bar, and some apps ignore such clicks. macOS has no official way to do this, so an update can end it. `./test/background-live-test.sh` shows whether it works on your Mac.
 

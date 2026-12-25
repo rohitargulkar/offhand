@@ -175,11 +175,20 @@ locks_part() (   # /lock, /unlock and /apps, and the same by voice
   types "/unlock chrome"; check "typing can" 4 'shows "Unlocked: Google Chrome" && ! grep -q Chrome "$F"'
   types "lock the door in the game"; check "\"lock the door\" is a task like any other" 6 '[[ $(last_task) == *"lock the door in the game" ]] && free'
   types "never use exclamation marks"; check "and so is a rule about something else" 6 '[[ $(last_task) == *"never use exclamation marks" ]] && ! grep -q exclam "$F" && free'
-  types "/apps ask off"; check "/apps ask off stops the questions" 4 'grep -qx "ask off" "$F" && shows "without asking"'
-  types "/apps ask on"; check "and /apps shows what is locked" 4 '! grep -q "ask off" "$F" && shows "🔒 coinbase.com"'
+  types "/apps"; check "no app needs a question, and /apps shows what is locked" 4 'shows "without asking" && shows "🔒 coinbase.com"'
+  types "/apps ask on"; check "/apps ask on brings the questions back" 4 'grep -qx "ask on" "$F" && shows "asks before it uses any other app"'
+  types "/apps ask off"; check "and /apps ask off ends them" 4 '! grep -q "ask o" "$F" && (( $(grep -c "without asking" "$D/out") == 2 ))'
 )
 
-parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks) expected=95
+own_words_part() (   # what you say yourself needs no question. So the tools get your own words, and only those of this task
+  open_window own_words; words() { local f=("$D"/state/run.*/asked(N)); [[ -n $f ]] && print -r -- "$(<$f[1])"; }
+  types "delete this note"; check "the tools get your own words" 6 '[[ "$(words)" == "delete this note" ]] && grep -q "OFFHAND_ASKED_FILE" "$D/args" && free'
+  print "delete 1" > "$(print "$D"/state/run.*(N))/asked-done"
+  types "open safari and look at the news"; check "with the next task, those of the last one are gone" 6 '[[ "$(words)" == "open safari and look at the news" ]] && [[ -z "$(print "$D"/state/run.*/asked-done(N))" ]] && free'
+  types "wait for it"; within 6 '[[ $(last_task) == *"wait for it" ]] && ! free'; says "And delete the old one."
+  check "what you say during a task is added" 6 '[[ "$(words)" == "wait for it"$'"'\\n'"'"And delete the old one." ]]'; within 6 free
+)
+parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words) expected=99
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

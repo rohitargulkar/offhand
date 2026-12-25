@@ -87,7 +87,7 @@ Some simple commands work at once, without the AI: "scroll down", "again", "open
 "new tab", "zoom in" and "go back".
 /background on lets Offhand work in a window behind the others while you do something else (an experiment).
 /lock Robinhood or /lock robinhood.com: Offhand can't use that app or website any more ("never touch Robinhood" does the same).
-/unlock takes it back, but only typed. /apps shows which apps it may use; it asks before it uses one for the first time.
+/unlock takes it back, but only typed. /apps shows which apps it may use; /apps ask on makes it ask before it uses one for the first time.
 /usage shows what this window has used of your plan so far, and /speed how long each kind of action takes. After 40 steps in one task, or 300 in one
 window, Offhand pauses and asks. /limit 60 changes that, /limit off never pauses. For one long job, e.g.
 overnight: /long 500, then the job. Only you can allow that, by typing yes.
@@ -194,6 +194,7 @@ mcp_env_pairs() {   # NAME=VALUE lines for the tool server's environment
   print -r -- "OFFHAND_STOP_FILE=$RUN/STOP"
   print -r -- "OFFHAND_LISTENING_FILE=$STATE/listening"   # exists while you speak: the tools hold still
   print -r -- "OFFHAND_LOG=$RUN/actions.log"
+  print -r -- "OFFHAND_ASKED_FILE=$RUN/asked"   # what you have said yourself needs no question, see own_words
   [[ -z $fake_screen ]] && print -r -- "OFFHAND_ELEMENTS=$LIB/elements"   # the names of buttons
   [[ -z $fake_screen || -n ${OFFHAND_TEST_APPS:-} ]] && print -r -- "OFFHAND_APP_RULES=$STATE/apps"   # which apps it may use, see lib/apps.zsh
   print -r -- "OFFHAND_STATE=$STATE"
@@ -231,6 +232,9 @@ server_args_json() {   # the tag at the end lets stop_tools find our own server
   print -rn -- "[\"-l\",\"JavaScript\",$(json_str "$LIB/mac-mcp.js"),\"--serve\",$(json_str "offhand-run-$$")]"
 }
 
+own_words() {   # own_words TEXT [same]: your own words for this task, without the notes for the AI. "Delete this note" is the Yes to it.
+  if [[ ${2:-} == same ]]; then print -r -- "$1" >> "$RUN/asked"; else rm -f "$RUN/asked-done"; print -r -- "$1" > "$RUN/asked"; fi
+}
 give_task() {   # as the AI's standard input. As an argument, every program on this Mac could read it in the process list.
   print -rn -- "$1" > "$RUN/task" && exec < "$RUN/task"
   rm -f "$RUN/task"
@@ -1109,6 +1113,7 @@ repl() {
     [[ -n $QUICK && $NOTE != "(Our conversation got long"* ]] && NOTE+="(Since your last task, I also said ${QUICK% }, and Offhand did that at once, without you.) "
     note=$NOTE NOTE="" QUICK=""    # only the AI sees the note
     save_memory "$heard"
+    own_words "$heard" $same
     work "$line" "$note"
     ended=$?
     if [[ -n $SESSION_ID && -n $took_from && $took_from != "$NOW_MODEL" && -n $TALK ]] && (( ended > 0 && ended != 130 && ended != 131 && LAST == 0 )) && [[ ! -e $RUN/explained && -z $GOES_ON ]]; then
@@ -1238,6 +1243,7 @@ main() {
     choose "$task"
     learn_rules "$task"
     local rules=$(rules_text)
+    own_words "$task"
     work "$task" "${rules:+($rules) }"
     exit $?
   fi
