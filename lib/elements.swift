@@ -6,6 +6,7 @@
 //   elements list PID                       everything in the front window that can be pressed or typed into
 //   elements press PID ROLE NAME X Y        press that one, if it is still there under this name, within 40 points of X, Y
 //   elements front PID                      bring the app to the front again (after a question)
+//   elements clipboard                      lend the clipboard to a text, until an app has taken it: see "The clipboard" below
 // It prints one line of JSON; "error" is there if something went wrong. A password is never read.
 // The idea of pressing by name, and of checking the element again right before, comes from Open Skydive (see THIRD-PARTY.md).
 import AppKit
@@ -23,11 +24,33 @@ func stopped() -> Bool {   // the emergency stop, as in lib/mac-mcp.js
   return FileManager.default.fileExists(atPath: file)
 }
 
+// Every question to another app takes a moment, so most details of a button are asked for together, the first time that one of them
+// is needed. (DeepSeek Harness does it like this.) What a field contains is never among them: it could be a password.
+let together = [kAXRoleAttribute, kAXSubroleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
+                "AXPlaceholderValue", kAXTitleUIElementAttribute, kAXChildrenAttribute]
+final class Known { var values: [String: CFTypeRef]? }
 struct Node {
   let ref: AXUIElement
+  private let known = Known()
+  init(ref: AXUIElement) { self.ref = ref }
   func get(_ name: String) -> CFTypeRef? {
+    if together.contains(name) {
+      if known.values == nil { known.values = ask() }
+      if let all = known.values { return all[name] }
+    }
     var v: CFTypeRef?
     return AXUIElementCopyAttributeValue(ref, name as CFString, &v) == .success ? v : nil
+  }
+  private func ask() -> [String: CFTypeRef]? {   // nil if this app can't answer several at once: then they are asked one by one
+    var answers: CFArray?
+    guard AXUIElementCopyMultipleAttributeValues(ref, together as CFArray, [], &answers) == .success, let list = answers as? [CFTypeRef], list.count == together.count else { return nil }
+    var out: [String: CFTypeRef] = [:]
+    for (name, value) in zip(together, list) {
+      if CFGetTypeID(value) == CFNullGetTypeID() { continue }
+      if CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetType(value as! AXValue) == .axError { continue }   // it doesn't have this one
+      out[name] = value
+    }
+    return out
   }
   func text(_ name: String) -> String {
     guard let v = get(name) else { return "" }
@@ -207,12 +230,79 @@ func answer(_ args: [String]) -> [String: Any] {
   default: return ["error": "usage"]
   }
 }
+// MARK: - The clipboard
+
+// Pasting is the only way to enter any text into any app, but it borrows your clipboard. This offers the text without handing it out,
+// so it notices when an app takes it, and gives you your clipboard back right after that: no fixed wait that is too long for most
+// apps and too short for a slow one. Programs that keep a history of the clipboard are asked to leave it alone, and it isn't shared
+// with your other devices. If you copy something yourself meanwhile, that stays.
+// (The idea, and offering the data only on demand, come from DeepSeek Harness, see THIRD-PARTY.md.)
+//   in    the number of bytes, a line break, the text; then "go" right before Cmd+V is pressed. The end of the input means: never mind
+//   out   "ready"; then "taken", "untouched" (no app wanted it) or "unsure" (somebody read it before it was pasted: a fixed wait)
+final class Offer: NSObject, NSPasteboardItemDataProvider {
+  let text: String
+  private let lock = NSLock()
+  private var at: Date?
+  init(_ text: String) { self.text = text }
+  var takenAt: Date? { lock.withLock { at } }
+  func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+    item.setString(text, forType: type)
+    lock.withLock { if at == nil { at = Date() } }
+  }
+}
+func lendClipboard() -> Never {
+  for s in [SIGTERM, SIGINT, SIGHUP, SIGPIPE] { signal(s, SIG_IGN) }   // whatever happens to Offhand meanwhile: you get your clipboard back
+  func say(_ s: String) { print(s); fflush(stdout) }
+  let input = FileHandle.standardInput
+  var head = Data()
+  while let b = try? input.read(upToCount: 1), b.count == 1, b[0] != 10 { head.append(b) }
+  guard let size = Int(String(decoding: head, as: UTF8.self)), size > 0, let data = try? input.read(upToCount: size), data.count == size, let text = String(data: data, encoding: .utf8)
+  else { say("error"); exit(1) }
+  let name = ProcessInfo.processInfo.environment["OFFHAND_PASTEBOARD"] ?? ""      // tests use one of their own
+  let board = name.isEmpty ? NSPasteboard.general : NSPasteboard(name: NSPasteboard.Name(name))
+  let yours: [[(NSPasteboard.PasteboardType, Data)]] = (board.pasteboardItems ?? []).map { item in item.types.compactMap { t in item.data(forType: t).map { (t, $0) } } }
+  let offer = Offer(text), item = NSPasteboardItem()
+  item.setDataProvider(offer, forTypes: [.string])
+  for mark in ["org.nspasteboard.TransientType", "org.nspasteboard.ConcealedType"] { item.setData(Data(), forType: NSPasteboard.PasteboardType(mark)) }
+  board.prepareForNewContents(with: .currentHostOnly)
+  let ok = board.writeObjects([item]), mine = board.changeCount
+  func giveBack() {
+    guard board.changeCount == mine else { return }     // you have copied something yourself
+    board.clearContents()
+    board.writeObjects(yours.map { old in let i = NSPasteboardItem(); for (t, d) in old { i.setData(d, forType: t) }; return i })
+  }
+  guard ok else { giveBack(); say("error"); exit(1) }
+  final class Word: @unchecked Sendable { let lock = NSLock(); var pressed: Date?, over = false }
+  let word = Word()
+  Thread.detachNewThread {
+    if readLine() == "go" { word.lock.withLock { word.pressed = Date() }; _ = readLine() }
+    word.lock.withLock { word.over = true }
+  }
+  say("ready")
+  let began = Date()
+  while true {
+    RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.005))
+    let (go, end) = word.lock.withLock { (word.pressed, word.over) }, now = Date()
+    if end || go == nil && now.timeIntervalSince(began) > 3 { giveBack(); say("cancelled"); exit(0) }
+    guard let go else { continue }
+    let taken = offer.takenAt
+    // Whoever took it before "go" can't have been the app. Then nobody can tell when the app does, so a fixed time has to do.
+    if let taken, taken <= go { if now.timeIntervalSince(go) > 0.45 { giveBack(); say("unsure"); exit(0) }; continue }
+    if let taken, now.timeIntervalSince(taken) > 0.05, now.timeIntervalSince(go) > 0.15 { giveBack(); say("taken"); exit(0) }
+    if taken == nil && now.timeIntervalSince(go) > 1.5 { giveBack(); say("untouched"); exit(0) }
+  }
+}
+
 func json(_ d: [String: Any]) -> String {
   (try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) } ?? "{\"error\":\"json\"}"
 }
 
 #if !FIXTURE
 @main struct Main { static func main() {
+  if CommandLine.arguments.dropFirst().first == "clipboard" {
+    DispatchQueue.global().asyncAfter(deadline: .now() + 8) { exit(1) }
+    lendClipboard()
+  }
   DispatchQueue.global().asyncAfter(deadline: .now() + 4) { print(sent ? "{\"done\":\"unsure\"}" : "{\"error\":\"too slow\"}"); fflush(stdout); exit(1) }   // never hold everything up
   print(json(answer(Array(CommandLine.arguments.dropFirst())))) } }
 #endif

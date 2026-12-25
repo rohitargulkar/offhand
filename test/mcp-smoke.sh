@@ -157,7 +157,7 @@ function makeMac() {
 }
 
 // Loads the file into this Mac. The result reaches inside it: these names can be read, and replaced.
-var INSIDE = ['activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText'];
+var INSIDE = ['lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText'];
 function load(mac, wait) {
   var inside = '\n;return {' + INSIDE.map(function (n) { return 'get ' + n + '() { return ' + n + '; }, set ' + n + '(value) { ' + n + ' = value; }'; }).join() + '};';
   return new Function('$', 'Application', 'delay', 'Date', 'Ref', read(file) + inside)(mac.bridge, mac.apps, wait || mac.pass, mac.clock, function () { return [0]; });
@@ -981,6 +981,23 @@ function elementChecks() {
     mac.call('open_app', { name: 'Notes' }); sentTogether(mac); var r = mac.call('press_key', { keys: 'cmd+n' }); mac.want(/^Nothing was done: you sent this together/.test(r) && !did(mac), r);
     mac.inside.frontWindow = function () { return { app: 'Notes', pid: FRONT_APP, title: '' }; };
     mac.pass(3); mac.call('open_app', { name: 'Notes' }); sentTogether(mac); r = mac.call('press_key', { keys: 'cmd+n' }); mac.want(/^Done: press cmd\+n/.test(r) && did(mac), 'when it is there: ' + r);
+  });
+  // Pasting with a stand-in for the clipboard helper: what it says, and how long it lends the clipboard
+  function lent(mac, said, seconds) { var from = 0, told = []; mac.told = told;
+    mac.inside.lend = function (text) { from = mac.now; told.push('lent ' + text); return { end: function () { told.push('end'); return ''; }, wait: function () { mac.pass(0.1); told.push('wait'); return said; },
+      go: function () { told.push('go'); return mac.now - from < (seconds || 3); } }; }; }
+  var CURSOR = { role: 'AXTextField', name: 'Search', window: 'Shop', x: 400, y: 60 };
+  named('pasting: the app has taken the text', typing(CURSOR), function (mac) {
+    lent(mac, 'taken'); var r = mac.call('type_text', { text: 'otters', press_return: true });
+    mac.want(/^Done/.test(r) && mac.told.join() === 'lent otters,go,wait' && mac.story() === '+Cmd +v -v -Cmd +Return -Return', r + ' ' + mac.told + ' ' + mac.story());
+  });
+  named('pasting: if no app takes the text, the AI hears it, and Return isn\'t pressed', typing(CURSOR), function (mac) {
+    lent(mac, 'untouched'); var r = mac.call('type_text', { text: 'otters', press_return: true }); mac.want(/no app has taken the text/.test(r) && /Return was not pressed/.test(r) && !/Return/.test(mac.story()), r + ' ' + mac.story());
+    mac.events = []; r = mac.call('do_steps', { steps: [{ text: 'Ann' }, { keys: 'tab' }, { text: 'Boston' }] }); mac.want(/no app has taken/.test(r) && !/key 48/.test(mac.story()), 'several steps: ' + r + ' ' + mac.story());
+  });
+  named('pasting: if you speak just before it, your own clipboard is never pasted', typing(CURSOR), function (mac) {
+    lent(mac, 'taken'); var lend = mac.inside.lend; mac.inside.lend = function (t) { speaks(mac, 0, mac.now + 8); return lend(t); };
+    var r = mac.call('type_text', { text: 'otters' }); mac.want(!mac.events.length && /^ERROR The user was busy/.test(r) && mac.told.pop() === 'end', r + ' ' + mac.story() + ' ' + mac.told);
   });
   named('in dry-run mode nothing is pressed', { list: LIST, at: button('Search') }, function (mac) {
     mac.inside.CFG.dryRun = true; var r = mac.call('click_element', { name: 'Search' }); mac.want(/^Done/.test(r) && !did(mac), r);
