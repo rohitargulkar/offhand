@@ -875,6 +875,12 @@ function wordChecks() {
     mac.words = 'solve 5*8 by opening calculator'; mac.isOff = true; mac.inside.frontWindow = function () { return mac.now > 2 ? { app: 'Calculator', pid: 2, title: '' } : { app: 'Terminal', pid: FRONT_APP, title: '' }; }; shows(mac, 0.5, 'terminal', mac.words); shows(mac, 2, 'calculator', 'Calculator');
     var r = mac.call('open_app', { name: 'Calculator', wait_for: 'Calculator' }); mac.want(/is there, after/.test(r) && mac.now > 2 && mac.now < 3.5, r + ' at ' + mac.now); mac.inside.sentAt = mac.clock.now(); r = mac.call('press_key', { keys: 'escape' }); mac.want(/^Done/.test(r), 'and it goes on: ' + r);
   });
+  words('the words in the address aren\'t the page', function (mac) {
+    function squares(n) { return Array.apply(null, { length: n }).map(function (x, i) { return i; }); } mac.inside.changes = function (a, b) { return a === b ? [] : squares(b === 'page' || a === 'page' ? 900 : 60); };
+    mac.at(0.5, function () { mac.look = 'loading'; mac.words = 'en.wikipedia.org/wiki/Sea_otter#Diet'; }); shows(mac, 2.5, 'page', 'en.wikipedia.org/wiki/Sea_otter#Diet\nSea otter\nFrom Wikipedia');
+    var r = mac.call('open_url', { url: 'https://en.wikipedia.org/wiki/Sea_otter#Diet', wait_for: 'Sea otter' }); mac.want(/is there, after/.test(r) && mac.now > 2.5 && mac.now < 4.5, r + ' at ' + mac.now);
+    mac.pass(5); ['100%_free', '%FF%FE', '%E0%A4%A'].forEach(function (u) { mac.ran = []; mac.call('open_url', { url: 'https://example.com/' + u }); mac.want(mac.ran.some(function (x) { return x.line.indexOf(u) > 0; }), 'an address with odd signs: ' + u); });
+  });
   words('which words count as the same', function (mac) {
     var has = mac.inside.hasWords, yes = [['FakeBrowser File', 'Fake Browser'], ['Search\nWikipedia', 'search wikipedia'], ['5earch Wikipedia', 'Search Wikipedia'], ['Otter - Wikipedia', 'Otter'], ['Caf\u00E9 menu', 'caf\u00E9'], ['Order #1234', 'order 1234']];
     var no = [['Otters', 'Otter'], ['giraffes', 'Giraffe'], ['elephants', 'Elephant'], ['Researching Wikipedia', 'search wikipedia'], ['potter', 'otter'], ['Start', ''], ['Sign in', 'Sign up'], ['Send', 'Sent'], ['Search Google', 'Search Wikipedia'], ['', 'Otter']];
@@ -1361,6 +1367,14 @@ function settleChecks() {
   tools('waiting: how long you take to answer doesn\'t count as its time', function (mac) {
     pretend(mac, { at: button('Send') }); mac.answer = function () { mac.pass(20); return { buttonReturned: 'Yes', textReturned: '', gaveUp: false }; };
     var r = mac.call('click', { x: 500, y: 300 }); mac.want(/^Done/.test(r) && mac.now > 20 && mac.inside.laps.check < 3000, r + ' ' + JSON.stringify(mac.inside.laps));
+  });
+  tools('waiting: for a change that has come while the AI was thinking', function (mac) {
+    function go(look, more) { var m = makeMac(); loadTools(m); m.inside.capture = function () { return ''; }; m.inside.glance = function () { m.pass(0.12); return look(m.now); }; m.inside.shown = { look: A, pointer: { x: 700, y: 450 }, pid: 1, cursor: null }; if (more) more(m); m.said = m.call('wait', { seconds: 30, until_change: true }); return m; }
+    var m = go(function () { return B; }); mac.want(/has changed since your last picture/.test(m.said) && m.now < 1, 'already there: ' + m.said + ' at ' + m.now);
+    m = go(function (t) { return t > 5 ? B : A; }); mac.want(/changed after/.test(m.said) && m.now > 5 && m.now < 9, 'later: ' + m.said + ' at ' + m.now); m = go(function () { return A; }); mac.want(/nothing but small things/.test(m.said) && m.now >= 29, 'never: ' + m.said + ' at ' + m.now);
+    m = go(function (t) { return t < 3 ? (Math.floor(t * 9) % 2 ? B : C) : B; }); mac.want(/changed/.test(m.said) && m.now > 3 && m.now < 7, 'still loading: ' + m.said + ' at ' + m.now);
+    var P = A.slice(); [[31, 20], [32, 20], [31, 21], [32, 21], [31, 22]].forEach(function (q) { P[q[0] + (q[1] - 2) * 64] = 20; }); m = go(function () { return A; }, function (x) { x.inside.shown.look = P; x.inside.shown.pointer = { x: 712, y: 462 }; }); mac.want(/nothing but small things/.test(m.said), 'the pointer in the picture is no change: ' + m.said);
+    m = go(function () { return B; }, function (x) { x.inside.sentAt = x.clock.now(); }); mac.want(m.now > 25, 'sent together with the step before it, it waits for what comes: ' + m.said + ' at ' + m.now);
   });
   waits('a slow app is given longer', [[0, shows(A)], [0.8, shows(B)]], 'click', click, 0.85, 1.4);
   waits('if nothing happens, it doesn\'t wait for ever', [[0, shows(A)]], 'click', click, 0.6, 1.4);
