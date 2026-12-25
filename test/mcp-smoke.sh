@@ -27,7 +27,7 @@ trap 'rm -rf "$WORK"' EXIT
 cat > "$WORK/mac.js" <<'EOF'
 // Runs one of the two files with stand-ins for everything that could touch the real Mac. Whatever has no
 // stand-in here is refused. Time is make-believe too, so minutes take no time.
-//   osascript -l JavaScript mac.js dry-run|actions|stops|speaking|questions|safety|names|elements|settle|watcher|killed FILE FOLDER
+//   osascript -l JavaScript mac.js dry-run|actions|stops|speaking|questions|safety|names|sharing|elements|settle|watcher|killed FILE FOLDER
 //   osascript -l JavaScript mac.js pictures FOLDER SCREEN     the pictures that the real server has sent
 ObjC.import('Foundation'); ObjC.import('AppKit'); ObjC.import('CoreGraphics');
 var CMD = 0x100000, SHIFT = 0x20000, FRONT_APP = 4711, BOX = 4242, RUN = '/make-believe/run';
@@ -114,6 +114,10 @@ function makeMac() {
     CGEventPost: function (tap, ev) { arrive(ev, 0); },
     CGEventPostToPid: function (pid, ev) { arrive(ev, pid); },
     CGEventSourceFlagsState: function () { return mac.keys | mac.aiKeys; },
+    CGEventSourceSecondsSinceLastEventType: function (source, type) { // yours, and the AI's own, as on a real Mac
+      var last = mac.events.length ? mac.events[mac.events.length - 1].t : -1e6, you = type === 10 ? mac.userKey : mac.userMouse;
+      return mac.now - Math.max(type === 10 ? -1e6 : last, you === undefined ? -1e6 : you);
+    },
     CGEventSourceKeyState: function (source, code) { return code === 53 && mac.esc; },
     CGGetDisplaysWithPoint: function (p, max, ids, count) { var i = displayAt(p); ids[0] = i; count[0] = i < 0 ? 0 : 1; return 0; },
     CGDisplayBounds: function (i) { var d = mac.displays[i]; return { origin: { x: d[0], y: d[1] }, size: { width: d[2], height: d[3] } }; },
@@ -153,7 +157,7 @@ function makeMac() {
 }
 
 // Loads the file into this Mac. The result reaches inside it: these names can be read, and replaced.
-var INSIDE = ['CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText'];
+var INSIDE = ['activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText'];
 function load(mac, wait) {
   var inside = '\n;return {' + INSIDE.map(function (n) { return 'get ' + n + '() { return ' + n + '; }, set ' + n + '(value) { ' + n + ' = value; }'; }).join() + '};';
   return new Function('$', 'Application', 'delay', 'Date', 'Ref', read(file) + inside)(mac.bridge, mac.apps, wait || mac.pass, mac.clock, function () { return [0]; });
@@ -212,7 +216,7 @@ var LONG = 'The quick brown fox jumps over the lazy dog, again and again \u{1F98
 function dryRunChecks() {
   return tools('in dry-run mode, no tool touches anything', function (mac) {
     mac.want(mac.inside.CFG.dryRun, 'OFFHAND_DRY_RUN is ignored');
-    var known = Object.keys(ACTIONS).concat('screenshot', 'zoom', 'wait', 'click_element', 'list_elements', 'do_steps').sort().join(), has = mac.inside.TOOLS.map(function (t) { return t.name; }).sort().join();
+    var known = Object.keys(ACTIONS).concat('screenshot', 'zoom', 'wait', 'click_element', 'list_elements', 'do_steps', 'point', 'guide').sort().join(), has = mac.inside.TOOLS.map(function (t) { return t.name; }).sort().join();
     mac.want(known === has, 'the test knows the tools ' + known + ' but there are ' + has);
     Object.keys(ACTIONS).forEach(function (tool) { mac.call(tool, ACTIONS[tool]); });
     mac.call('type_text', { text: 'hello', method: 'keys' }); mac.call('do_steps', { steps: [{ text: 'hello' }, { keys: 'tab' }] });
@@ -656,6 +660,69 @@ function names() {
   group('a clear description by the AI is enough for a harmless one without a name', [['', 'AXButton', { says: 'play button' }], ['', 'AXImage', { says: 'down arrow' }], ['', 'AXGroup', { nothing: true, says: 'the first video' }], ['', 'AXButton', { says: 'search icon' }]], '!');
 }
 
+// ---- you use the mouse or the keyboard while the AI works, and it shows you something
+function sharingChecks() {
+  function shared(name, test) { check('sharing: ' + name, function (mac) { loadTools(mac); pretend(mac, { at: button('Search') }); mac.inside.lastLook = 'same'; mac.inside.glance = function () { return mac.look || 'same'; }; mac.inside.changes = function (a, b) { return a === b ? [] : [1, 2, 3, 4, 5]; }; }, test); }
+  function moves(mac, from, to) { for (var t = from; t <= to; t += 0.1) (function (t) { mac.at(t, function () { mac.userMouse = mac.now; }); })(t); }
+  var CLICK = { x: 445, y: 267, target: 'Search' };
+  function down(mac) { return mac.events.filter(function (e) { return /left down/.test(e.name); })[0]; }
+  shared('it waits until you have let go of the mouse for 1.5 seconds', function (mac) {
+    mac.pass(1); moves(mac, 1, 4); mac.pass(0.5); var r = mac.call('click', CLICK), d = down(mac);
+    mac.want(d && d.t >= 5.4 && d.t < 6.6, 'it clicked at ' + (d && d.t)); mac.want(/^Done/.test(r), r); mac.want(mac.log.join().indexOf('HOLD the user is using') >= 0, mac.log.join());
+  });
+  shared('while it waits, the button says so, and only then', function (mac) {
+    mac.pass(1); moves(mac, 1, 3); mac.pass(0.2); var during = 0; mac.at(2, function () { during = mac.files[RUN + '/hold'] ? 1 : 0; });
+    mac.call('click', CLICK); mac.want(during === 1, 'no sign of it'); mac.want(!(RUN + '/hold' in mac.files), 'it still says so afterwards');
+  });
+  shared('its own mouse movements don\'t count', function (mac) {
+    mac.call('click', CLICK); var t = mac.now; mac.call('click', CLICK); mac.want(mac.now - t < 3 && mac.log.join().indexOf('HOLD') < 0, mac.log.join());
+  });
+  shared('typing counts, too', function (mac) {
+    mac.pass(1); mac.userKey = mac.now; mac.call('click', CLICK); var d = down(mac); mac.want(d && d.t >= 2.4, 'it clicked at ' + (d && d.t));
+  });
+  shared('if the screen has changed because of you, it looks again before it does anything', function (mac) {
+    mac.pass(1); mac.userMouse = mac.now; mac.look = 'other'; var r = mac.call('press_key', { keys: 'cmd+t' });
+    mac.want(!did(mac) && /the user has just used the mouse/.test(r), r);
+    mac.inside.lastLook = 'other'; mac.pass(3); r = mac.call('press_key', { keys: 'cmd+t' }); mac.want(did(mac) > 0, 'after it has looked: ' + r);
+  });
+  shared('what you did long ago doesn\'t matter', function (mac) { mac.pass(1); mac.userMouse = mac.now; mac.pass(4); var t = mac.now; mac.call('click', CLICK); mac.want(down(mac).t - t < 1, 'it waited'); });
+  shared('a stop while it waits ends it', function (mac) {
+    mac.pass(1); moves(mac, 1, 60); mac.pass(0.5); mac.at(3, function () { mac.files[STOP] = 'Esc held down'; }); var r = mac.call('click', CLICK);
+    mac.want(!did(mac) && /EMERGENCY STOP/.test(r) && mac.now < 5 && !(RUN + '/hold' in mac.files), r + ' at ' + mac.now);
+  });
+  shared('OFFHAND_SHARE=0 switches it off', function (mac) { mac.inside.CFG.share = false; mac.pass(1); moves(mac, 1, 5); mac.call('click', CLICK); mac.want(down(mac).t < 3, 'it waited'); });
+  shared('your click on the answer to a question is no interruption', function (mac) {
+    mac.answer = function () { mac.pass(2); mac.userMouse = mac.now; return { buttonReturned: 'Yes', textReturned: '', gaveUp: false }; };
+    mac.call('ask_user', { question: 'Go on?' }); var t = mac.now; mac.call('click', CLICK); mac.want(down(mac).t - t < 1, 'it waited ' + (down(mac).t - t));
+  });
+
+  function shows(name, test) { shared(name, function (mac) { mac.alive[99] = true; mac.files[RUN + '/button'] = '99 1300 780 44 44\n'; test(mac, function () { return JSON.parse(mac.files[RUN + '/mark'] || 'null'); }); }); }
+  shows('a circle goes to the right place, and presses nothing', function (mac, mark) {
+    var r = mac.call('point', { x: 640, y: 400, width: 100, height: 40, text: 'Here' }), m = mark();
+    mac.want(m && m.shape === 'circle' && m.x === 720 && m.y === 450 && m.w === 113 && m.h === 45 && m.text === 'Here' && !m.wait, JSON.stringify(m)); mac.want(!did(mac) && /can't see it/.test(r), r);
+  });
+  shows('by its name, it fits the button exactly', function (mac, mark) {
+    mac.ui.list = [item('Appearance', 300, 200, { w: 120, h: 24 }), item('Displays', 300, 240)]; mac.call('point', { name: 'appearance', text: 'Here' }); var m = mark();
+    mac.want(m.x === 300 && m.y === 200 && m.w === 120 && m.h === 24, JSON.stringify(m)); var r = mac.call('point', { name: 'Nowhere' }); mac.want(/^ERROR Nothing is named/.test(r), r);
+  });
+  shows('one step of a lesson waits until you have clicked there', function (mac, mark) {
+    mac.at(20, function () { mac.userMouse = mac.now; mac.files[RUN + '/marked'] = '\n' + mark().id + ' in 1\n'; }); var r = mac.call('guide', { x: 640, y: 400, text: 'Click Appearance' });
+    mac.want(/The user clicked there/.test(r) && mac.now > 20 && mac.now < 25, r + ' at ' + mac.now); mac.want(!mark() && !did(mac), 'the drawing is still there, or it did something');
+  });
+  shows('a click somewhere else only counts once the screen has changed', function (mac, mark) {
+    mac.at(5, function () { mac.files[RUN + '/marked'] = '\n' + mark().id + ' out 1\n'; }); mac.at(12, function () { mac.look = 'other'; }); var r = mac.call('guide', { x: 640, y: 400, text: 'Click it' });
+    mac.want(/clicked somewhere else, and the screen has changed/.test(r) && mac.now > 12, r + ' at ' + mac.now);
+  });
+  shows('a step with typing waits until you have stopped typing', function (mac) {
+    for (var t = 4; t < 9; t += 0.5) mac.at(t, function () { mac.userKey = mac.now; }); var r = mac.call('guide', { x: 640, y: 400, text: 'Type your name', until: 'typing' }); mac.want(/typed something/.test(r) && mac.now > 10.5 && mac.now < 14, r + ' at ' + mac.now);
+  });
+  shows('without you, a step ends after its time', function (mac, mark) { var r = mac.call('guide', { x: 640, y: 400, text: 'Click it', seconds: 30 }); mac.want(/hasn't done it after 3\d seconds/.test(r) && !mark(), r); });
+  shows('a stop during a step takes the drawing away', function (mac, mark) { mac.at(6, function () { mac.files[STOP] = 'Esc held down'; }); var r = mac.call('guide', { x: 640, y: 400, text: 'Click it' }); mac.want(/EMERGENCY STOP/.test(r) && !mark() && mac.now < 8, r); });
+  shows('what you did during a lesson doesn\'t hold up the next step', function (mac, mark) {
+    mac.at(5, function () { mac.userMouse = mac.now; mac.files[RUN + '/marked'] = '\n' + mark().id + ' in 1\n'; }); mac.call('guide', { x: 640, y: 400, text: 'Click it' }); var t = mac.now; mac.call('click', CLICK); mac.want(down(mac).t - t < 1, 'it waited');
+  });
+}
+
 function safetyChecks() {
   safe('risky buttons need a Yes, and a No means that nothing happens', {}, function (mac) {
     ['Send', 'Delete', 'Pay $42.00', 'Buy now', 'Place order', 'Move to Trash', 'Post', 'Publish', 'Submit', 'Install', 'Don\u2019t Save', 'Cancel subscription', 'Empty Trash', 'Remove account', 'I agree', 'Allow', 'SUBSCRIBE'].forEach(function (name) {
@@ -890,6 +957,31 @@ function elementChecks() {
     var r = mac.call('list_elements'); mac.want(/^button "Search" at \(960, 578\)$/m.test(r) && /field "Email" = "a@example.com"/.test(r) && /field "Password" \(password\)/.test(r) && !/Elsewhere/.test(r), r);
     r = mac.call('list_elements', { find: 'edit' }); mac.want(r.split('\n').length === 2, r);
   });
+  var FIELD = item('Search', 400, 60, { role: 'AXTextField' });
+  function typing(cursor) { return { list: LIST.concat([FIELD]), at: button('Search', { chain: [{ role: 'AXTextField', name: 'Search' }] }), cursor: cursor }; }
+  named('a field and its text in one go: it takes the field, not the button of that name', typing({ role: 'AXTextField', name: 'Search', window: 'Shop', x: 400, y: 60 }), function (mac) {
+    var r = mac.call('type_text', { field: 'Search', text: 'otters' }); mac.want(mac.presses.length === 1 && mac.asked.some(function (a) { return /^press \S+ AXTextField Search/.test(a); }) && /^Done: type "otters"/.test(r) && /\+Cmd \+v/.test(mac.story()), r + ' ' + mac.story());
+  });
+  named('it types nothing if the keyboard isn\'t in a text field after that', typing({ role: 'AXButton', name: 'Search', window: 'Shop', x: 400, y: 60 }), function (mac) {
+    var r = mac.call('type_text', { field: 'Search', text: 'otters', press_return: true }); mac.want(mac.presses.length === 1 && !mac.events.length && /the text was not typed/.test(r), r + ' ' + mac.story());
+  });
+  named('nor if there is no such field, or two', typing(null), function (mac) {
+    var r = mac.call('type_text', { field: 'Subject', text: 'x' }); mac.want(/^ERROR There is nothing named "Subject"/.test(r) && !did(mac), r);
+    mac.ui.list = [FIELD, item('Search', 400, 500, { role: 'AXTextField' })]; r = mac.call('type_text', { field: 'Search', text: 'x' }); mac.want(/^ERROR Several/.test(r) && !did(mac), r);
+  });
+  function sentTogether(mac) { mac.inside.sentAt = mac.clock.now(); mac.events = []; }
+  named('text sent together with the step before it needs a text field', typing(null), function (mac) {
+    mac.call('press_key', { keys: 'cmd+n' }); sentTogether(mac);
+    var r = mac.call('type_text', { text: 'hello' }); mac.want(/^Nothing was typed, because you sent this together/.test(r) && !did(mac), 'macOS says nothing: ' + r);
+    mac.pass(3); r = mac.call('type_text', { text: 'hello' }); mac.want(/^Done: type/.test(r), 'by itself: ' + r);
+    mac.ui.cursor = { role: 'AXTextArea', name: 'Note', window: 'Notes', x: 1, y: 1 }; mac.call('press_key', { keys: 'cmd+n' }); sentTogether(mac);
+    r = mac.call('type_text', { text: 'hello' }); mac.want(/^Done: type/.test(r) && did(mac), 'in a text field: ' + r);
+  });
+  named('if an app didn\'t come to the front, what was sent together with it isn\'t done', typing(null), function (mac) {
+    mac.call('open_app', { name: 'Notes' }); sentTogether(mac); var r = mac.call('press_key', { keys: 'cmd+n' }); mac.want(/^Nothing was done: you sent this together/.test(r) && !did(mac), r);
+    mac.inside.frontWindow = function () { return { app: 'Notes', pid: FRONT_APP, title: '' }; };
+    mac.pass(3); mac.call('open_app', { name: 'Notes' }); sentTogether(mac); r = mac.call('press_key', { keys: 'cmd+n' }); mac.want(/^Done: press cmd\+n/.test(r) && did(mac), 'when it is there: ' + r);
+  });
   named('in dry-run mode nothing is pressed', { list: LIST, at: button('Search') }, function (mac) {
     mac.inside.CFG.dryRun = true; var r = mac.call('click_element', { name: 'Search' }); mac.want(/^Done/.test(r) && !did(mac), r);
   });
@@ -913,6 +1005,32 @@ function settleChecks() {
   function spins() { return turn++ % 2 ? B : C; }
   var click = { x: 960, y: 578 };
   waits('a quick app gets its picture sooner than 0.6 s', [[0, shows(A)], [0.1, shows(B)]], 'click', click, 0.2, 0.6);
+  function front(app) { return function (mac) { mac.inside.frontWindow = function () { return { app: mac.now > 0.5 ? app : 'Finder', pid: 1, title: '' }; }; }; }
+  waits('an app that is there already gets its picture at once', [[0, shows(B)]], 'open_app', { name: 'Notes' }, 0.5, 1, front('Notes'));
+  waits('if another app is in front, it waits as long as before', [[0, shows(A)], [0.3, shows(B)]], 'open_app', { name: 'Notes' }, 1.4, 1.9, front('Stocks'));
+  waits('an app that is still drawing its window is given longer', [[0, shows(A)], [0.3, spins], [2, shows(B)]], 'open_app', { name: 'Notes' }, 1.9, 2.5, front('Notes'));
+  waits('an app that is only just starting is given longer, as long as it is the active one', [[0, shows(A)], [2.2, shows(B)]], 'open_app', { name: 'Notes' }, 2.2, 2.9, function (mac) {
+    mac.inside.frontWindow = function () { return { app: mac.now > 2.2 ? 'Notes' : 'Finder', pid: mac.now > 2.2 ? 2 : 1, title: '' }; }; mac.inside.activePid = function () { return mac.now > 0.4 ? 2 : 1; };
+  });
+  waits('an app that has another name there counts once it has come to the front', [[0, shows(A)], [0.6, shows(B)]], 'open_app', { name: 'VS Code' }, 0.6, 1.3, function (mac) {
+    mac.inside.frontWindow = function () { return mac.now > 0.6 ? { app: 'Codium', pid: 2, title: '' } : { app: 'Finder', pid: 1, title: '' }; };
+  });
+  tools('waiting: what is asked early is taken over once, and only by the same question', function (mac) {
+    var inside = load(mac), began = [], ended = [];
+    inside.launch = function (path, args) { began.push([path].concat(args).join(' ')); return began.length; };
+    inside.finish = function (run) { ended.push(run); return { code: 0, out: String(run), err: '' }; };
+    inside.soon('look', ['here', 5]);
+    mac.want(began.length === 1 && !ended.length, 'it runs at once, and nobody waits for it');
+    mac.want(inside.exec('look', ['there', 5]).out === '2', 'another question is asked anew');
+    mac.want(inside.exec('look', ['here', 5]).out === '1' && began.length === 2, 'the same one is taken over');
+    mac.want(inside.exec('look', ['here', 5]).out === '3', 'but only once: after that it is asked anew');
+    inside.soon('look', ['here', 5]); inside.dropEarly();
+    mac.want(ended.indexOf(4) >= 0 && inside.exec('look', ['here', 5]).out === '5', 'and what was thrown away is never used');
+  });
+  tools('waiting: how long you take to answer doesn\'t count as its time', function (mac) {
+    pretend(mac, { at: button('Send') }); mac.answer = function () { mac.pass(20); return { buttonReturned: 'Yes', textReturned: '', gaveUp: false }; };
+    var r = mac.call('click', { x: 500, y: 300 }); mac.want(/^Done/.test(r) && mac.now > 20 && mac.inside.laps.check < 3000, r + ' ' + JSON.stringify(mac.inside.laps));
+  });
   waits('a slow app is given longer', [[0, shows(A)], [0.8, shows(B)]], 'click', click, 0.85, 1.4);
   waits('if nothing happens, it doesn\'t wait for ever', [[0, shows(A)]], 'click', click, 0.6, 1.4);
   waits('nor if something keeps moving', [[0, shows(A)], [0.1, spins]], 'click', click, 1.4, 2.1);
@@ -1158,6 +1276,7 @@ function run(argv) {
     case 'questions': return questionChecks();
     case 'safety': return safetyChecks();
     case 'names': return names();
+    case 'sharing': return sharingChecks();
     case 'elements': return elementChecks();
     case 'settle': return settleChecks();
     case 'done': return doneChecks();
@@ -1172,7 +1291,7 @@ EOF
 
 # ---------------------------------------------------------------- helpers for the other parts
 
-limited=(perl -e 'alarm shift; exec @ARGV' 25)   # ends a program after 25 seconds, if it hasn't ended by then
+limited=(perl -e 'alarm shift; exec @ARGV' 60)   # ends a program after 60 seconds, if it hasn't ended by then. (The longest part needs 10, and more on a busy Mac.)
 mac=($limited osascript -l JavaScript "$WORK/mac.js")
 server=($limited osascript -l JavaScript "$SERVER" --serve smoke)
 
@@ -1227,6 +1346,7 @@ stops_part()     { make_believe stops "$SERVER"; }
 speaking_part()  { make_believe speaking "$SERVER"; }
 safety_part()    { make_believe safety "$SERVER"; }
 names_part()     { make_believe names "$SERVER"; }
+sharing_part()   { make_believe sharing "$SERVER"; }
 elements_part()  { make_believe elements "$SERVER"; }
 settle_part()    { make_believe settle "$SERVER"; }
 done_part()      { make_believe done "$SERVER"; }
@@ -1245,8 +1365,8 @@ protocol_part() (
   } | $server > "$D/replies" 2> "$D/errors"
   code=$pipestatus[2] replies=("${(@f)$(<"$D/replies")}")
   check "MCP: the server introduces itself" "$(has "$replies[1]" '"id":"first"')" "$(has "$replies[1]" '"protocolVersion":"2025-06-18"')" "$(has "$replies[1]" '"name":"offhand-mac"')"
-  names=(screenshot zoom click click_element list_elements move_mouse drag scroll type_text press_key do_steps open_app open_url wait ask_user)
-  check "MCP: it lists its 15 tools" "$(is "$(grep -o '"name":"[a-z_]*","description"' <<< "$replies[2]" | cut -d'"' -f4 | tr '\n' ' ')" "$names ")" "$(is "$(grep -o '"inputSchema":{"type":"object"' <<< "$replies[2]" | grep -c .)" 15)"
+  names=(screenshot zoom click click_element list_elements move_mouse drag scroll type_text press_key do_steps open_app open_url wait ask_user point guide)
+  check "MCP: it lists its 17 tools" "$(is "$(grep -o '"name":"[a-z_]*","description"' <<< "$replies[2]" | cut -d'"' -f4 | tr '\n' ' ')" "$names ")" "$(is "$(grep -o '"inputSchema":{"type":"object"' <<< "$replies[2]" | grep -c .)" 17)"
   check "MCP: ping, also in two pieces" "$(is "$replies[3]" '{"jsonrpc":"2.0","id":3,"result":{}}')" "$(is "$replies[9]" '{"jsonrpc":"2.0","id":8,"result":{}}')"
   check "MCP: errors for an unknown method, a broken line, an unknown tool and missing arguments" "$(has "$replies[4]" '"id":4,"error":{"code":-32601')" \
     "$(has "$replies[5]" '"id":null,"error":{"code":-32700')" "$(has "$replies[6]" 'Unknown tool: no_such_tool"}],"isError":true')" "$(has "$replies[7]" 'x must be a number"}],"isError":true')"
@@ -1408,7 +1528,7 @@ read -r _ W H <<< "$lines[-1]"                                          # the si
 k=$(( W * 800 > H * 1280 ? 1280.0 / W : 800.0 / H )); (( k > 1 )) && k=1   # and of the screenshots in pixels
 SW=$(( int(floor(W * k + 0.5)) )) SH=$(( int(floor(H * k + 0.5)) ))
 
-(( $# )) && parts=("$@") || parts=(actions stops speaking questions safety names elements settle done place steps watcher protocol looking positions keys box_closes box_dies box_stop box_looking ended watching killed)
+(( $# )) && parts=("$@") || parts=(actions stops speaking questions safety names sharing elements settle done place steps watcher protocol looking positions keys box_closes box_dies box_stop box_looking ended watching killed)
 for part in $parts; do
   while running=(${(M)jobstates:#running*}); (( $#running >= 3 )); do sleep 0.02; done   # three at a time, so that you can go on working
   { ${part}_part && print "the end"; } > "$WORK/$part.result" 2>&1 &

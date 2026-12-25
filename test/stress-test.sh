@@ -84,7 +84,7 @@ crash_part() (   # each part of Offhand is ended by force
   n=$(count "hands-free: listening"); types "/hands-free"; check "and hands-free mode works again" 6 '(( $(count "hands-free: listening") > n ))'
   l=$(listener); kill -KILL $l; check "if it crashes while it listens, the microphone goes off" 4 '(( $(pgrep -P 1 -f "${T#/private}/ears" | wc -l) == 0 ))'
   within 8 '[[ -n $(listener) && $(listener) != $l ]]'; types "/hands-free"; sleep 1; types "wait once more"; within 6 '[[ $(last_task) == *"wait once more" ]]'
-  kill -KILL $WINDOW; check "if Offhand itself is ended by force, the microphone goes off and the AI's tools stop" 6 '[[ -s $RUN/STOP ]] && ! pgrep -f "(listen|captions|watcher).js $D/state" > /dev/null && ! pgrep -P 1 -f "${T#/private}/ears" > /dev/null'
+  kill -KILL $WINDOW; check "if Offhand itself is ended by force, the microphone goes off and the AI's tools stop" 6 '[[ -s $RUN/STOP ]] && ! pgrep -f "(listen|bubble|watcher).js $D/state" > /dev/null && ! pgrep -P 1 -f "${T#/private}/ears" > /dev/null'
   kill $(tail -n 1 "$D/brains")
 )
 

@@ -1,24 +1,24 @@
 #!/bin/zsh
-# long-run.sh OFFHAND_FOLDER NAME: long answers through the whole of Offhand, with a stand-in AI and a see-through caption
+# long-run.sh OFFHAND_FOLDER NAME: long answers through the whole of Offhand, with a stand-in AI and a see-through bubble
 # window. Takes about two minutes. Logs in run-NAME/, which must not exist yet.
 emulate -R zsh; setopt no_bg_nice
 setopt null_glob
 zmodload zsh/datetime zsh/zpty || exit 1
 W=${0:A:h} H=${0:A:h:h} out=${0:A:h}/run-$2
 mkdir "$out" "$out/app copy" || exit 1
-cp -p "$1/offhand" "$out/app copy/" && cp -Rp "$1/lib" "$out/app copy/" && perl "$H/see-through.pl" "$out/app copy/lib/captions.js" || exit 1
-unset OFFHAND_CAPTIONS OFFHAND_VOICE OFFHAND_BRAIN OFFHAND_MODEL
+cp -p "$1/offhand" "$out/app copy/" && cp -Rp "$1/lib" "$out/app copy/" && perl "$H/log-it.pl" "$out/app copy/lib/bubble.js" || exit 1
+unset OFFHAND_BUBBLE OFFHAND_VOICE OFFHAND_BRAIN OFFHAND_MODEL
 export OFFHAND_CLAUDE=$H/brain OFFHAND_CODEX=$H/brain LONG_ANSWER=$W/long.json
 command=("$out/app copy/offhand" --dry-run --no-voice --fake-screen "$out/app copy/lib/prompt.md")
 osascript -l JavaScript "$W/plain.js" "$out/app copy/lib/printer.js" "$W/long.md" > "$out/long.txt"
-osascript -l JavaScript "$W/parts.js" "$out/app copy/lib/captions.js" "$out/long.txt" > "$out/parts"
+osascript -l JavaScript "$W/parts.js" "$out/app copy/lib/bubble.js" "$out/long.txt" > "$out/parts"
 
 within() { local n=$(( $1 * 20 )); while (( n-- > 0 )); do eval "$2" && return 0; sleep 0.05; done; print -r -- "FAIL  timed out waiting for: $2"; return 1; }
 start_part() { D="$out/$1"; mkdir -p "$D/state"; export OFFHAND_STATE=$D/state TEST_TASKS=$D/tasks; : > "$D/user"; perl "$H/record.pl" "$D/state" > "$D/file" & recorder=$!; }
 end_part() {
-  within ${1:-15} '! pgrep -f "captions.js $D/state/" > /dev/null' && user "the caption window has gone"
+  within ${1:-15} '! pgrep -f "bubble.js $D/state/" > /dev/null' && user "the bubble has gone"
   kill $recorder; wait $recorder 2>/dev/null
-  sort -n "$D/user" "$D/file" <(grep $'\tscreen\t' "$D/state/captions.log") > "$D/timeline"
+  sort -n "$D/user" "$D/file" <(grep $'\tscreen\t' "$D/state/bubble.log") > "$D/timeline"
 }
 user() { print -r -- "$EPOCHREALTIME"$'\tuser\t'"$1" >> "$D/user"; }
 types() { user "types: $1"; zpty -w W "$1"; }
@@ -32,7 +32,7 @@ window() {
   types "zebra long one"; finish_task; sleep 7
   types "zebra two"; finish_task; sleep 0.5
   types "zebra long three"; finish_task; sleep 2
-  user "starts to talk"; print -r -- hide > "$RUN/caption.tmp" && mv "$RUN/caption.tmp" "$RUN/caption"   # what the listening box does
+  user "starts to talk"; print -r -- hide > "$RUN/bubble.tmp" && mv "$RUN/bubble.tmp" "$RUN/bubble"   # what the listening box does
   sleep 12; zpty -w W "/quit"; within 5 '! zpty -t W 2>/dev/null'
   end_part
 }

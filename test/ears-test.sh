@@ -41,7 +41,7 @@ hear() {
   for f; do files+=(--file $f.wav); done
   { eval "$commands"; sleep $seconds; } | OFFHAND_EARS_SPEED=$speed "$ears" $files 2> $name.err | /usr/bin/perl stamp.pl > $name.out
 }
-events() { grep -vE '^[0-9.]+ (preparing|ready|words|closed)' $1.out | cut -d' ' -f2- | tr '\t\n' ':/'; }      # like "stop:Stop./prompt:Yes./"
+events() { grep -vE '^[0-9.]+ (preparing|ready|words|loud|closed)' $1.out | cut -d' ' -f2- | tr '\t\n' ':/'; }      # like "stop:Stop./prompt:Yes./"
 at() { grep -m1 "^[0-9.]* $2" $1.out | cut -d' ' -f1; }                                                      # when an event came
 check() { if eval "$2"; then print -r -- "ok    $1"; else print -r -- "FAIL  $1   ${3:+[$(eval "$3")]}"; fail=1; fi; }
 is() { local got=$(events $2); check "$1" '[[ $got == ${~want} ]]' 'print -r -- "$got"'; }
@@ -122,7 +122,7 @@ wait
 
 want='prompt:Open Safari and search for the weather in Boston./'; is "a sentence becomes one prompt" pause
 end=$(/usr/bin/perl end.pl weather.wav)
-took=$(( $(at pause prompt) - end )); check "it is sent 2 seconds after the last word (measured: ${took[1,4]})" '(( took > 1.8 && took < 2.3 ))'
+took=$(( $(at pause prompt) - end )); check "it is sent 1.5 seconds after the last word (measured: ${took[1,4]})" '(( took > 1.3 && took < 1.8 ))'
 took=$(( $(at quick prompt) - end )); check "\"pause 1\" makes that 1 second (measured: ${took[1,4]})" '(( took > 0.8 && took < 1.3 ))'
 want='prompt:Open Safari*earch for cats./'; is "a short thinking pause doesn't end the prompt" think
 want='prompt:Send a message to*y brother./'; is "after an unfinished sentence it waits longer" brother
@@ -162,5 +162,17 @@ done
 
 memory=$(( $(awk '/maximum resident/ { print $1 }' hour.time) / 1048576 ))
 check "after an hour of silence it still hears, and uses less than 100 MB (measured: $memory)" '[[ $(grep prompt hour.out) == $'\''prompt\tYes.'\'' ]] && (( memory < 100 ))' 'cat hour.out'
+
+# --- which microphone. (It only says which one it would be. The devices are made up.)
+mac="1 MacBook Air Microphone|own hears" speaker="2 MacBook Air Speakers|own plays" sony="3 WH-CH730N|wireless hears" sound="4 WH-CH730N|wireless plays"
+pods="5 Ann's Pods|wireless apple hears" music="6 Ann's Pods|wireless apple plays" usb="7 USB Microphone|hears"
+which() { local want=$2; got=$("$ears" --which "${@[3,-1]}"); check "$1" '[[ $got == "$want" ]]' 'print -r -- "$got"'; }
+which "without headphones: the usual one" "MacBook Air Microphone" 1 2 "$mac" "$speaker"
+which "with headphones: the Mac's own, so that they keep playing music as before" "MacBook Air Microphone, read directly" 3 4 "$mac" "$speaker" "$sony" "$sound"
+which "also if they are only the loudspeaker" "MacBook Air Microphone, read directly" 1 4 "$mac" "$speaker" "$sony" "$sound"
+which "with AirPods: theirs" "Ann's Pods, as a headset, read directly" 5 6 "$mac" "$speaker" "$pods" "$music"
+which "also if macOS would use the Mac's own" "Ann's Pods, as a headset, read directly" 1 6 "$mac" "$speaker" "$pods" "$music"
+which "with the lid closed: the one in the headphones" "WH-CH730N, as a headset, read directly" 3 4 "$sony" "$sound"
+which "a microphone of its own on the desk stays the one" "USB Microphone" 7 4 "$mac" "$speaker" "$usb" "$sound"
 
 (( fail )) && { print FAIL; exit 1; } || print PASS

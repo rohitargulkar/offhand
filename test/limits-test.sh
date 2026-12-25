@@ -2,7 +2,7 @@
 # Tests the launcher's limits, long jobs, fresh starts and stops, with a stand-in for the AI. About 40 seconds.
 # Can't reach the microphone, Dictation, the keyboard or the shortcuts: the copy of Offhand that runs here doesn't have
 # those files at all (lib/listen.js, lib/ears, ...), and is started with --no-voice. It shows no window either: in place
-# of the captions there is a script that only writes them down. The screen is a file, and no action is ever done.
+# of the bubble there is a script that only writes them down. The screen is a file, and no action is ever done.
 # The checks themselves are shared with voice-flow-test.sh, which also needs the listener.
 #   limits-test.sh [PART...]     all parts by default: just_before limits afresh review instant spoken_yes
 #                                  one_at_a_time race fresh fresh_gpt voice_hint
@@ -19,19 +19,19 @@ A="$T/a copy"
 mkdir -p "$A/lib" && cp -p "$F/offhand" "$A/" && cp -p "$F"/lib/{mac-mcp.js,printer.js,watcher.js,prompt.md,choice.zsh,memory.zsh} "$A/lib/" || exit 1
 from="$F/test/voice-flow-test.sh"
 piece() { local s=$(sed -n "$1" "$from"); [[ -n $s ]] || refuse "voice-flow-test.sh has changed: $1"; print -r -- "$s"; }
-piece '/captions.js" <<.EOF.$/,/^EOF$/p' | sed '1d;$d' > "$A/lib/captions.js"
+piece '/bubble.js" <<.EOF.$/,/^EOF$/p' | sed '1d;$d' > "$A/lib/bubble.js"
 piece '/^cat > "\$T\/brain" <<.EOF.$/,/^EOF$/p' | sed '1d;$d' > "$T/brain"; chmod +x "$T/brain"
 eval "$(piece '/^within() {/,/^slot() /p')"
 eval "$(piece "/ STOPPED='/p")"
 eval "$(piece '/^halts() {/,/^questions_part() /p' | sed '$d')"
 started() {
-  within 10 'shows /quit && RUN=($D/state/run.*) && [[ -n $RUN ]] && grep -q ready "$D/captions"' || print "FAIL  ${D:t}: the window didn't start"
+  within 10 'shows /quit && RUN=($D/state/run.*) && [[ -n $RUN ]] && grep -q ready "$D/bubble"' || print "FAIL  ${D:t}: the window didn't start"
   RUN=$RUN[1]
 }
 disarmed() { [[ ! -e $1 ]]; }   # there is no listener in this copy at all
 functions -c prepare prepare_any
 prepare() { prepare_any "$@" --no-voice; }
-[[ -z $(print -rl -- "$A"/lib/(listen*|ears*|starter*|offhand-*)) && "$(<"$A/lib/captions.js")" != *(NSWindow|NSPanel|Cocoa|AppKit)* ]] || refuse "the copy isn't free of the listener and of windows"
+[[ -z $(print -rl -- "$A"/lib/(listen*|ears*|starter*|offhand-*)) && "$(<"$A/lib/bubble.js")" != *(NSWindow|NSPanel|Cocoa|AppKit)* ]] || refuse "the copy isn't free of the listener and of windows"
 [[ "$(functions prepare)" == *--no-voice* ]] && grep -q '^  (( voice )) || return 0$' "$A/offhand" || refuse "--no-voice may no longer keep the listener off"
 
 review_part() (   # found by reading the code
@@ -88,8 +88,8 @@ spoken_yes_part() (   # a yes that you say to a question in a dialog reaches the
 one_at_a_time_part() (   # two windows: only one may work, however the tasks were given
   open_window one; local first=$D firstrun=$RUN shared=$D/state
   types "wait for a while"; within 6 'shows "Working on it."'
-  D2="$T/one-b"; mkdir -p "$D2"; : > "$D2/tasks"; : > "$D2/captions"; mkfifo "$D2/in"
-  D=$D2 CAPTION_LOG=$D2/captions $command < "$D2/in" > "$D2/out" 2>&1 & second=$!
+  D2="$T/one-b"; mkdir -p "$D2"; : > "$D2/tasks"; : > "$D2/bubble"; mkfifo "$D2/in"
+  D=$D2 BUBBLE_LOG=$D2/bubble $command < "$D2/in" > "$D2/out" 2>&1 & second=$!
   exec 4> "$D2/in"; within 8 'grep -qF /quit "$D2/out"'
   two() { grep -c "Another Offhand window is working on a task" "$D2/out"; }
   print "typed in the second" >&4; check "a typed task doesn't start while another window works" 5 '(( $(two) == 1 )) && [[ ! -s $D2/tasks ]]'
@@ -175,7 +175,7 @@ wait
 for part in $parts; do print -r -- "[$part]"; cat "$T/$part.result"; done
 if grep -q '^FAIL' "$T"/*.result; then
   print "FAIL"
-  for log in "$T"/*/{out,tasks,captions}; do [[ -s $log ]] && { print -r -- "--- ${log#$T/}"; tail -n 25 "$log"; }; done
+  for log in "$T"/*/{out,tasks,bubble}; do [[ -s $log ]] && { print -r -- "--- ${log#$T/}"; tail -n 25 "$log"; }; done
   exit 1
 fi
 passed=$(cat "$T"/*.result | grep -c '^ok')

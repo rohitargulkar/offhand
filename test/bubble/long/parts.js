@@ -1,4 +1,4 @@
-// parts.js CAPTIONS_JS FILE: the captions of a plain text and how long each stays up, one per line: SECONDS<tab>TEXT
+// parts.js BUBBLE_JS FILE: the bubble of a plain text and how long each stays up, one per line: SECONDS<tab>TEXT
 ObjC.import('Foundation');
 function load(p) { return $.NSString.stringWithContentsOfFileEncodingError($(p), $.NSUTF8StringEncoding, null).js; }
 function run(argv) {

@@ -13,7 +13,7 @@ line() { sed -n "s/^$1	//p" "$T/out"; }
 n=0 bad=0
 check() { (( ++n )); if eval "$2"; then print -r -- "ok    $1"; else print -r -- "FAIL  $1"; bad=1; fi; }
 check "it finds the buttons and fields with their names" '[[ $(line list) == *\"name\":\"Pay\ now\"* && $(line list) == *\"name\":\"Email\"* && $(line list) == *\"window\":\"Checkout\"* ]]'
-check "it sees which one is disabled" '[[ $(line list) == *\"enabled\":false,\"name\":\"Disabled\"* && $(line disabled) == *disabled* ]]'
+check "it sees which one is disabled" '[[ $(line list) == *\"enabled\":false,\"h\":<->,\"name\":\"Disabled\"* && $(line disabled) == *disabled* ]]'
 check "a password is never read" '[[ $(line list) == *\"secure\":true* && $(<"$T/out") != *hunter2* ]]'
 check "it knows what has the keyboard, and the words in the window" '[[ $(line focus) == *\"name\":\"Email\"* && $(line focus) == *Total\ due* ]]'
 check "a press arrives exactly once, and is never reported as not done" '[[ $(line hits) == "[\"Search\"]" && $(line press) == *\"done\"* ]]'

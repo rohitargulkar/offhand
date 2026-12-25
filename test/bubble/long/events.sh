@@ -1,14 +1,14 @@
 #!/bin/zsh
-# events.sh LIB_DIR: sends event streams through the real printer.js and checks what reaches the caption file and the log.
+# events.sh LIB_DIR: sends event streams through the real printer.js and checks what reaches the bubble file and the log.
 emulate -R zsh; setopt no_bg_nice
 LIB=${1:A} W=${0:A:h}
 T=$(mktemp -d "$W/events.XXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
 trap '' PIPE   # a printer that crashes must not take this script along
 ok=0 bad=0
-play() {   # play EVENT...: afterwards $caps has what the caption file held after each event, $log what was printed
+play() {   # play EVENT...: afterwards $caps has what the bubble file held after each event, $log what was printed
   rm -f "$T"/*(N); mkfifo "$T/in"; caps=()
-  OFFHAND_CAPTION_FILE=$T/cap osascript -l JavaScript "$LIB/printer.js" "$T/session" "$T/STOP" --plain < "$T/in" > "$T/out" 2>&1 &
+  OFFHAND_BUBBLE_FILE=$T/cap osascript -l JavaScript "$LIB/printer.js" "$T/session" "$T/STOP" --plain < "$T/in" > "$T/out" 2>&1 &
   exec 4> "$T/in"; sleep 0.4
   local e
   for e in "$@"; do print -r -- "$e" >&4 2>/dev/null; sleep 0.12; caps+=("$(cat "$T/cap" 2>/dev/null)"); done
@@ -25,14 +25,14 @@ nl=$'\n' nb=$'\xc2\xa0'
 
 play "$hello" '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__mac__click","input":{"x":5,"y":6,"modifiers":"cmd"}}]}}' "$(says 'After the click.')" "$result"
 has "1. modifiers as a word: the click is in the log" "$log" 'click (5, 6) with cmd'
-is  "1. and the captions go on" "$caps[4]" "end${nl}✅ After the click."
+is  "1. and the bubble go on" "$caps[4]" "end${nl}✅ After the click."
 
 play "$hello" '{"type":"assistant","message":{"content":[null]}}' "$(says 'Still here.')" "$result"
 is  "1. an event that can't be read doesn't stop the rest" "$caps[4]" "end${nl}✅ Still here."
 
 x238=${(l:238::x:)}
 play "$hello" "$(says "${x238}🎉🎉 end")" "$result"
-is  "2. emoji where the old limit was: the caption is written, whole" "$caps[2]" "live${nl}${x238}🎉🎉 end"
+is  "2. emoji where the old limit was: the bubble is written, whole" "$caps[2]" "live${nl}${x238}🎉🎉 end"
 play "$hello" '{"type":"result","subtype":"error","is_error":true,"result":"'"${(l:158::x:)}🎉🎉"'"}'
 is  "2. emoji at the limit of an error text" "$caps[2]" "end${nl}✖ ${(l:158::x:)}…"
 
@@ -60,7 +60,8 @@ writes() { print -r -- '{"type":"stream_event","event":{"type":"content_block_de
 begins='{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}'
 one="A parachute works by catching a large amount of air as you fall." two=" When it opens, you slow down a lot."
 play "$hello" "$begins" "$(writes 'Hello. This')" "$begins" "$(writes "${one[1,40]}")" "$(writes "${one[41,-1]} When")" "$(writes "${two[6,-1]} Then")" "$(says "$one$two Then you land.")" "$result"
-is  "while the AI is still writing, nothing is shown: the total isn't known yet" "$caps[3]$caps[5]$caps[6]$caps[7]" ""
+is  "while the AI is still writing: nothing before the first sentence is complete" "$caps[3]$caps[5]" ""
+is  "then that sentence, at once, and the next one with it" "$caps[6]|$caps[7]" "first${nl}$one|first${nl}$one$two"
 is  "once it is complete, all of it" "$caps[8]" "live${nl}$one$two Then you land."
 is  "and then all of it" "$caps[9]" "end${nl}✅ $one$two Then you land."
 [[ $(grep -c parachute <<<"$log") == 1 ]]; is "the Terminal window gets it once" $? 0
@@ -70,6 +71,6 @@ play "$hello" "$(says "$long")" "$result"
 has "the long text arrives with its last words" "$caps[2]" "copper lantern umbrella."
 is  "and is the same text at the end" "${caps[3]#end${nl}✅ }" "${caps[2]#live${nl}}"
 has "the Terminal window still gets it as the AI wrote it" "$log" '**Checkpoint 1.** You are at the beginning.'
-[[ "$caps[2]" == *'*'* ]]; is "no Markdown marks left in the caption" $? 1
+[[ "$caps[2]" == *'*'* ]]; is "no Markdown marks left in the bubble" $? 1
 
 print -r -- "$ok ok, $bad failed"; (( bad == 0 ))
