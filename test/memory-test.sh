@@ -23,7 +23,7 @@ again() { exec 3>&-; within 6 'gone $WINDOW'; rm -f "$D/in"; mkfifo "$D/in"; : >
 got() { [[ "$(<"$D/tasks")" == *"$1"* ]]; }
 
 words_part() (   # rules, secrets and words that point back, without starting anything
-  brain=claude; source "$F/lib/choice.zsh"; source "$F/lib/memory.zsh"
+  brain=claude; source "$F/lib/choice.zsh"; source "$F/lib/memory.zsh"; source "$F/lib/apps.zsh"
   rules() { same "rules in \"$1\"" "$(find_rules "$1")" "$2"; }
   rules "Never send anything without asking." "Never send anything without asking."
   rules "Open Mail. From now on, use Safari! Thanks." "From now on, use Safari!"

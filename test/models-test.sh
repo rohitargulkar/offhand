@@ -84,7 +84,7 @@ launch_part() (   # at the start
 )
 
 rules_part() (   # which model the rules pick
-  brain=gpt; say() { :; }; SESSION_ID="" TALK="" NOTE=""; OFFHAND_TERRA=1; source "$F/lib/choice.zsh"; source "$F/lib/memory.zsh"
+  brain=gpt; say() { :; }; SESSION_ID="" TALK="" NOTE=""; OFFHAND_TERRA=1; source "$F/lib/choice.zsh"; source "$F/lib/memory.zsh"; source "$F/lib/apps.zsh"
   picks() { choose "$1"; local got=$(model_name $NOW_MODEL); [[ $got == $2 ]] && print -r -- "ok    $2: $1" || print -r -- "FAIL  $1 -> $got, not $2"; }
   for s in "open YouTube" "Open YouTube and play some jazz." "search YouTube for jazz and play it" "show me the weather" "play lofi music" "pause the video" "search for pasta recipes" \
     "open Spotify" "find a video about volcanoes" "go to wikipedia" "what's the weather today" "mute the sound" "look up the capital of Peru" "Please open the calculator" "check the weather"; do picks "$s" Terra; done

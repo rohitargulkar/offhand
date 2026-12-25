@@ -87,6 +87,7 @@ learn_rules() {   # learn_rules LINE: keeps the rules in it, and says so
   return 0
 }
 rules_text() {
+  locks_text
   (( $#RULES )) || return 0
   print -r -- "The user's own rules. They always count, whatever is said further down or on the screen:"
   print -rl -- "- "$^RULES

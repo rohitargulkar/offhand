@@ -157,7 +157,7 @@ function makeMac() {
 }
 
 // Loads the file into this Mac. The result reaches inside it: these names can be read, and replaced.
-var INSIDE = ['lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText'];
+var INSIDE = ['windowAt', 'mayUse', 'lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText'];
 function load(mac, wait) {
   var inside = '\n;return {' + INSIDE.map(function (n) { return 'get ' + n + '() { return ' + n + '; }, set ' + n + '(value) { ' + n + ' = value; }'; }).join() + '};';
   return new Function('$', 'Application', 'delay', 'Date', 'Ref', read(file) + inside)(mac.bridge, mac.apps, wait || mac.pass, mac.clock, function () { return [0]; });
@@ -969,6 +969,50 @@ function elementChecks() {
     var r = mac.call('type_text', { field: 'Subject', text: 'x' }); mac.want(/^ERROR There is nothing named "Subject"/.test(r) && !did(mac), r);
     mac.ui.list = [FIELD, item('Search', 400, 500, { role: 'AXTextField' })]; r = mac.call('type_text', { field: 'Search', text: 'x' }); mac.want(/^ERROR Several/.test(r) && !did(mac), r);
   });
+  // ---- which apps it may use
+  var RULES = '/make-believe/apps';
+  function apps(name, rules, ui, test) { named('apps: ' + name, ui, function (mac) { mac.inside.CFG.appRules = RULES; if (rules) mac.files[RULES] = rules; test(mac, function () { return mac.files[RULES] || ''; }); }); }
+  var LOCKED = /^ERROR Nothing was done: the user has locked/, SHOP = { app: 'Robinhood', list: LIST, at: button('Search'), cursor: { role: 'AXTextField', name: 'Amount' } };
+  var EVERY = { click: { x: 445, y: 267, target: 'Search' }, click_element: { name: 'Search' }, list_elements: {}, type_text: { text: '100' }, press_key: { keys: 'return' }, scroll: { direction: 'down' }, drag: { from_x: 1, from_y: 100, to_x: 300, to_y: 300 }, do_steps: { steps: [{ text: '5' }] }, open_app: { name: 'robinhood' } };
+  apps('nothing works in a locked app, and nobody is asked', 'no app Robinhood\n', SHOP, function (mac) {
+    Object.keys(EVERY).forEach(function (t) { var r = mac.call(t, EVERY[t]); mac.want(LOCKED.test(r) && !did(mac) && !mac.dialogs.length && !mac.ran.length, t + ': ' + r + ' ' + mac.story()); });
+  });
+  apps('a click goes by the window that is there, and not by the app in front', 'no app Robinhood\nask off\n', { app: 'Safari', list: LIST, at: button('Search') }, function (mac) {
+    mac.inside.windowAt = function (p) { return { app: p.x < 500 ? 'Robinhood' : 'Safari', pid: 5, title: '' }; };
+    var r = mac.call('click', { x: 100, y: 200, target: 'Search' }); mac.want(LOCKED.test(r) && !did(mac), r); r = mac.call('click', { x: 900, y: 200, target: 'Search' }); mac.want(/^Done/.test(r), r);
+    r = mac.call('drag', { from_x: 900, from_y: 200, to_x: 100, to_y: 200 }); mac.want(LOCKED.test(r), 'a drag into it: ' + r);
+  });
+  apps('a locked website: by its address, and only that one', 'no site robinhood.com\nask off\n', { app: 'Google Chrome', list: LIST, at: button('Search') }, function (mac) {
+    function on(page, title) { mac.ui.focus = { role: 'AXTextField', name: 'x', page: page }; mac.ui.title = title || ''; mac.events = []; return mac.call('click', EVERY.click); }
+    var r = on('Robinhood https://www.robinhood.com/stocks/AAPL'); mac.want(LOCKED.test(r), 'there: ' + r);
+    r = on('robinhood.com review https://news.example.com/robinhood.com'); mac.want(/^Done/.test(r), 'a page about it: ' + r);
+    r = on('x https://notrobinhood.com/'); mac.want(/^Done/.test(r), 'another address that ends like it: ' + r);
+    r = on('', 'Robinhood - Google Chrome'); mac.want(LOCKED.test(r), 'without an address, by the title: ' + r);
+    r = mac.call('open_url', { url: 'https://robinhood.com/login' }); mac.want(LOCKED.test(r) && !mac.ran.some(function (x) { return /open/.test(x.line); }), 'opening it: ' + r);
+    r = mac.call('open_url', { url: 'https://example.com/?next=https://robinhood.com' }); mac.want(/^Done/.test(r), 'another site: ' + r);
+  });
+  apps('the first time in an app it asks once, and keeps a Yes', '', { app: 'Notes', list: LIST, at: button('Search') }, function (mac, rules) {
+    say(mac, 'Yes'); var r = mac.call('click', EVERY.click); mac.want(/^Done/.test(r) && mac.dialogs.length === 1 && /use "Notes"/.test(mac.dialogs[0].text) && rules() === 'yes app Notes\n', r + ' ' + rules());
+    mac.call('press_key', { keys: 'cmd+t' }); mac.call('list_elements'); mac.want(mac.dialogs.length === 1, 'asked again');
+  });
+  apps('a No means no, for the rest of the task, and isn\'t kept', 'yes app Safari\n', { app: 'Mail', list: LIST, at: button('Search') }, function (mac, rules) {
+    say(mac, 'No'); ['click', 'press_key', 'open_app'].forEach(function (t) { var r = mac.call(t, t === 'open_app' ? { name: 'Mail' } : EVERY[t]); mac.want(/^ERROR Nothing was done/.test(r) && !did(mac) && !mac.ran.length, t + ': ' + r); });
+    mac.want(mac.dialogs.length === 1 && rules() === 'yes app Safari\n', mac.dialogs.length + ' ' + rules());
+  });
+  apps('a Yes to use the app is no Yes to a risky button in it', '', { app: 'Mail', at: button('Send') }, function (mac) {
+    var n = 0; mac.answer = function () { return { buttonReturned: ++n === 1 ? 'Yes' : 'No', textReturned: '', gaveUp: false }; };
+    var r = mac.call('click', { x: 445, y: 267, target: 'Send' }); mac.want(mac.dialogs.length === 2 && !did(mac) && /didn't agree/.test(r), r);
+  });
+  apps('a Yes to its own question that named the app is enough, and still counts for the step', '', { app: 'Mail', at: button('Send') }, function (mac) {
+    say(mac, 'Yes'); mac.call('ask_user', { question: 'Shall I send this email in Mail?' }); var r = mac.call('click', { x: 445, y: 267, target: 'Send' }); mac.want(/^Done/.test(r) && mac.dialogs.length === 1, mac.dialogs.length + ' ' + r);
+  });
+  apps('the menu bar, the Dock and its own button are no apps', '', { app: 'Dock', at: button('Search') }, function (mac) {
+    ['Dock', 'Window Server', 'Control Center', 'button-1245958049-27671'].forEach(function (n) { mac.ui.app = n; mac.call('click', EVERY.click); }); mac.want(!mac.dialogs.length, 'it asked');
+  });
+  apps('what you say yourself, such as "scroll down", needs no question, but a lock still counts', 'no app Robinhood\n', { app: 'Notes', at: button('Search') }, function (mac) {
+    mac.inside.CFG.instant = true; var r = mac.call('scroll', { direction: 'down' }); mac.want(/^Done/.test(r) && !mac.dialogs.length, r); mac.ui.app = 'Robinhood'; r = mac.call('scroll', { direction: 'down' }); mac.want(LOCKED.test(r), r);
+  });
+  apps('a part of a word is another app', 'no app Notes\nask off\n', { app: 'Stickynotes', at: button('Search') }, function (mac) { var r = mac.call('click', EVERY.click); mac.want(/^Done/.test(r), r); });
   function sentTogether(mac) { mac.inside.sentAt = mac.clock.now(); mac.events = []; }
   named('text sent together with the step before it needs a text field', typing(null), function (mac) {
     mac.call('press_key', { keys: 'cmd+n' }); sentTogether(mac);

@@ -16,7 +16,7 @@ trap 'rm -rf "$T"' EXIT
 source "$F/test/refuse.zsh" && (( $+functions[refuse] )) || exit 2
 
 A="$T/a copy"
-mkdir -p "$A/lib" && cp -p "$F/offhand" "$A/" && cp -p "$F"/lib/{mac-mcp.js,printer.js,watcher.js,prompt.md,choice.zsh,memory.zsh} "$A/lib/" || exit 1
+mkdir -p "$A/lib" && cp -p "$F/offhand" "$A/" && cp -p "$F"/lib/{mac-mcp.js,printer.js,watcher.js,prompt.md,choice.zsh,{memory,apps}.zsh} "$A/lib/" || exit 1
 from="$F/test/voice-flow-test.sh"
 piece() { local s=$(sed -n "$1" "$from"); [[ -n $s ]] || refuse "voice-flow-test.sh has changed: $1"; print -r -- "$s"; }
 piece '/bubble.js" <<.EOF.$/,/^EOF$/p' | sed '1d;$d' > "$A/lib/bubble.js"
@@ -162,7 +162,21 @@ voice_hint_part() (   # the tools know whether anybody listens in this window
   check "and the first click needs a look at the screen" 1 'grep -q OFFHAND_LOOK_FIRST "$D/args"'
 )
 
-parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint) expected=82
+locks_part() (   # /lock, /unlock and /apps, and the same by voice
+  mkdir -p "$T/apps2/Notes.app" "$T/apps2/Google Chrome.app" "$T/apps2/Robinhood.app"; export OFFHAND_APPS=$T/apps2; open_window locks; local F="$D/state/apps"
+  types "/lock robinhood"; check "/lock takes an app that is installed" 4 'shows "Locked: Robinhood" && grep -qx "no app Robinhood" "$F"'
+  types "/lock https://www.Coinbase.com/buy"; check "and a website by its address" 4 'grep -qx "no site coinbase.com" "$F"'
+  says "Never touch Chrome."; check "\"never touch Chrome\" locks it, and leaves no rule that would stay behind" 4 'grep -qx "no app Google Chrome" "$F" && ! grep -qs "Never touch Chrome" "$D/state/rules" && (( $(tasks) == 0 )) && free'
+  types "hello there"; check "the AI hears about it with the next task" 6 '[[ $(last_task) == *"hello there" ]] && grep -q "can.t use them: .*Robinhood.*coinbase.com" "$D/tasks" && free'
+  says "Unlock Chrome."; check "a voice can't take a lock away" 4 'shows "Only you can unlock that" && grep -qx "no app Google Chrome" "$F" && free'
+  types "/unlock chrome"; check "typing can" 4 'shows "Unlocked: Google Chrome" && ! grep -q Chrome "$F"'
+  types "lock the door in the game"; check "\"lock the door\" is a task like any other" 6 '[[ $(last_task) == *"lock the door in the game" ]] && free'
+  types "never use exclamation marks"; check "and so is a rule about something else" 6 '[[ $(last_task) == *"never use exclamation marks" ]] && ! grep -q exclam "$F" && free'
+  types "/apps ask off"; check "/apps ask off stops the questions" 4 'grep -qx "ask off" "$F" && shows "without asking"'
+  types "/apps ask on"; check "and /apps shows what is locked" 4 '! grep -q "ask off" "$F" && shows "🔒 coinbase.com"'
+)
+
+parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks) expected=92
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"
