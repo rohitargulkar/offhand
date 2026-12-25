@@ -157,7 +157,7 @@ function makeMac() {
 }
 
 // Loads the file into this Mac. The result reaches inside it: these names can be read, and replaced.
-var INSIDE = ['windowAt', 'mayUse', 'lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText'];
+var INSIDE = ['bg', 'wasIn', 'appWindows', 'helperSays', 'toBackground', 'usersPid', 'windowAt', 'mayUse', 'lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText'];
 function load(mac, wait) {
   var inside = '\n;return {' + INSIDE.map(function (n) { return 'get ' + n + '() { return ' + n + '; }, set ' + n + '(value) { ' + n + ' = value; }'; }).join() + '};';
   return new Function('$', 'Application', 'delay', 'Date', 'Ref', read(file) + inside)(mac.bridge, mac.apps, wait || mac.pass, mac.clock, function () { return [0]; });
@@ -1013,6 +1013,51 @@ function elementChecks() {
     mac.inside.CFG.instant = true; var r = mac.call('scroll', { direction: 'down' }); mac.want(/^Done/.test(r) && !mac.dialogs.length, r); mac.ui.app = 'Robinhood'; r = mac.call('scroll', { direction: 'down' }); mac.want(LOCKED.test(r), r);
   });
   apps('a part of a word is another app', 'no app Notes\nask off\n', { app: 'Stickynotes', at: button('Search') }, function (mac) { var r = mac.call('click', EVERY.click); mac.want(/^Done/.test(r), r); });
+  // ---- working in a window in the background
+  function behind(name, ui, test) { named('background: ' + name, Object.assign({}, ui), function (mac) {
+    var inside = mac.inside, whole = inside.screen; inside.screen = function () { return inside.bg ? { w: inside.bg.w, h: inside.bg.h } : whole(); }; mac.sent = []; mac.win = { app: 'Notes', pid: 77, id: 9, title: 'My notes', x: 300, y: 100, w: 800, h: 500, seen: true };
+    inside.frontWindow = function () { return inside.bg ? { app: inside.bg.app, pid: inside.bg.pid, title: inside.bg.title } : { app: ui.app || 'Safari', pid: FRONT_APP, title: '' }; };
+    inside.CFG.background = '/make-believe/background'; inside.appWindows = function () { return mac.win ? [JSON.parse(JSON.stringify(mac.win))] : []; };
+    inside.usersPid = function () { return FRONT_APP; }; inside.helperSays = function (args, text) { mac.sent.push(args.join(' ') + (text === undefined ? '' : ' "' + text + '"')); return mac.says || { sent: 1, done: 'text' }; };
+    inside.TOOLS.push({ name: 'background', run: inside.toBackground }); test(mac);
+  }); }
+  var NOTES = { list: [item('New Note', 500, 300)], at: { chain: [{ role: 'AXButton', name: 'New Note' }], window: 'My notes' }, cursor: { role: 'AXTextArea', name: 'Text', window: 'My notes', x: 1, y: 1 }, focus: { role: 'AXTextArea', name: 'Text', window: 'My notes' } };
+  function noMouse(mac) { return !mac.events.length; }
+  behind('a click goes to the right place in that window, and the mouse stays where it is', NOTES, function (mac) {
+    var r = mac.call('background', { app: 'Notes' }); mac.want(/only the window of Notes/.test(r) && mac.inside.bg.id === 9, r);
+    r = mac.call('click', { x: 400, y: 250, target: 'New Note' }); mac.want(/^Done/.test(r) && mac.sent[0] === 'click 77 9 700 350 left 1 0' && noMouse(mac), mac.sent + ' ' + r);
+    r = mac.call('scroll', { direction: 'down', amount: 3 }); mac.want(/^scroll 77 9 700 350 0 -6$/.test(mac.sent[1]) && noMouse(mac), mac.sent[1]);
+    r = mac.call('type_text', { text: 'milk' }); mac.want(mac.sent[2] === 'text 77 "milk"' && noMouse(mac) && mac.clipboard === 'the user\'s', mac.sent[2] + ' ' + r);
+    mac.call('press_key', { keys: 'cmd+n' }); mac.want(mac.events.length && mac.events.every(function (e) { return e.to === 77; }), 'keys go only to that app');
+  });
+  behind('you can go on using the Mac, but not the same app', NOTES, function (mac) {
+    mac.call('background', { app: 'Notes' }); mac.pass(1); for (var t = 1; t < 30; t += 0.1) mac.at(t, function () { mac.userMouse = mac.now; }); var t0 = mac.now;
+    var r = mac.call('click', { x: 400, y: 250, target: 'New Note' }); mac.want(/^Done/.test(r) && mac.now - t0 < 3, 'it waited although you use another app: ' + r);
+    mac.inside.usersPid = function () { return 77; }; t0 = mac.now; r = mac.call('click', { x: 400, y: 250, target: 'New Note' }); mac.want(mac.now > 30, 'it didn\'t wait while you use the same app');
+  });
+  behind('risky buttons, locked apps and stops count there as well', Object.assign({}, NOTES, { at: { chain: [{ role: 'AXButton', name: 'Delete' }], window: 'My notes' } }), function (mac) {
+    mac.call('background', { app: 'Notes' }); say(mac, 'No'); var r = mac.call('click', { x: 400, y: 250, target: 'Delete' }); mac.want(mac.dialogs.length === 1 && !mac.sent.length, r);
+    mac.files[STOP] = 'Esc held down'; r = mac.call('click', { x: 400, y: 250, target: 'x' }); mac.want(STOPPED.test(r) && !mac.sent.length, r);
+    var m = makeMac(); loadTools(m); m.inside.CFG.appRules = RULES; m.files[RULES] = 'no app Notes\n'; m.inside.TOOLS.push({ name: 'background', run: m.inside.toBackground }); r = m.call('background', { app: 'Notes' }); mac.want(LOCKED.test(r) && !m.inside.bg, r);
+  });
+  behind('if another window of the app is in the way, nothing is done', NOTES, function (mac) {
+    mac.call('background', { app: 'Notes' }); mac.ui.at = { chain: [{ role: 'AXButton', name: 'OK' }], window: 'Settings' }; mac.ui.cursor = { role: 'AXTextField', name: 'x', window: 'Settings' };
+    var r = mac.call('click', { x: 400, y: 250, target: 'OK' }); mac.want(/^ERROR Nothing was clicked: another window/.test(r) && !mac.sent.length, r);
+    r = mac.call('type_text', { text: 'milk' }); mac.want(/^(ERROR|Nothing was done)/.test(r) && !mac.sent.length, r); mac.pass(3); r = mac.call('press_key', { keys: 'cmd+n' }); mac.want(/^ERROR Nothing was typed/.test(r) && noMouse(mac), r);
+  });
+  behind('if the window is moved or closed, it looks again first', NOTES, function (mac) {
+    mac.call('background', { app: 'Notes' }); mac.win.x = 350; var r = mac.call('click', { x: 400, y: 250, target: 'New Note' }); mac.want(/has just been moved/.test(r) && !mac.sent.length, r);
+    mac.pass(3); r = mac.call('click', { x: 400, y: 250, target: 'New Note' }); mac.want(/ 750 350 /.test(mac.sent[0]), 'then at the new place: ' + mac.sent); mac.win = null; mac.pass(3); mac.sent = [];
+    r = mac.call('click', { x: 400, y: 250, target: 'New Note' }); mac.want(/is closed or can't be seen/.test(r) && !mac.sent.length && !mac.inside.bg && noMouse(mac), r);
+  });
+  behind('the next task begins with the whole screen, and says so before anything is typed', NOTES, function (mac) {
+    mac.inside.wasIn = 'Notes'; var r = mac.call('type_text', { text: 'milk' }); mac.want(/^ERROR Nothing was done: this is a new task/.test(r) && noMouse(mac) && !mac.sent.length, r);
+    mac.pass(3); r = mac.call('press_key', { keys: 'cmd+t' }); mac.want(/^Done/.test(r), 'only once: ' + r);
+  });
+  behind('what doesn\'t work there says so, and does nothing on the screen in front', NOTES, function (mac) {
+    mac.call('background', { app: 'Notes' }); [['drag', { from_x: 1, from_y: 100, to_x: 300, to_y: 300 }], ['move_mouse', { x: 5, y: 50 }], ['open_app', { name: 'Safari' }]].forEach(function (t) { var r = mac.call(t[0], t[1]); mac.want(/^ERROR/.test(r) && noMouse(mac) && !mac.ran.length, t[0] + ': ' + r); });
+    mac.says = { error: 'macos' }; var r = mac.call('click', { x: 400, y: 250, target: 'New Note' }); mac.want(/^ERROR This version of macOS no longer/.test(r) && noMouse(mac), r);
+  });
   function sentTogether(mac) { mac.inside.sentAt = mac.clock.now(); mac.events = []; }
   named('text sent together with the step before it needs a text field', typing(null), function (mac) {
     mac.call('press_key', { keys: 'cmd+n' }); sentTogether(mac);

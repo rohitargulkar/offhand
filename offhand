@@ -85,6 +85,7 @@ In interactive mode you can also talk, in any app, even while a task is running:
 Just "stop", "cancel" or "never mind" stops the task.
 Some simple commands work at once, without the AI: "scroll down", "again", "open Safari", "open YouTube", and by voice also "next tab",
 "new tab", "zoom in" and "go back".
+/background on lets Offhand work in a window behind the others while you do something else (an experiment).
 /lock Robinhood or /lock robinhood.com: Offhand can't use that app or website any more ("never touch Robinhood" does the same).
 /unlock takes it back, but only typed. /apps shows which apps it may use; it asks before it uses one for the first time.
 /usage shows what this window has used of your plan so far, and /speed how long each kind of action takes. After 40 steps in one task, or 300 in one
@@ -198,6 +199,7 @@ mcp_env_pairs() {   # NAME=VALUE lines for the tool server's environment
   print -r -- "OFFHAND_STATE=$STATE"
   print -r -- "OFFHAND_TIMES=$STATE/times"   # for /speed
   print -r -- "OFFHAND_LOOK_FIRST=1"
+  [[ -z $fake_screen && -e $STATE/background ]] && print -r -- "OFFHAND_BACKGROUND=$LIB/background"   # /background on
   [[ -n ${OFFHAND_SHARE:-} ]] && print -r -- "OFFHAND_SHARE=$OFFHAND_SHARE"
   [[ -n $LISTENER ]] || print -r -- "OFFHAND_NO_VOICE=1"   # a question then doesn't suggest to speak the answer
   print -r -- "OFFHAND_MAX_W=$1"
@@ -550,6 +552,17 @@ stopped_before() {   # did you stop when this task was already on its way? Then 
 bare_word() {   # "Never mind." -> nevermind. Dictation adds capitals and a full stop.
   local w=${(L)${1//[[:space:]]/}}
   print -rn -- "${w%[.!?]}"
+}
+set_background() {   # /background [on|off]: may the AI work in a window that isn't in front? An experiment, so it is off until you want it.
+  case ${(L)${1//[[:space:]]/}} in
+    on) mkdir -p "$STATE" && : > "$STATE/background" || return 1
+        say "Background: on, as an experiment. Say for example: \"in the background, search my Notes for the shopping list\". You can go on using other apps meanwhile."
+        say "${c_dim}Some apps ignore clicks in the background. Offhand then says so. The first time takes a few seconds to prepare.${c_off}"
+        { OFFHAND_STATE=$STATE "$LIB/background" --prepare < /dev/null > /dev/null 2>&1 &! } ;;
+    off) rm -f "$STATE/background"; say "Background: off. Offhand works on the screen in front of you, as usual." ;;
+    "") [[ -e $STATE/background ]] && say "Background: on. /background off switches it off." || say "Background: off. /background on lets Offhand work in a window behind the others while you do something else. It is an experiment." ;;
+    *) say "Like this: /background on, or /background off."; return 2 ;;
+  esac
 }
 show_speed() {   # /speed: how long the actions take, from the file that lib/mac-mcp.js keeps
   [[ -s $STATE/times ]] || { say "There is nothing to show yet. Give a task on the Mac first."; return 0; }
@@ -1007,6 +1020,7 @@ repl() {
       /gptfresh|/claudefresh) switch_brain ${${word#/}%fresh} fresh; continue ;;
       /usage) show_usage; continue ;;
       /speed) show_speed; continue ;;
+      /background*) (( SPOKEN )) || set_background "${line#*[bB]ackground}"; continue ;;
       /apps*) (( SPOKEN )) || set_apps "${line#*[aA]pps}"; continue ;;
       /unlock*) (( SPOKEN )) || unlock_it "${line#*[uU]nlock}"; continue ;;
       /lock*) (( SPOKEN )) || { lock_it "${line#*[lL]ock}" && NOTE+=$LOCKED_NOTE; }; continue ;;

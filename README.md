@@ -210,6 +210,8 @@ offhand (zsh launcher)
  │                               └─ lib/mac-mcp.js  MCP server: screenshot, click, type_text, press_key,
  │                                                  scroll, drag, open_app, open_url, zoom, wait, ask_user
  ├─ lib/choice.zsh   which model and effort a task gets
+ ├─ lib/apps.zsh     which apps and websites it may use: /lock, /unlock, /apps
+ ├─ lib/background   clicks and types in a window behind the others (lib/background.swift), only after /background on
  ├─ lib/memory.zsh   what goes along when the AI, the model or the conversation changes, and your rules
  ├─ lib/printer.js   turns the AI's event stream into the live log you see
  ├─ lib/bubble.js  cuts what the AI says into pieces for the bubble beside the button
@@ -222,6 +224,12 @@ offhand (zsh launcher)
 ```
 
 **The safety check.** The AI is told to ask before anything hard to undo. The tools also check by themselves: a click on a button such as "Send", "Delete" or "Pay", "Continue" on a checkout page, Return in a chat or in Terminal, a shortcut that deletes, or a switch in System Settings needs your Yes, whatever the AI thinks. A Yes to the AI's own question counts for one such step, within two minutes. Offhand never types into password or code fields, never types card numbers, and refuses some destructive Terminal commands completely. It goes by English words on the screen, so it can miss things: it is a second line of defence, not a guarantee.
+
+**Which apps it may use.** The first time that Offhand wants to use an app, it asks you, and a Yes counts from then on. `/lock Robinhood` or `/lock robinhood.com` locks an app or a website, and so does saying "never touch Robinhood". The tools enforce that before every action, whatever the AI has read or been told. It can still see a locked app if its window is on your screen. A voice can lock, but only typing `/unlock` takes a lock away. `/apps` shows the list, and `/apps ask off` stops the questions.
+
+**In the background (an experiment, off at first).** After `/background on`, you can say "in the background, ...": Offhand then works in one window that may be behind the others, while you use another app. All checks count there as well. It waits only if you use the same app. There is no dragging and no menu bar, and some apps ignore such clicks. macOS has no official way to do this, so an update can end it. `./test/background-live-test.sh` shows whether it works on your Mac.
+
+**Pasting.** Text goes through your clipboard. Offhand notices when the app has taken it, and gives you your clipboard back right after that. If no app takes it, the AI hears that, and doesn't press Return.
 
 **Speed.** As soon as you begin to speak, or to type into the round button, Claude's program starts and waits for your words. After an action, Offhand looks at the screen until it holds still, and the last look is also the picture for the AI. The checks before an action run side by side. An app counts as open as soon as it is in front. The AI may send two steps together if the second is certain; if the first doesn't work, the second isn't done. `/speed` shows how long each kind of action takes, from the file `~/.offhand/times`, which says nothing about what you did. The time that you take to answer a question isn't counted.
 

@@ -1,0 +1,36 @@
+# 5 quick tests: pasting, the app lock and the background (about 6 minutes)
+
+Right-click the round button, choose **Quit Offhand**, and start it again as described at the end.
+
+## 1. Pasting
+
+1. Copy a sentence of your own somewhere (Cmd+C).
+2. Type: `Open Notes, make a new note and write a shopping list with five things`
+3. It should ask once whether it may use Notes. Click **Yes**.
+4. The list should be right, with nothing of your own sentence in it. Then press Cmd+V somewhere: your sentence should still be there.
+
+## 2. The lock
+
+1. Type `/lock` and the name of your trading app or its website, for example `/lock robinhood.com`.
+2. Open it yourself, and type: `Click on the search field`. It should say that this is locked, and do nothing.
+3. `/apps` shows what is locked.
+
+## 3. Does the background work on this Mac?
+
+Run this in Terminal. It opens a small window behind the others, and doesn't touch your mouse:
+
+```bash
+~/offhand-more/test/background-live-test.sh
+```
+
+If a line says FAIL, show it to Claude, and skip the rest.
+
+## 4. The background with a real app
+
+1. Type `/background on`. Open Notes, and then put another window in front of it.
+2. Type: `In the background, make a new note in Notes and write hello`
+3. Go on using your Mac meanwhile. Notes should stay behind, your mouse should stay yours, and the note should be there at the end.
+
+## 5. Speed
+
+After a few normal tasks, type `/speed`. "checking" and "doing" should be lower than before for clicks and typing.
