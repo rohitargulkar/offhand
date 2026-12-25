@@ -129,7 +129,7 @@ load_memory() {
 wants_before() {   # wants_before LINE: does your first task belong to the conversation from before the restart?
   [[ $(plain_words "$1") =~ '^(carry on|continue|go on|keep going|resume)( (with|from) .+| where we (left off|stopped))?$' ]] || refers_back "$1"
 }
-ago() { local -i m='(EPOCHSECONDS - $1) / 60'; (( m < 60 )) && print -r -- "$m minutes ago" || print -r -- "$(( m / 60 )) hours ago"; }
+ago() { local -i m=$(( (EPOCHSECONDS - $1) / 60 )); (( m < 60 )) && print -r -- "$m minutes ago" || print -r -- "$(( m / 60 )) hours ago"; }
 
 # Does the sentence only make sense together with what was said or done before? When in doubt, yes.
 refers_back() {
