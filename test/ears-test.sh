@@ -16,10 +16,11 @@ use strict; my $out = shift; my (@s, @under); srand 7;
 sub make { my ($k, $n, $a, $o) = @_; my $l = 0; map { my $t = ($_ + $o) / 16000; my $r = rand(2) - 1;
   $k eq 'hiss' ? $a * ($l += .3 * ($r - $l)) : $k eq 'hum' ? $a * (sin(377 * $t) + .5 * sin(754 * $t)) / 1.5 : $k eq 'tone' ? $a * sin(2765 * $t)
   : $k eq 'typing' ? ($_ % 2900 < 90 ? $a * $r * exp(-($_ % 2900) / 25) : 0) : $k eq 'bangs' ? $a * $r * exp(-($_ % 24000) / 1600)
+  : $k eq 'knocks' ? ($_ % 16000 < 1100 ? $a * $r : 0)
   : $k eq 'music' ? $a * (sin(6.2832 * (220, 277, 330, 440)[int($t * 4) % 4] * $t) + .5 * sin(6.2832 * (110, 82)[int($t) % 2] * $t)) * exp(-3 * ($t * 4 - int($t * 4))) : 0 } 0 .. $n - 1 }
 for (@ARGV) {
   if (/^\+(\w+):([\d.]+)$/) { push @under, [$1, $2] } elsif (/^(\w+):([\d.]+):?([\d.]*)$/) { push @s, make($1, int($2 * 16000), $3 || 0, scalar @s) }
-  else { open my $f, '<:raw', $_ or die "$_: $!"; local $/; my $d = <$f>; push @s, map { $_ / 32768 } unpack 's<*', substr($d, index($d, 'data') + 8) } }
+  else { my $by = s/@([\d.]+)$// ? $1 : 1; open my $f, '<:raw', $_ or die "$_: $!"; local $/; my $d = <$f>; push @s, map { $_ * $by / 32768 } unpack 's<*', substr($d, index($d, 'data') + 8) } }
 for (@under) { my @u = make($_->[0], scalar @s, $_->[1], 0); $s[$_] += $u[$_] for 0 .. $#s }
 my $c = $ENV{WIDE} || 1; if ($c > 1) { @s = map { my $v = $_; map { $v, map { (rand(2) - 1) * .2 } 2 .. $c } 1 .. 3 } @s }
 my $rate = $c > 1 ? 48000 : 16000; my $d = pack 's<*', map { my $v = int($_ * 32767); $v > 32767 ? 32767 : $v < -32768 ? -32768 : $v } @s;
@@ -77,6 +78,11 @@ sound two.wav weather.wav silence:2.3 undo.wav silence:3
 WIDE=9 sound wide.wav open.wav silence:3
 afconvert -f caff -d LEF32@44100 -c 2 undo.wav stereo.caf && afconvert -f WAVE -d LEI16@24000 yes.wav low.wav && mv stereo.caf stereo.wav
 sound gap.wav silence:4
+# How loud: FILE.wav@FACTOR. Someone in another room is far quieter than you. The voice of "say" reaches about 10 bars.
+sound far.wav open.wav@0.04 silence:3; sound hush.wav stop.wav@0.04 silence:1
+sound family.wav weather.wav@0.04 silence:3 undo.wav silence:3 think.wav@0.04 silence:3
+sound spikes.wav silence:1 +knocks:0.9; sound spikes.wav weather.wav@0.04 silence:3 +knocks:0.9
+sound partly.wav open.wav silence:0.4 undo.wav@0.08 silence:3
 sound hour.wav silence:1; /usr/bin/perl -e 'srand 3; my $d = pack "s<*", map { int(rand(20) - 10) } 1 .. 160000; print "RIFF", pack("V", 36 + 115200000), "WAVEfmt ", pack("VvvVVvv", 16, 1, 1, 16000, 32000, 2, 16), "data", pack("V", 115200000); print $d for 1 .. 360' > hour.wav
 
 wait
@@ -106,6 +112,12 @@ job hear two 4 3.5 '' two
 job hear whole 4 7.5 '' whole
 job hear idle 4 1.5 '' stop
 job hear song 4 1.5 'print working on' music
+job hear family 4 7 'print level 5' family
+job hear all 4 7 '' family
+job hear spikes 4 4 'print level 5' spikes
+job hear partly 4 4 'print level 5' partly
+job hear hush 1 1.5 'print level 5; print working on' hush
+job hear lower 4 3 'print level 5; print level 1' far
 wait
 
 want='prompt:Open Safari and search for the weather in Boston./'; is "a sentence becomes one prompt" pause
@@ -129,6 +141,12 @@ want=''; is "hiss, typing and bangs send nothing" noise1; is "hum, a tone and mu
 want='prompt:Open Safari and search for the weather in Boston./'; is "words over music are heard, and the prompt still ends" loud
 want='prompt:Open the calendar*hat do I have on Friday afternoon[.?]/'; is "so are two sentences" loud2
 want='sound:on/dropped:another app*/prompt:Open the calendar./prompt:Scroll down./stop:Stop./'; is "while another app plays, only the name or \"stop\" counts" other
+want='dropped:too quiet*/prompt:Undo that./dropped:too quiet*/'; is "a voice in the next room is ignored, yours isn't" family
+want='prompt:Open Safari*Boston./prompt:Undo that./prompt:Open Safari*cats./'; is "without the filter, all of it counts" all
+want='dropped:too quiet*/'; is "loud knocks don't make a far voice count" spikes
+want='prompt:Open Safari*ndo that./'; is "your quieter words stay, if the rest is loud enough" partly
+want='stop:Stop./'; is "a quiet \"stop\" still stops" hush
+want='prompt:Open Safari./'; is "a lower level counts at once" lower
 want='prompt:Yes./'; is "while muted it hears nothing, and forgets what came before" mute
 want='prompt:Open Safari./prompt:Undo that./prompt:Yes./'; is "9 channels, stereo and other sample rates work, also one after another" wide
 

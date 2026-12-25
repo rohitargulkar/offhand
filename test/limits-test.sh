@@ -4,8 +4,8 @@
 # those files at all (lib/listen.js, lib/ears, ...), and is started with --no-voice. It shows no window either: in place
 # of the captions there is a script that only writes them down. The screen is a file, and no action is ever done.
 # The checks themselves are shared with voice-flow-test.sh, which also needs the listener.
-#   limits-test.sh [PART...]     all parts by default: just_before limits afresh review one_at_a_time race
-#                                  fresh fresh_gpt voice_hint
+#   limits-test.sh [PART...]     all parts by default: just_before limits afresh review instant spoken_yes
+#                                  one_at_a_time race fresh fresh_gpt voice_hint
 emulate -R zsh
 setopt null_glob no_bg_nice extended_glob
 zmodload zsh/datetime || exit 1
@@ -16,7 +16,7 @@ trap 'rm -rf "$T"' EXIT
 source "$F/test/refuse.zsh" && (( $+functions[refuse] )) || exit 2
 
 A="$T/a copy"
-mkdir -p "$A/lib" && cp -p "$F/freefall" "$A/" && cp -p "$F"/lib/{mac-mcp.js,printer.js,watcher.js,prompt.md} "$A/lib/" || exit 1
+mkdir -p "$A/lib" && cp -p "$F/freefall" "$A/" && cp -p "$F"/lib/{mac-mcp.js,printer.js,watcher.js,prompt.md,choice.zsh,memory.zsh} "$A/lib/" || exit 1
 from="$F/test/voice-flow-test.sh"
 piece() { local s=$(sed -n "$1" "$from"); [[ -n $s ]] || refuse "voice-flow-test.sh has changed: $1"; print -r -- "$s"; }
 piece '/captions.js" <<.EOF.$/,/^EOF$/p' | sed '1d;$d' > "$A/lib/captions.js"
@@ -51,8 +51,37 @@ review_part() (   # found by reading the code
   check "after Ctrl+C, words that were waiting don't start by themselves" 1 'free && [[ ! -e $RUN/voice-task ]] && ! grep -q "words that wait" "$D/tasks"'
   types "the steps"; within 6 '[[ $(last_task) == *"the steps" ]] && ! free'; types "continue"; within 8 '(( $(grep -c "Paused to save" "$D/out") == 2 )) && free'; sleep 0.6
   check "a \"continue\" typed before a pause doesn't count" 1 'free && [[ $(last_task) == *"the steps" ]]'
-  types "/gpt"; check "with the other AI, it says that your rules are gone" 4 'shows "this AI doesn'\''t know what you said before, including any rules"'
+  types "/gpt"; check "with the other AI, it says that the conversation comes along" 4 'shows "ChatGPT gets what was said so far, without the pictures."'
   exec 3>&-; check "nothing is left running" 6 'gone $WINDOW && ! pgrep -f "$D/state" > /dev/null'
+)
+
+instant_part() (   # simple commands without the AI. The tools are in dry-run mode and only write down what they would do.
+  mkdir -p "$T/apps/Notes.app" "$T/apps/Google Chrome.app"; export FREEFALL_APPS=$T/apps; INSTANT=1 open_window instant
+  dry() { grep -o "DRY .*" "$RUN/actions.log" 2>/dev/null; }
+  types "Scroll down"; check "\"scroll down\" works at once, without the AI" 5 'shows "⚡ Scrolled down." && dry | grep -q "scroll down x5" && free && (( $(tasks) == 0 ))'
+  types "again"; check "\"again\" does the same again" 5 'shows "⚡ Scrolled again." && (( $(dry | grep -c "scroll down x5") == 2 )) && free'
+  says "Open Notes."; check "\"open Notes\" opens the app" 5 'dry | grep -qx "DRY open app Notes" && free'
+  types "open YouTube"; check "\"open YouTube\" opens the website, as there is no such app" 5 'dry | grep -qx "DRY open https://www.youtube.com" && free'
+  says "Next tab."; check "a spoken \"next tab\" presses the right keys" 5 'dry | grep -q "press ctrl+tab" && free'
+  check "none of this went to the AI" 1 '(( $(tasks) == 0 ))'
+  types "next tab"; check "typed, that goes to the AI: this window would get the keys" 6 '(( $(tasks) == 1 )) && [[ $(last_task) == *"next tab" ]] && free'
+  check "and the AI hears what was done without it" 1 '[[ $(last_task) == *"I also said \"Scroll down\" \"again\" \"Open Notes.\" \"open YouTube\" \"Next tab.\", and Freefall did that at once"* ]]'
+  types "scroll down and send it"; check "a longer sentence is a task for the AI, and it hears that only once" 6 '[[ $(last_task) == "scroll down and send it" ]] && free'
+  types "open the pod bay doors"; check "so is an app that isn't installed" 6 '[[ $(last_task) == "open the pod bay doors" ]] && free'
+  n=$(dry | wc -l); halts "Esc held down"; types "scroll up"; check "a stop just before it wins" 4 'shows "Stopped before it began" && free && (( $(dry | wc -l) == n ))'
+  sleep 0.5; types "wait here"; within 6 'shows "Working on it."'; n=$(tasks); says "Scroll down."
+  check "during a task, it belongs to that task" 6 '(( $(tasks) == n + 1 )) && [[ $(last_task) == *"Scroll down." ]]'
+)
+spoken_yes_part() (   # a yes that you say to a question in a dialog reaches the next tool server
+  open_window spoken_yes
+  types "ask me"; within 6 'shows "Working on it."'; says "Yes, please!"
+  check "a spoken yes is kept, with the question that it was about" 6 'grep -q "Delete \"report.pdf\"?" "$RUN/said-yes" && [[ $(head -1 "$RUN/said-yes") == <1700000000000-> ]]'
+  within 6 '(( $(tasks) == 2 )) && free'; types "hello"; check "it is gone with the next task" 6 '(( $(tasks) == 3 )) && [[ ! -e $RUN/said-yes ]] && free'
+  types "ask once more"; within 6 '(( $(grep -c "Working on it." "$D/out") == 2 ))'; sleep 0.2; halts "Esc held down" 700; says "Yes."; within 6 'shows "Stopped before it began"'; sleep 0.8
+  check "a stop takes a spoken yes back" 2 '[[ ! -e $RUN/said-yes ]] && free'; n=$(tasks); types "go on then"; within 6 '(( $(tasks) == n + 1 ))'
+  check "and the next task doesn't bring it again" 1 '[[ $(last_task) != *"spoken answer"* && $(last_task) == *"I had stopped you"* && ! -e $RUN/said-yes ]]'; within 6 free
+  types "ask again"; within 6 '(( $(grep -c "Working on it." "$D/out") == 3 ))'; says "Yes, but not the second one"
+  check "anything but a plain yes isn't" 6 '(( $(tasks) == n + 3 )) && [[ ! -e $RUN/said-yes ]]'
 )
 
 one_at_a_time_part() (   # two windows: only one may work, however the tasks were given
@@ -129,9 +158,10 @@ fresh_gpt_part() (   # the same with ChatGPT, whose program doesn't tell the siz
 voice_hint_part() (   # the tools know whether anybody listens in this window
   open_window voice_hint; types "hello"; within 6 '(( $(tasks) == 1 ))'
   check "without voice, a question doesn't suggest to speak" 2 'grep -qF "\"FREEFALL_NO_VOICE\":\"1\"" "$D/args"'
+  check "and the first click needs a look at the screen" 1 'grep -q FREEFALL_LOOK_FIRST "$D/args"'
 )
 
-parts=(just_before limits afresh review one_at_a_time race fresh fresh_gpt voice_hint) expected=63
+parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint) expected=81
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

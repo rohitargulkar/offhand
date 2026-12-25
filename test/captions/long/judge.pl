@@ -8,10 +8,11 @@ my $slack = 0.45;   # the window looks every 0.1 s, and nine of them run at once
 sub screen { map { my @f = split /\t/, $_, 3; $f[1] eq 'screen' ? [ @f[0, 2] ] : () } lines("$_[0]/timeline") }
 sub file { map { my @f = split /\t/, $_, 3; $f[1] eq 'file' ? [ @f[0, 2] ] : () } lines("$_[0]/timeline") }
 sub at { my ($c, $re) = @_; for (file($c)) { return $_->[0] if $_->[1] =~ $re } -1 }
+sub with { my ($mark, $c) = @_; $c =~ s/^(\(1\/\d+\) )?/($1 \/\/ '') . $mark/e; $c }   # the mark comes after the number
 # the captions of a text one after the other, each long enough and not much longer, starting at entry $i of the screen log
 sub plays { my ($name, $s, $i, $p, $first, $last) = @_; my $why;
   for my $k (0 .. $#$p) {
-    my $want = 'show ' . ($k ? '' : $first) . $p->[$k][1]; my $got = $s->[$i + $k][1] // 'nothing';
+    my $want = 'show ' . ($k ? $p->[$k][1] : with($first, $p->[$k][1])); my $got = $s->[$i + $k][1] // 'nothing';
     return check("$name: caption " . ($k + 1), 0, "got \"$got\", wanted \"$want\"") if $got ne $want;
     my $need = $p->[$k][0]; $need = 6 if $k == $#$p && $need < 6; next if $k == $#$p && !$last;
     my $up = ($s->[$i + $k + 1][0] // 0) - $s->[$i + $k][0];
@@ -20,7 +21,7 @@ sub plays { my ($name, $s, $i, $p, $first, $last) = @_; my $why;
   check("$name: every caption in order, each up for its reading time", !$why, $why);
 }
 my @s = screen('long');
-check('long: starts without the ✅, then with it', ($s[0][1] // '') eq 'show ' . $parts{long}[0][1] && ($s[1][1] // '') eq 'show ✅ ' . $parts{long}[0][1]);
+check('long: starts without the ✅, then with it', ($s[0][1] // '') eq 'show ' . $parts{long}[0][1] && ($s[1][1] // '') eq 'show ' . with('✅ ', $parts{long}[0][1]));
 plays('long', \@s, 1, $parts{long}, '✅ ', 1);
 check('long: then it goes away, and nothing else comes', @s == @{$parts{long}} + 2 && $s[-1][1] eq 'hide', scalar(@s) . ' entries');
 @s = grep { $_->[1] ne 'show ' . $parts{three}[0][1] } screen('oneshot');
@@ -46,7 +47,7 @@ check('final message known late: nothing starts again', @s == @{$parts{three}} +
 plays('note while working', \@s, 0, $parts{three}, '', 0);
 check('note while working: the last caption stays until Freefall ends', @s == @{$parts{three}} + 1 && $s[-1][1] eq 'hide' && $s[-1][0] > $t && $s[-1][0] - $t < 3, sprintf '%.1f s after', ($s[-1][0] // 0) - $t);
 @s = screen('wide'); my @n = map { (split /\t/)[2] } grep { /\tlines\t/ } lines('wide/log');
-my $all = join '', map { $_->[1] =~ /^show (?:✅ )?(.*)/ ? $1 : '' } @s;
+my $all = join '', map { $_->[1] =~ /^show (?:\(\d+\/\d+\) )?(?:✅ )?(.*)/ ? $1 : '' } @s;
 check('Japanese: every caption fits three lines', @n > 1 && !(grep { $_ > 3 } @n), "lines: @n");
 check('Japanese: nothing missing', length($all) == 12 * length('字幕は画面の下に出ます。長い文章は、読みやすいところで分けて、順番に見せます。'), length $all);
 check('Japanese: cut at the end of sentences', !(grep { $_->[1] =~ /^show/ && $_->[1] !~ /。$/ } @s));

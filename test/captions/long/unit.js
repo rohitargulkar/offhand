@@ -7,32 +7,25 @@ function check(what, got, want) {
 }
 function load(p) { return $.NSString.stringWithContentsOfFileEncodingError($(p), $.NSUTF8StringEncoding, null).js; }
 function run(argv) {
-  var dir = argv[0], cap = new Function(load(dir + '/captions.js') + '\nreturn { split: split, readingTime: readingTime, goesOn: goesOn };')();
-  var pr = new Function(load(dir + '/printer.js') + '\nreturn { plain: plain, short: short, finishedPart: finishedPart };')();
+  var dir = argv[0], cap = new Function(load(dir + '/captions.js') + '\nreturn { split: split, readingTime: readingTime, numbered: numbered, marked: marked };')();
+  var pr = new Function(load(dir + '/printer.js') + '\nreturn { plain: plain, short: short };')();
   function vis(s) { return s.replace(/\u00A0/g, '~').replace(/\n/g, ' / '); }
   function plain(what, md, want) { check('plain: ' + what, vis(pr.plain(md)), want); }
 
-  // While the AI is still writing: which part can be shown already?
-  function finished(what, s, want) { check('still writing: ' + what, pr.finishedPart(s), want); }
-  finished('no sentence is complete', 'I opened Safari and', '');
-  finished('it may go on after the dot', 'I opened Safari.', '');
-  finished('one is complete', 'I opened Safari. Then', 'I opened Safari.');
-  finished('two are', 'I opened Safari. It is slow! Now', 'I opened Safari. It is slow!');
-  finished('a paragraph is', 'I opened Safari.\n\nThe', 'I opened Safari.');
-  finished('titles, short forms and numbers end no sentence', 'I wrote to Dr. Smith at 9 a.m. on Dec. 28 about 3.5 kg', '');
-  finished('the number of a list item is no sentence', '1. Open', '');
-  finished('bold that is still open waits', 'Fine. **Read this. Then', 'Fine.');
-  finished('so does an open link', 'Fine. See [the list. Now', 'Fine.');
-  finished('and open code', 'Fine. Use `a. B', 'Fine.');
-  finished('a quotation is complete with its mark', 'It says \u201CWelcome.\u201D Now', 'It says \u201CWelcome.\u201D');
-  check('goes on: what comes after the captions that have been up', cap.goesOn('One two. Three four.', 'One two. Three\u00A0four. Five six.', ['One two.']), 'Three\u00A0four. Five six.');
-  check('goes on: nothing new', cap.goesOn('One two.', 'One two.', ['One two.']), '');
-  check('goes on: other words are a new text', cap.goesOn('One two.', 'One three.', ['One two.']), null);
-  check('goes on: so is anything when nothing is up', cap.goesOn('', 'One.', []), null);
-  var text = 'A parachute works by catching air. When it opens, it slows you down a lot. That is why you land softly. Modern ones look like wings, so you can steer them.';
-  for (var n = 1; n < text.length; n++) { // wherever the text is cut, no word is lost or shown twice
-    var start = pr.finishedPart(text.slice(0, n));
-    if (start) { var up = cap.split(start, 60).slice(0, 1); check('goes on: at ' + n, up.concat(cap.split(cap.goesOn(start, text, up), 60)).join(' '), text); }
+  // The numbers in front of the captions of a longer answer.
+  function numbers(what, text, limit, want) { check('numbers: ' + what, cap.numbered(text, limit).join(' | '), want); }
+  numbers('one caption has none', 'I opened Safari.', 167, 'I opened Safari.');
+  numbers('nothing at all', '', 167, '');
+  numbers('two', 'I opened Safari and looked around. Then I found the page you wanted.', 50, '(1/2) I opened Safari and looked around. | (2/2) Then I found the page you wanted.');
+  numbers('no room for one more number in the first try', 'aaaa bbbb cccc. dddd eeee ffff.', 31, 'aaaa bbbb cccc. dddd eeee ffff.');
+  check('numbers: a mark comes after the number', cap.marked('(1/2) Hello', '\u2705 ') + ' | ' + cap.marked('Hello', '\u2705 ') + ' | ' + cap.marked('(b) Hello', ''), '(1/2) \u2705 Hello | \u2705 Hello | (b) Hello');
+  for (var n = 1; n < 160; n++) { // from one caption to more than a hundred
+    var text = Array.from({ length: n }, function (_, i) { return 'This is sentence number ' + (i + 1) + ' of a long answer.'; }).join(' ');
+    var list = cap.numbered(text, 60), total = list.length;
+    var right = list.every(function (c, i) { return total === 1 ? !/^\(/.test(c) : c.indexOf('(' + (i + 1) + '/' + total + ') ') === 0; });
+    check('numbers: ' + n + ' sentences: each has its number and the right total', right, true);
+    check('numbers: ' + n + ' sentences: none is too long', list.every(function (c) { return c.length <= 60; }), true);
+    check('numbers: ' + n + ' sentences: nothing is missing', list.map(function (c) { return total === 1 ? c : c.replace(/^\(\d+\/\d+\) /, ''); }).join(' '), text);
   }
 
   plain('a short note stays as it is', 'Opening Safari', 'Opening Safari');

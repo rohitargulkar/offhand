@@ -1,9 +1,9 @@
 // Freefall's ears: listen the whole time, turn speech into text on this Mac, and notice when a prompt is complete.
-//   ears [--pause SECONDS] [--file AUDIO]...   listen until "quit"; with files, "hear" those instead of the microphone
+//   ears [--pause SECONDS] [--level BARS] [--file AUDIO]...   listen until "quit"; with files, "hear" those instead of the microphone
 //   ears --check                               say whether the speech model is here and the microphone is allowed
 //
 // lib/ears compiles and starts this. Hands-free mode talks to it, one command or event per line:
-//   commands  pause SECONDS, working on|off (only while a task runs is a stop word special), mute on|off, quit.
+//   commands  pause SECONDS, level BARS (what is quieter counts as background noise), working on|off (only while a task runs is a stop word special), mute on|off, quit.
 //             The end of the input also means quit, so the microphone never stays on after Freefall is gone.
 //   events    ready, words, prompt, stop, dropped, sound, problem, closed; a tab comes before the text.
 //
@@ -124,6 +124,10 @@ struct Background {
   private var levels: [Double] = [], oldest = 0
   private var x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0
 
+  /// How loud the latest block was, in bars from 0 to 15, like the input level in System Settings > Sound. Each is 4 dB, and
+  /// 15 is the loudest that a microphone can tell. (Apple doesn't say how its own bars are measured, so they may differ a little.)
+  private(set) var bars = 0.0
+
   mutating func standsOut(_ block: [Int16]) -> Bool {
     // Without what lies below 150 Hz: hum and rumble can be loud, but they aren't a voice.
     var sum = 0.0
@@ -133,6 +137,7 @@ struct Background {
       sum += y * y
     }
     let level = max(-80, 10 * log10(sum / Double(block.count) + 1e-12))
+    bars = min(15, max(0, (level + 60) / 4))
     // The background is as loud as the quietest moments of the last 10 seconds: between words there are some too.
     if levels.count < 200 { levels.append(level) } else { levels[oldest] = level; oldest = (oldest + 1) % 200 }
     let background = levels.count < 10 ? -65 : levels.sorted()[levels.count / 33]
@@ -303,7 +308,7 @@ final class Recogniser {
 actor Ears {
   private struct Phrase { var text: String, start: Double, end: Double, said: Double, sure: Double, cut: Bool }
 
-  private var pause: Double, working = false, muted = false
+  private var pause: Double, level: Double, working = false, muted = false
   private var background = Background()
   private var now = 0.0                           // seconds of sound so far: the clock for everything here
   private var voiceFrom = -9.0, voiceTo = -9.0    // the latest stretch of sound that stands out
@@ -317,7 +322,9 @@ actor Ears {
   private var stops = 0, shown = ""
   private var playing = false, played: [(from: Double, to: Double)] = []      // when other apps made sound
 
-  init(pause: Double) { self.pause = pause }
+  private var louds: [(at: Double, bars: Double)] = []        // the sound that stood out lately, and how loud it was
+
+  init(pause: Double, level: Double) { self.pause = pause; self.level = level }
 
   func start() async { prepare(); _ = await take(); prepare() }        // the first one also loads the model
 
@@ -325,6 +332,7 @@ actor Ears {
     let words = line.split(separator: " ").map(String.init)
     switch (words.first, words.last) {
     case ("pause", let seconds?): if let s = Double(seconds), s.isFinite { pause = min(max(s, 0.5), 10) }
+    case ("level", let bars?): if let b = Double(bars), b.isFinite { level = min(max(b, 0), 15) }
     case ("working", "on"): working = true
     case ("working", "off"): working = false
     case ("mute", "on"): muted = true; await settle(); forget(); early = []
@@ -421,6 +429,7 @@ actor Ears {
     now += length
     let loud = background.standsOut(block)
     if muted { return }
+    if loud { louds.append((now, background.bars)); if louds.count > 12000 { louds.removeFirst(6000) } }
     if loud { if now - voiceTo > 0.4 { voiceFrom = now - length }; voiceTo = now; peeked = false }
     if recogniser != nil { give(block) } else {
       early += block
@@ -521,7 +530,7 @@ actor Ears {
     // A second look may have found a stop word that these words don't have yet, and final words can briefly be fewer than
     // the guess before them: both are no change worth showing.
     if !all && found.stops < stops { return }
-    if text == shown || (!all && shown.hasPrefix(text)) || !isWord(text) || !allowed(text) { return }
+    if text == shown || (!all && shown.hasPrefix(text)) || !isWord(text) || !allowed(text) || !loudEnough() { return }
     shown = text
     events.send("words", text)
   }
@@ -535,11 +544,24 @@ actor Ears {
     return !doubtful || fits(name, text) != nil
   }
 
+  /// Was this said to Freefall, or somewhere in the background? What counts is the whole prompt: if a part of it is loud enough,
+  /// its quieter words count, too. A knock is loud, but too short.
+  private func loudEnough() -> Bool { level <= 0 || loudest() >= level }
+  /// The bars that it has reached twice for at least 0.15 seconds without a break. Knocks and clicks are shorter than that.
+  private func loudest() -> Double {
+    let from = (phrases.first?.start ?? max(voiceFrom, heardFrom)) - 0.3, to = (phrases.last?.end ?? now) + 0.3
+    let all = louds.filter { from <= $0.at && $0.at <= to }
+    let held = all.indices.dropFirst(2).filter { all[$0].at - all[$0 - 2].at < 0.12 }.map { min(all[$0].bars, all[$0 - 1].bars, all[$0 - 2].bars) }.sorted(by: >)
+    return held.count > 1 ? held[1] : 0
+  }
+
   private func finish() {
+    let loud = loudEnough(), bars = Int(loudest())
     let (text, _, stopped) = current()
     let sure = phrases.map(\.sure).reduce(0, +) / Double(phrases.count), ok = allowed(text)
     forget()
-    if !isWord(text) { return }                   // it was only "stop", which has been reported
+    if !isWord(text) { return }                   // it was only "stop", which has been reported, however quiet
+    if !loud { return events.send("dropped", "too quiet: \(bars) of 15 bars, and \(Int(level.rounded())) are needed") }
     if !ok { return events.send("dropped", "another app was playing sound, and it didn't begin with “Freefall”") }
     let prompt = capital(rest(text, after: fits(name, text) ?? 0))
     if !isWord(prompt) { return events.send("dropped", "only the name") }
@@ -549,7 +571,7 @@ actor Ears {
   }
 
   private func forget() {
-    phrases = []; guess = ""; shown = ""; stops = 0
+    phrases = []; guess = ""; shown = ""; stops = 0; louds = louds.filter { $0.at > now - 0.7 }
     if !playing { played = played.filter { $0.to > now } }
   }
 }
@@ -583,13 +605,14 @@ enum Input { case sound([Int16]), other(Bool), command(String) }
 
 @main struct Main {
   static func main() async {
-    var files: [String] = [], pause = 2.0, args = Array(CommandLine.arguments.dropFirst())
+    var files: [String] = [], pause = 2.0, level = 0.0, args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
       switch args.removeFirst() {
       case "--check": await check()
       case "--file" where !args.isEmpty: files.append(args.removeFirst())
       case "--pause" where !args.isEmpty: pause = min(max(Double(args.removeFirst()) ?? 2, 0.5), 10)
-      default: FileHandle.standardError.write(Data("usage: ears [--pause SECONDS] [--file AUDIO]... | --check\n".utf8)); exit(2)
+      case "--level" where !args.isEmpty: level = min(max(Double(args.removeFirst()) ?? 0, 0), 15)
+      default: FileHandle.standardError.write(Data("usage: ears [--pause SECONDS] [--level BARS] [--file AUDIO]... | --check\n".utf8)); exit(2)
       }
     }
     let (inputs, input) = AsyncStream<Input>.makeStream()
@@ -608,7 +631,7 @@ enum Input { case sound([Int16]), other(Bool), command(String) }
     }
 
     guard await hasModel() else { fail("The speech model for English isn't on this Mac, and hands-free mode needs it.") }
-    let ears = Ears(pause: pause)
+    let ears = Ears(pause: pause, level: level)
     await ears.start()
 
     if files.isEmpty {

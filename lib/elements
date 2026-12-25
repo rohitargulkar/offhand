@@ -1,0 +1,21 @@
+#!/bin/zsh
+# Starts lib/elements.swift, which reads the names of buttons and presses them. Compiles it first if it's new or changed.
+#   elements --prepare        only compile it        |  the other commands: see lib/elements.swift
+emulate -R zsh
+source=${0:A:h}/elements.swift state=${FREEFALL_STATE:-$HOME/.freefall}
+tools=${FREEFALL_EARS_TOOLS:-/Library/Developer/CommandLineTools}      # tests point this at an empty folder
+problem() { print -r -- '{"error":"'$1'"}'; exit 1; }
+# The program's name contains a checksum of its source, so an old one is never used after a change.
+program=$state/elements-$(/usr/bin/cksum < "$source" | /usr/bin/tr ' ' '-')
+if [[ ! -x $program ]]; then
+  # Without the tools, calling a compiler would make macOS open a window that offers to install them.
+  [[ -x $tools/usr/bin/swiftc && -d $tools/SDKs/MacOSX.sdk ]] || problem "no compiler"
+  mkdir -p "$state" && new=$(mktemp -d "$state/elements-new.XXXXXX") || problem "no folder"
+  trap 'rm -rf "$new"' EXIT; trap 'exit 1' INT TERM HUP
+  "$tools/usr/bin/swiftc" -sdk "$tools/SDKs/MacOSX.sdk" -parse-as-library -O "$source" -o "$new/elements" > "$new/errors" 2>&1 || problem "not compiled"
+  old=("$state"/elements-<->-<->(N))
+  mv -f "$new/elements" "$program" && rm -f -- ${old:#$program}
+  rm -rf "$new"; trap - EXIT INT TERM HUP
+fi
+[[ $1 == --prepare ]] && exit 0
+exec "$program" "$@"

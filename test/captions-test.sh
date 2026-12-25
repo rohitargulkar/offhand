@@ -21,7 +21,7 @@ part() {   # part NAME COMMAND...: passes if the command ends with "PASS" or "N 
 }
 part "answers become plain sentences and captions" osascript -l JavaScript long/unit.js "$F/lib"
 part "what the printer hands to the caption window" long/events.sh "$F/lib"
-part "an answer that the AI is still writing" long/grow.sh "$F/lib"
+part "a long answer: numbers, the right total, and nothing twice" long/grow.sh "$F/lib"
 part "whole tasks, from the prompt to the last caption" ./check.sh "$F" tasks
 if [[ $1 == --slow ]]; then
   part "long answers in the caption window, at real speed" long/play.sh "$F/lib" speed

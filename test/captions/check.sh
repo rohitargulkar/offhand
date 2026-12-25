@@ -11,8 +11,8 @@ rm -rf "$out"; mkdir -p "$out/app copy" || exit 1
 cp -p "$1/freefall" "$out/app copy/" && cp -Rp "$1/lib" "$out/app copy/" || exit 1
 perl "$here/see-through.pl" "$out/app copy/lib/captions.js" || { print "FAIL  couldn't prepare the caption window"; exit 1; }
 # What the launcher puts up at the start of each task. Until it has the new caption, it takes the old one down.
-start="live 🪂 On it…"
-grep -qF 'caption live "🪂 On it…"' "$1/freefall" || { start=hide; print 'note: this launcher starts a task with "hide", not with "🪂 On it…"'; }
+start="live 🪂 On it… Opus 5.6 · medium"
+grep -qF 'caption live "🪂 On it… $(now_label)"' "$1/freefall" || { start=hide; print 'note: this launcher starts a task with "hide", not with "🪂 On it…"'; }
 
 last=(); grep -qF '(( interactive )) && caption hide' "$1/freefall" && last=(hide)   # the newer launcher takes the caption down when you leave
 
@@ -80,7 +80,7 @@ window_part > "$out/window.problems" 2>&1 & one_shot_part > "$out/one-shot.probl
 wait
 {
   judge window wanted_window; judge_window_extras
-  judge one-shot wanted_one_shot; judge one-shot-gpt wanted_one_shot
+  judge one-shot wanted_one_shot; start="live 🪂 On it… Sol · medium"; judge one-shot-gpt wanted_one_shot
   cat "$out"/*.problems
 } | tee "$out/result"
 if grep -q FAIL "$out/result" || (( $(grep -c '^ok' "$out/result") != 16 )); then print "NOT PASSED"; exit 1; else print PASS; fi

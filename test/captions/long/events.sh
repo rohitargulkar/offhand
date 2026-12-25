@@ -42,6 +42,8 @@ is  "3. and the task goes on" "$caps[6]" "end${nl}✅ Back again."
 has "3. the log warns, too" "$log" 'No connection to ChatGPT. Is the internet on?'
 play '{"type":"thread.started","thread_id":"t"}' '{"type":"error","message":"Reconnecting... 1/5"}' '{"type":"item.completed","item":{"type":"agent_message","text":"Back again."}}' '{"type":"turn.completed"}'
 is  "3. a connection that is back at once isn't mentioned" "$caps[2]|$caps[3]" "|live${nl}Back again."
+play '{"type":"thread.started","thread_id":"t"}' '{"type":"item.completed","item":{"type":"error","message":"This session was recorded with model `a` but is resuming with `b`. Consider switching back."}}' '{"type":"turn.completed"}'
+[[ $log != *"recorded with model"* ]]; is "3. ChatGPT's remark about a change of model isn't shown" $? 0
 play '{"type":"thread.started","thread_id":"t"}' '{"type":"error","message":"No connection"}' '{"type":"turn.failed","error":{"message":"No connection"}}'
 is  "3. a real failure is still one, and says what to do" "$caps[3]" "end${nl}✖ No connection to ChatGPT. Check the internet, then give the task again."
 
@@ -58,10 +60,8 @@ writes() { print -r -- '{"type":"stream_event","event":{"type":"content_block_de
 begins='{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}'
 one="A parachute works by catching a large amount of air as you fall." two=" When it opens, you slow down a lot."
 play "$hello" "$begins" "$(writes 'Hello. This')" "$begins" "$(writes "${one[1,40]}")" "$(writes "${one[41,-1]} When")" "$(writes "${two[6,-1]} Then")" "$(says "$one$two Then you land.")" "$result"
-is  "a long answer: a very short first sentence waits" "$caps[3]" ""
-is  "a sentence that isn't complete waits, too" "$caps[5]" ""
-is  "the first sentence is shown while the AI is still writing" "$caps[6]" "live${nl}$one"
-is  "then the second" "$caps[7]" "live${nl}$one$two"
+is  "while the AI is still writing, nothing is shown: the total isn't known yet" "$caps[3]$caps[5]$caps[6]$caps[7]" ""
+is  "once it is complete, all of it" "$caps[8]" "live${nl}$one$two Then you land."
 is  "and then all of it" "$caps[9]" "end${nl}✅ $one$two Then you land."
 [[ $(grep -c parachute <<<"$log") == 1 ]]; is "the Terminal window gets it once" $? 0
 

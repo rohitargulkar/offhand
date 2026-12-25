@@ -50,6 +50,7 @@ Nothing to install: the screen and mouse tools are written in the JavaScript tha
 ./freefall "open Notes and make a note that says hello from Freefall"
 ./freefall --gpt "find the weather in Boston in Safari"
 ./freefall -m sonnet "..."                   # pick a model
+./freefall --gpt -m sol --effort high "..."  # ChatGPT: terra, sol or astra; effort: low, medium, high, xhigh or max
 ```
 
 Sonnet is faster, but less careful: in one test it clicked Continue on a checkout page without asking first. The default model asked.
@@ -58,6 +59,26 @@ In interactive mode you can type a task or say it (see below). Follow-ups rememb
 `/hands-free` switches hands-free mode on or off, `/pause 3` sets its pause, `/voice` opens the listening box, `/gpt` and `/claude` switch brains, `/new` starts fresh, `/help` lists everything, and `/quit` exits.
 
 Keep the Terminal window small and to one side, because the AI sees everything on your main screen.
+
+### Model and effort
+
+Claude runs on Opus 5.6 and ChatGPT on GPT-6.1 Sol, both at medium effort. Each task shows what it runs on.
+
+- **Until you say otherwise:** type `/model sol` or `/effort high`, or say "use Sol" or "effort high". "Effort automatic" and "automatic model" hand the choice back. `/model` shows what is set.
+- **For one task:** "use high effort for this: sort my notes". Astra uses up a ChatGPT plan several times as fast, so by name it is always for one task only: "use Astra for this: ...".
+- **The AI itself** may ask for one step more or less per task, never more than high and never Astra. It can't change what you have set.
+- **Terra** (ChatGPT only): short, harmless tasks such as "search YouTube for jazz and play it" run on GPT-6.1 Terra, which uses about half as much. Simple rules decide, without another AI. If a step is risky, two steps fail, or it takes more than 12, Sol takes over with the whole conversation. `FREEFALL_TERRA=0 ./freefall --gpt` switches this off.
+
+### What it remembers
+
+Everything you say in a conversation goes along word for word when the AI, the model or the conversation changes. Old pictures don't.
+
+- **Rules:** sentences that begin with "Never", "Always", "From now on" or "Rule:" count until you take them back, also after a restart. Freefall says when it keeps one.
+- **After a restart:** "carry on" brings the last conversation back, for 24 hours. Nothing goes on by itself. (The file is deleted the next time Freefall starts after that.)
+- **Claude and ChatGPT:** `/gpt` and `/claude` take the conversation along, so the other company sees it, too. `/gpt fresh` starts without it.
+- **"What do you remember?"**, **"forget that rule"** and **"forget everything"** do what they say.
+
+It is kept in `~/.freefall/memory` and `rules`, readable only by you. Passwords, card numbers and codes are taken out first, but that can't be perfect, so better don't say any.
 
 ### Talking to it
 
@@ -71,13 +92,14 @@ A small sign at the top of the screen shows what is going on: 🎤 listening (wi
 
 - **What you say during a task** becomes the next prompt, once the task is done. Just **"stop"** stops the task at once.
 - **The pause** can be longer or shorter: `./freefall --pause 3`, or `/pause 3` in the window. Freefall remembers it.
+- **Background noise**: speech below 5 of 15 bars of loudness is ignored. `/noise 3` lets quieter speech through, `/noise 8` needs louder speech, `/noise off` hears everything. "Stop" always counts. The bars are close to those of the input level in System Settings → Sound, but not exactly the same.
 - **While something is playing**, a prompt must begin with "Freefall", so that a video can't give it orders. The sign tells you.
 - **Questions**, such as whether it may send something, have to be answered with a click or with the held keys below. A voice in the room can't say yes for you.
 - **The emergency stop** (see below) also switches the microphone off, even when no task is running.
 
-Only one Freefall window works at a time. If you give a task to a second one meanwhile, it says so and doesn't start.
+Only one Freefall window works at a time. If you give a task to a second one meanwhile, it says so and doesn't start. If hands-free mode couldn't make out what you said, the sign says that, too.
 
-Freefall can't tell your voice from other people's, so switch this off when others are talking, and when you leave the Mac. Your speech is turned into text on this Mac, not on a server. The first time, Freefall needs a moment to get ready, and macOS asks whether Terminal may use the microphone. To begin listening as soon as Freefall starts, use `./freefall --hands-free`.
+Freefall can't tell your voice from other people's, only a loud one from a quiet one, so switch this off when others are talking, and when you leave the Mac. Your speech is turned into text on this Mac, not on a server. The first time, Freefall needs a moment to get ready, and macOS asks whether Terminal may use the microphone. To begin listening as soon as Freefall starts, use `./freefall --hands-free`.
 
 Cmd+Comma can also start Freefall when no window is open. This adds a small login item called `freefall-shortcut`; `off` removes it again:
 
@@ -115,7 +137,7 @@ Any other keyboard or button that sends right Control while you hold it should w
 
 ### Captions
 
-While a task runs, the AI's short notes appear as captions at the bottom of your screen, followed by the result. Long answers come in several parts, like movie subtitles, and go away after a few seconds. With Claude, the first part is there while the rest is still being written. Your own words aren't repeated there.
+While a task runs, the AI's short notes appear as captions at the bottom of your screen, followed by the result. Long answers come in several parts, like movie subtitles, each with its number, such as (1/4), and go away after a few seconds. Your own words aren't repeated there.
 
 - To turn them off, use `./freefall --no-captions`.
 - The AI's screenshots leave the captions out (checked on macOS 27.3), so they never cover what it needs to see. Screen recordings leave them out too. To record them, start Freefall with `FREEFALL_CAPTIONS_RECORDABLE=1`; the AI then sees them as well.
@@ -144,7 +166,7 @@ Every step uses some of your plan: the AI looks at a new picture of the screen a
 
 Only you can change these limits or allow a long job: you have to type `yes`, and no voice, text on the screen or AI can do that for you. A pause never cuts off a question to you. And also in a long job, Freefall asks before risky steps and waits for your answer.
 
-When a conversation gets long, Freefall starts it afresh by itself. It drops the old pictures, but keeps everything you said, word for word. If you have said very much (about 30,000 characters), it goes on in the old conversation instead of leaving anything out. In the middle of a long job (over about 80,000 tokens), it does so, too: the AI first writes down what is done, what it has found out and what is left, and goes on with those notes. Details that it doesn't write down are lost. `/gpt` and `/claude` also start a new conversation, but there the AI doesn't know what you said before, including your rules.
+When a conversation gets long, Freefall starts it afresh by itself. It drops the old pictures, but keeps everything you said, word for word. If you have said very much (about 30,000 characters), it goes on in the old conversation instead of leaving anything out. In the middle of a long job (over about 80,000 tokens), it does so, too: the AI first writes down what is done, what it has found out and what is left, and goes on with those notes. Details that it doesn't write down are lost. `/gpt` and `/claude` do the same.
 
 ### What it asks you first
 
@@ -157,6 +179,8 @@ freefall (zsh launcher)
  ├─ claude -p … --mcp-config   ─┐   or   codex exec --json -c mcp_servers.mac…
  │                               └─ lib/mac-mcp.js  MCP server: screenshot, click, type_text, press_key,
  │                                                  scroll, drag, open_app, open_url, zoom, wait, ask_user
+ ├─ lib/choice.zsh   which model and effort a task gets
+ ├─ lib/memory.zsh   what goes along when the AI, the model or the conversation changes, and your rules
  ├─ lib/printer.js   turns the AI's event stream into the live log you see
  ├─ lib/captions.js  the captions on your screen
  ├─ lib/listen.js    the keys, the listening box, and hands-free mode with its sign
@@ -166,7 +190,17 @@ freefall (zsh launcher)
  └─ lib/watcher.js   emergency stop (top-left corner / held Esc)
 ```
 
-Each action returns a fresh screenshot, so the AI sees the result straight away. Only waiting doesn't, if nothing on the screen has changed. Screenshots go to Claude at 1280×800 and to ChatGPT at about 1229×768, and clicks are scaled back to your screen. The Claude brain gets only the Mac tools, with Claude Code's own file and shell tools turned off. The ChatGPT brain runs in Codex's read-only sandbox, with its shell, web search, helper agents and your other Codex tools turned off.
+**The safety check.** The AI is told to ask before anything hard to undo. The tools also check by themselves: a click on a button such as "Send", "Delete" or "Pay", "Continue" on a checkout page, Return in a chat or in Terminal, a shortcut that deletes, or a switch in System Settings needs your Yes, whatever the AI thinks. A Yes to the AI's own question counts for one such step, within two minutes. Freefall never types into password or code fields, never types card numbers, and refuses some destructive Terminal commands completely. It goes by English words on the screen, so it can miss things: it is a second line of defence, not a guarantee.
+
+**The same place.** The AI thinks for some seconds about a picture. If a window has opened where it wants to click since then, or another app or field has the keyboard, Freefall does nothing and shows it a new picture. If the AI then wants the same again, it is done, because a video never holds still. It compares coarse squares, so it can miss a small change.
+
+**Several steps in one go.** To fill in a form, the AI can give up to 5 typing steps at once, such as text, Tab, text. It never presses Return there, never does anything that would need your Yes, and stops at the first step that isn't certain. This needs the names of the fields, see below.
+
+**Buttons by name.** `lib/elements.swift` asks macOS for the names of the buttons and fields in the app in front, so that the AI can press "Search" instead of aiming at a picture. It uses the same permission as clicking, and is compiled once with Apple's Command Line Tools. Without them, or in apps that don't tell their names, Freefall goes by the screenshots as before.
+
+**Instant commands.** "Scroll down", "again", "open Safari" and "open YouTube", and by voice also "next tab", "new tab", "zoom in" and "go back", work at once and without the AI. `FREEFALL_INSTANT=0 freefall` switches that off.
+
+Each action returns a fresh screenshot, so the AI sees the result straight away. Freefall takes it once the screen has reacted and holds still, not after a fixed time. Only waiting doesn't, if nothing on the screen has changed. Screenshots go to Claude at 1280×800 and to ChatGPT at about 1229×768, and clicks are scaled back to your screen. The Claude brain gets only the Mac tools, with Claude Code's own file and shell tools turned off. The ChatGPT brain runs in Codex's read-only sandbox, with its shell, web search, helper agents and your other Codex tools turned off.
 
 How it differs from the real Skydive: this version works screenshot by screenshot instead of from a live video stream, so it is slower. It uses only the main display, and keyboard shortcuts assume a US keyboard layout. Typing pastes through the clipboard and then restores whatever was there.
 
@@ -182,14 +216,17 @@ How it differs from the real Skydive: this version works screenshot by screensho
 - **"No connection to Claude"**: the internet is off, or something blocks it. Freefall keeps trying for a few minutes; say "stop" to give up.
 - **The ChatGPT brain says a tool call "requires approval"**: update the ChatGPT app. This needs Codex's `default_tools_approval_mode` setting.
 - **Codex isn't found**: set `FREEFALL_CODEX=/path/to/codex`. For Claude, set `FREEFALL_CLAUDE`.
-- **Where conversations are kept**: Freefall itself keeps none; `~/.freefall` only holds logs and temporary files. Claude and Codex save each conversation on this Mac, including the screenshots: Claude in `~/.claude/projects`, in the folder whose name ends in `--freefall`, and Codex in `~/.codex/sessions`, with your other Codex sessions. To delete Claude's part, run `claude purge ~/.freefall`; it asks first.
+- **Where conversations are kept**: Freefall itself keeps only what is described under "What it remembers"; the rest of `~/.freefall` are logs and temporary files. Claude and Codex save each conversation on this Mac, including the screenshots: Claude in `~/.claude/projects`, in the folder whose name ends in `--freefall`, and Codex in `~/.codex/sessions`, with your other Codex sessions. To delete Claude's part, run `claude purge ~/.freefall`; it asks first.
 
 ## Testing without touching your screen
 
 ```bash
+./test/elements-test.sh       # reading and pressing buttons by name, in an invisible window of its own (5 s)
 ./test/mcp-smoke.sh          # the mouse, keyboard and screenshot tools, with stand-ins for the real ones (7 s)
 ./test/voice-flow-test.sh    # spoken and typed tasks, stopping and leaving, with a stand-in for the AI (1½ minutes)
 ./test/limits-test.sh         # limits, long jobs, fresh starts and stops, in a copy without the listener (40 s)
+./test/models-test.sh        # which model and effort a task gets, and handing over from Terra to Sol (1 minute)
+./test/memory-test.sh        # what goes along after a switch or a restart, rules, and what is taken out (1 minute)
 ./test/refusal-test.sh        # a safety refusal stops a whole test, shown with dummy scripts (15 s)
 ./test/listen-box-test.sh    # the listening box, its keys and hands-free mode, with stand-ins for the microphone (1½ minutes)
 ./test/mic-key-test.sh       # the 🎤 key switch, without changing any key (6 s)
@@ -200,7 +237,7 @@ How it differs from the real Skydive: this version works screenshot by screensho
 ./test/stress-test.sh       # many prompts in a row, stops at every moment, crashes (2 minutes)
 ```
 
-These use stand-ins, so they show nothing on the screen (`captions-test.sh` opens a window, but an invisible one) and don't move the mouse, press keys or use the microphone. The tests that start the listener first cut the real microphone, keyboard and shortcut calls out of their copy, and refuse to run if they can't. Watch the orange dot when you change that part. What only a person can check is in `docs/hand-tests.md`. To see a real AI at work without letting it touch anything:
+These use stand-ins, so they show nothing on the screen (`captions-test.sh` opens a window, but an invisible one) and don't move the mouse, press keys or use the microphone. The tests that start the listener first cut the real microphone, keyboard and shortcut calls out of their copy, and refuse to run if they can't. Watch the orange dot when you change that part. What only a person can check is in `docs/hand-tests.md` and `docs/hand-tests-new-version.md`. To see a real AI at work without letting it touch anything:
 
 ```bash
 osascript -l JavaScript test/make-fake-screen.js /tmp/fake.png

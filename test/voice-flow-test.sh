@@ -123,6 +123,7 @@ prepare() {   # prepare NAME [OPTION...]: the files for one Freefall window, in 
   disarmed "$A/lib/listen.js" || { refuse "the listener isn't disarmed"; exit 2; }
   D="$T/$1"; mkdir -p "$D"; : > "$D/tasks"; : > "$D/captions"; : > "$D/out"
   export D T CAPTION_LOG="$D/captions" FREEFALL_CLAUDE="$T/brain" FREEFALL_CODEX="$T/brain" FREEFALL_STATE="$D/state" FREEFALL_LISTEN_TEST=1
+  export FREEFALL_INSTANT=${INSTANT:-0}   # here even "open the calculator" is a task for the AI; limits-test.sh tests the instant commands
   unset FREEFALL_CAPTIONS FREEFALL_VOICE FREEFALL_BRAIN FREEFALL_MODEL
   command=("$A/freefall" --dry-run --fake-screen "$A/lib/prompt.md" "${@[2,-1]}")
 }
@@ -400,6 +401,18 @@ EOF
 chmod +x "$T/ears"
 hears() { print -r -- "$1"$'\t'"$2" > "$D/hears.tmp" && mv "$D/hears.tmp" "$D/hears"; within 3 '[[ ! -e $D/hears ]]'; }
 
+quick_part() (   # two prompts in quick succession, on a Mac so busy that Freefall needs a second to begin with the first
+  export FREEFALL_EARS=$T/ears
+  cp -Rp "$A" "$T/slow copy"; A="$T/slow copy"
+  sed -i '' 's/^  SAID=$(<"$RUN\/voice-taken") PICKED=$EPOCHREALTIME$/&; [[ -n $BRAIN_PID ]] || sleep 1/' "$A/freefall"; grep -q 'voice-taken") PICKED=$EPOCHREALTIME; ' "$A/freefall" || print "FAIL  the slow copy isn't slow"
+  open_window quick --hands-free; within 5 'heard "hands-free: listening"'
+  hears prompt "wait for the first"; within 4 'grep -q "wait for the first" "$D/out" || [[ ! -e $RUN/voice-task ]]'; sleep 0.2   # Freefall has taken it, but not begun
+  hears prompt "And the second."; within 6 '[[ $(last_task) == "wait for the first" ]]'; sleep 0.5
+  within 5 '[[ -s $RUN/STOP ]]'   # an interruption would show there first
+  check "the second of two quick prompts waits for the end of the first" 1 '[[ $(last_task) == "wait for the first" ]] && ! free && (( $(tasks) == 1 )) && [[ ! -e $RUN/STOP ]] && ! shows "And the second"'
+  hears stop "Stop."; within 6 free
+  types "/quit"; within 6 'gone $WINDOW'
+)
 hands_free_part() (   # talking without holding a key
   export FREEFALL_EARS=$T/ears
   open_window hands_free --hands-free
@@ -410,7 +423,7 @@ hands_free_part() (   # talking without holding a key
   hears stop "Stop."; check "but \"stop\" stops it, and drops the rest" 5 'shows "Stopping: you said \"stop\"" && free && sleep 0.6 && [[ $(last_task) == "wait for me" ]]'
   hears prompt "wait again"; within 6 '[[ $(last_task) == "$STOPPED wait again" ]]'; box press
   check "Cmd+Comma stops the task and switches the microphone off" 6 'shows "you switched hands-free mode off" && heard "the microphone is off" && free'
-  types "/pause 3"; types "/hands-free"; check "/hands-free switches it on again, with the new /pause" 6 'grep -qx -- "start --pause 3" "$D/told"'
+  types "/pause 3"; types "/hands-free"; check "/hands-free switches it on again, with the new /pause" 6 'grep -qx -- "start --pause 3 --level 5" "$D/told"'
   within 6 'heard "ready" && (( $(grep -c "hands-free: listening" "$D/state/listen.log") >= 2 ))'; types "/limit 5 50"; hears prompt "All the steps."
   check "a pause to save AI usage leaves the microphone on" 6 'shows "Paused to save your AI usage" && free && sleep 0.5 && (( $(grep -c "the microphone is off" "$D/state/listen.log") == 1 ))'
   hears prompt "Continue."; check "so you can just say \"continue\"" 6 '[[ $(last_task) == *"Go on with the task now."*"Continue." ]] && free'
@@ -441,7 +454,7 @@ EOE
   exec 3>&-; within 6 'gone $WINDOW'
 )
 
-parts=(spoken talking stopping just_before limits afresh questions hands_free listening ends typed piped one_task two_windows leaving) expected=109
+parts=(spoken talking stopping just_before limits afresh questions quick hands_free listening ends typed piped one_task two_windows leaving) expected=110
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   slot; [[ $part == leaving ]] && wait   # that part starts up to 3 windows by itself

@@ -176,7 +176,7 @@ on() { rm -f "$D/told"; do_ "$1" 0.2; do_ release; within 3 'told "^start"'; sle
 off() { check "$1" '(( $(seen "the microphone is off") == '$2' ))'; }   # has it gone off, this many times by now?
 hands_free_part() (
   ears=$T/ears; box hands_free
-  do_ press; check "Cmd+Comma switches hands-free conversation on, without the box" '(( $(seen "hands-free: listening") == 1 && $(seen opened) == 0 )) && told "^start --pause 2$" && (( $(seen "sign: .*Listening") == 1 ))'
+  do_ press; check "Cmd+Comma switches hands-free conversation on, without the box" '(( $(seen "hands-free: listening") == 1 && $(seen opened) == 0 )) && told "^start --pause 2 --level 5$" && (( $(seen "sign: .*Listening") == 1 ))'
   do_ release; hears words "open the calc"; check "the sign shows the words as you speak" '(( $(seen "sign: .*“open the calc”") == 1 )) && [[ ! -e $R/voice-task ]]'
   hears prompt "Open the calculator."; check "a pause sends them, and the AI's tools aren't held up" '[[ "$(<"$R/voice-task")" == "Open the calculator." && ! -e $D/listening ]]'
   rm -f "$R/voice-task"; print $launcher > "$R/busy"; check "during a task the sign says that the AI is thinking" 'told "^working on$" && (( $(seen "sign: .*Thinking") >= 1 ))'
@@ -191,6 +191,9 @@ hands_free_part() (
   check "when the AI asks something, the sign says so" '(( $(seen "sign: .*asking you") >= 1 ))'
   hears prompt "Yes."; rm -f "$R/busy"; sleep 0.4; check "a voice never answers a question in hands-free mode" '[[ ! -e $R/voice-task ]] && (( $(seen "not sent, a question is open") == 1 ))'
   hears sound on; check "while sound is playing, the sign says how to begin" '(( $(seen "sign: .*begin with “Freefall”") >= 1 ))'
+  check "the noise filter is at 5 bars" 'told "^start --pause .* --level 5$"'
+  print 7 > "$D/noise"; check "another noise level counts at once" 'told "^level 7$"'
+  hears dropped "too quiet: 3 of 15 bars, and 7 are needed"; check "what is too quiet isn't sent, and the log says why" '(( $(seen "hands-free: not sent, too quiet: 3 of 15 bars") == 1 )) && [[ ! -e $R/voice-task ]]'
   print 3.5 > "$D/pause"; check "a new pause length counts at once" 'told "^pause 3.5$"'
   leave hands_free; check "the microphone goes off when Freefall does" 'told "^(quit|end of input)$" && ! pgrep -P 1 -f "${T#/private}/ears" > /dev/null'
 )
@@ -304,6 +307,14 @@ stuck_part() (   # Dictation doesn't react to "off"
   leave stuck
 )
 
+unclear_part() (   # words that hands-free mode couldn't make out
+  js=$T/mic/listen.js; ears=$T/ears; box unclear; do_ press; do_ release; within 3 '(( $(seen "hands-free: listening") == 1 ))'
+  hears words "mumble mumble"; hears dropped "too unclear"; check "if it didn't catch what you said, the sign says so" '(( $(seen "sign: .*I didn.*t catch that. Please say it again") == 1 )) && [[ ! -e $R/voice-task ]]'
+  hears words "open the"; check "it goes away as soon as you speak again" '[[ $(grep "sign: " "$D/log" | tail -n 1) == *"“open the”"* ]]'
+  hears dropped "only a filler word"; sleep 0.3; check "for the other reasons it says nothing new" '(( $(seen "sign: .*I didn.*t catch") == 1 )) && [[ $(grep "sign: " "$D/log" | tail -n 1) == *Listening* ]]'
+  leave unclear
+)
+
 fresh_part() (   # a long job gets a fresh start: that is no stop, but a real one may follow
   ears=$T/ears; box fresh; do_ press; do_ release; within 3 '(( $(seen "hands-free: listening") == 1 ))'
   print $launcher > "$R/busy"; hears prompt "And then read the news."; print "getting a fresh start" > "$R/STOP"; sleep 0.5
@@ -320,7 +331,7 @@ in_use_part() (   # another app, such as a call, uses the microphone when hands-
   leave in_use
 )
 
-parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off hands_free_stop press task two_windows in_use fresh) expected=134
+parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off hands_free_stop press task two_windows unclear in_use fresh) expected=141
 slow_parts=(late_0 late_2 late_5 late_10 no_answer stuck)   # one after the other, these would take minutes
 for part in $wanted; do (( ${parts[(Ie)$part]} || ${slow_parts[(Ie)$part]} )) || { print -u2 "listen-box-test: there is no part $part. There are: $parts $slow_parts"; exit 2; }; done
 (( $#wanted )) && { parts=(${parts:*wanted}) slow_parts=(${slow_parts:*wanted}) expected=0; }
