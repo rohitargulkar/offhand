@@ -96,6 +96,7 @@ struct Status: Equatable {
   @Published var breath = false
   @Published var right = false                       // the button is near the left edge: the text goes to its right
   @Published var top = false                         // and near the top edge: the text grows downwards
+  var beside = CGSize.zero                           // not published: nothing is drawn because of it
   var press: () -> Void = {}, submit: () -> Void = {}, stop: () -> Void = {}
 }
 
@@ -104,6 +105,7 @@ enum Look {
   static let surface = Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.19, alpha: 0.97) : NSColor(white: 1, alpha: 0.97) })
   static let edge = Color.primary.opacity(0.10)
   static let room = 14.0                            // around it all, for the shadow
+  static let stage = CGSize(width: longest + 8 + size + 2 * room, height: 200)   // the window. It never changes its size: see Corner.
 }
 
 struct Surface<S: Shape>: ViewModifier {
@@ -114,32 +116,45 @@ struct Surface<S: Shape>: ViewModifier {
   }
 }
 
+struct Beside: PreferenceKey {                       // how large the text or the field beside the button is
+  static let defaultValue = CGSize.zero
+  static func reduce(value: inout CGSize, nextValue: () -> CGSize) { let n = nextValue(); if n != .zero { value = n } }
+}
+
+/// The button and the text beside it, in a corner of a window that always stays the same. Only the text changes, and the button
+/// can't move with it: they are laid out one over the other, and not in one row.
 struct Corner: View {
   @ObservedObject var model: Model
+  var corner: Alignment { Alignment(horizontal: model.right ? .leading : .trailing, vertical: model.top ? .top : .bottom) }
   var status: Status { model.status }
 
   var body: some View {
-    HStack(alignment: model.top ? .top : .bottom, spacing: 8) {
-      if model.right { button; text } else { text; button }
+    ZStack(alignment: corner) {
+      text.padding(model.right ? .leading : .trailing, Look.size + 8)
+      button
     }
     .padding(Look.room)
-    .fixedSize()
+    .frame(width: Look.stage.width, height: Look.stage.height, alignment: corner)
+    .onPreferenceChange(Beside.self) { size in MainActor.assumeIsolated { model.beside = size } }
   }
 
   /// One line is level with the middle of the button; more lines grow away from the edge of the screen.
   @ViewBuilder var text: some View {
-    if model.open { field.padding(model.top ? .top : .bottom, 5) }
-    else if !status.line.isEmpty { line.padding(model.top ? .top : .bottom, 6) }
+    if model.open { field.padding(model.top ? .top : .bottom, 5).transition(.opacity) }
+    else if !status.line.isEmpty { line.padding(model.top ? .top : .bottom, 6).transition(.opacity) }
   }
 
   var button: some View {
     Text(status.mood.rawValue).font(.system(size: 21))
-      .id(status.mood).transition(.scale(scale: 0.6).combined(with: .opacity))
+      .id(status.mood).transition(.opacity)
       .frame(width: Look.size, height: Look.size)
       .modifier(Surface(shape: Circle()))
       .overlay { if status.mood == .listening { Circle().stroke(Color.accentColor.opacity(model.breath ? 0.15 : 0.7), lineWidth: 2) } }
       .scaleEffect(model.over ? 1.05 : 1)
       .contentShape(Circle())
+      #if JITTER
+      .background(GeometryReader { g -> Color in Spot.button = g.frame(in: .global); return Color.clear })
+      #endif
       .onHover { model.over = $0 }
       .help(status.mood.name + (status.model.isEmpty ? "" : " · " + status.model))
       .accessibilityElement().accessibilityLabel("Freefall: \(status.mood.name)").accessibilityAddTraits(.isButton)
@@ -154,6 +169,8 @@ struct Corner: View {
       .frame(width: min(Look.longest - 26, ceil((status.line as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width) + 2), alignment: .leading)
       .padding(.horizontal, 13).padding(.vertical, 8)
       .modifier(Surface(shape: RoundedRectangle(cornerRadius: 16)))
+      .background(GeometryReader { g in Color.clear.preference(key: Beside.self, value: g.size) })
+      .transaction { $0.animation = nil }              // new words are simply there: a text that slides or stretches can't be read
   }
 
   var field: some View {
@@ -165,6 +182,7 @@ struct Corner: View {
     }
     .padding(.leading, 14).padding(.trailing, 5).frame(width: Look.field, height: 34)
     .modifier(Surface(shape: Capsule()))
+    .background(GeometryReader { g in Color.clear.preference(key: Beside.self, value: g.size) })
   }
 
   func round(_ symbol: String, _ name: String, _ color: Color, _ action: @escaping () -> Void) -> some View {
@@ -173,6 +191,10 @@ struct Corner: View {
       .onTapGesture(perform: action).help(name).accessibilityLabel(name).accessibilityAddTraits(.isButton)
   }
 }
+
+#if JITTER
+@MainActor enum Spot { static var button: CGRect? }
+#endif
 
 // MARK: - The panel on the screen
 
@@ -249,6 +271,7 @@ final class Stage: NSHostingView<Corner> {
     model.stop = { [unowned self] in stop() }
     anchor = place(savedPlace())
     fit(); look()
+    NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { _ in MainActor.assumeIsolated { self.fit() } }   // so that a quick click arrives
     let timer = Timer(timeInterval: 0.1, repeats: true) { _ in MainActor.assumeIsolated { self.look() } }
     RunLoop.main.add(timer, forMode: .common)
   }
@@ -265,19 +288,28 @@ final class Stage: NSHostingView<Corner> {
   func move(by d: NSSize) { anchor = place(NSPoint(x: screen.maxX - anchor.x - d.width, y: anchor.y + d.height - screen.minY)); fit() }
   func keepPlace() { files.write("../button-place", "\(Int(screen.maxX - anchor.x)) \(Int(anchor.y - screen.minY))\n") }
   func fit() {
-    let right = anchor.x - Look.size - 8 - Look.longest < screen.minX, top = anchor.y + 150 > screen.maxY
+    let right = anchor.x - Look.size - 8 - Look.longest < screen.minX, top = anchor.y + Look.stage.height > screen.maxY
     if model.right != right { model.right = right }
     if model.top != top { model.top = top }
-    let s = stage.fittingSize
-    let frame = NSRect(x: right ? anchor.x - Look.size - Look.room : anchor.x + Look.room - s.width,
-                       y: top ? anchor.y + Look.size + Look.room - s.height : anchor.y - Look.room, width: s.width, height: s.height)
+    let frame = NSRect(x: right ? anchor.x - Look.size - Look.room : anchor.x + Look.room - Look.stage.width,
+                       y: top ? anchor.y + Look.size + Look.room - Look.stage.height : anchor.y - Look.room, width: Look.stage.width, height: Look.stage.height)
     if panel.frame != frame { panel.setFrame(frame, display: true) }
+    let empty = !filled.contains { $0.contains(NSEvent.mouseLocation) }
+    if panel.ignoresMouseEvents != empty && from == nil { panel.ignoresMouseEvents = empty }   // the rest of the window is only air: clicks go through
     tellPlace()
   }
+  /// What can be seen of the window: the button, and the text or field beside it. On the screen, from the bottom left corner.
+  var filled: [NSRect] {
+    let button = NSRect(x: anchor.x - Look.size, y: anchor.y, width: Look.size, height: Look.size), b = model.beside
+    guard b != .zero, model.open || !model.status.line.isEmpty else { return [button] }
+    let y = model.top ? button.maxY - 5 - b.height : button.minY + 5
+    return [button, NSRect(x: model.right ? button.maxX + 8 : button.minX - 8 - b.width, y: y, width: b.width, height: b.height)]
+  }
+  var from: NSPoint? { stage.from }
   /// The AI's tools read this, so that a click there goes to what is underneath: x y width height, from the top left corner.
   func tellPlace() {
-    let f = panel.frame.insetBy(dx: Look.room, dy: Look.room), top = NSScreen.screens.first?.frame.maxY ?? 0
-    let now = panel.isVisible && !f.isEmpty ? "\(getpid()) \(Int(f.minX)) \(Int(top - f.maxY)) \(Int(f.width)) \(Int(f.height))\n" : "\(getpid())\n"
+    let f = filled.dropFirst().reduce(filled[0]) { $0.union($1) }, top = NSScreen.screens.first?.frame.maxY ?? 0
+    let now = panel.isVisible ? "\(getpid()) \(Int(f.minX)) \(Int(top - f.maxY)) \(Int(f.width)) \(Int(f.height))\n" : "\(getpid())\n"
     if now != told { told = now; files.write("button", now) }
   }
 
@@ -288,12 +320,14 @@ final class Stage: NSHostingView<Corner> {
     if files.has("aside") { files.remove("aside"); asideUntil = Date().addingTimeInterval(1.5); close(); panel.orderOut(nil); tellPlace() }
     else if !panel.isVisible && Date() > asideUntil { panel.orderFrontRegardless(); tellPlace() }
     if let next = waiting.first, files.send(next) { waiting.removeFirst() }
-    let now = Status(files)
-    // No flicker: thinking and working take turns quickly, so each stays for a moment. What you say and a stop show at once.
-    let calm = [Mood.thinking, .working, .typing].contains(now.mood) && [Mood.thinking, .working, .typing].contains(model.status.mood)
-    if now != model.status && !(calm && now.line == model.status.line && now.busy == model.status.busy && Date().timeIntervalSince(since) < 0.6) {
-      if now.mood != model.status.mood { since = Date() }
-      if still { model.status = now } else { withAnimation(.easeOut(duration: 0.18)) { model.status = now } }
+    // No flicker: thinking, working and answering take turns quickly, so each emoji stays for a moment. The text is never late.
+    var next = Status(files)
+    let calm = [Mood.thinking, .working, .typing], old = model.status
+    if next.mood != old.mood && calm.contains(next.mood) && calm.contains(old.mood) && Date().timeIntervalSince(since) < 0.8 { next.mood = old.mood }
+    if next != old {
+      let appears = next.mood != old.mood || next.line.isEmpty != old.line.isEmpty
+      if next.mood != old.mood { since = Date() }
+      if appears && !still { withAnimation(.easeInOut(duration: 0.15)) { model.status = next } } else { model.status = next }
     }
     if model.status.mood == .listening && !still && ticks % 12 == 0 { withAnimation(.easeInOut(duration: 1.1)) { model.breath.toggle() } }
     fit()
@@ -378,6 +412,23 @@ final class Stage: NSHostingView<Corner> {
       if event.keyCode == 53 { MainActor.assumeIsolated { keeper.close() }; return nil }     // Esc
       return event
     }
+    #if JITTER                                        // only in a test build: does the button hold still while the text changes?
+    var seen: [String: Int] = [:], order: [String] = [], began = Date(), step = 0
+    let run = keeper.files
+    let texts = ["Opening Safari", "I opened YouTube, and the first jazz video is playing.", "(1/2) In 1783, Louis-Sébastien Lenormand demonstrated a parachute by jumping from a tower in France. He wanted to help people escape from burning buildings.", "(2/2) Done.", "", "Yes."]
+    Timer.scheduledTimer(withTimeInterval: 0.01, repeats: true) { _ in MainActor.assumeIsolated {
+      let t = Date().timeIntervalSince(began)
+      if t > 0.6 + Double(step) * 0.7 {
+        if step >= 12 { print("places of the button: \(order.map { "\($0) (\(seen[$0]!))" }.joined(separator: ", "))"); exit(0) }
+        run.write("busy", "1"); run.write("phase", ["working", "typing", "thinking"][step % 3]); run.write("said", texts[step % texts.count]); step += 1
+      }
+      if t > 0.5, let f = Spot.button {
+        let at = "\(Int((keeper.panel.frame.minX + f.minX).rounded())),\(Int((keeper.panel.frame.maxY - f.maxY).rounded()))"
+        if seen[at] == nil { order.append(at) }
+        seen[at, default: 0] += 1
+      }
+    } }
+    #endif
     #if PROBE                                         // only in a test build: opens the field, types, sends, and says how it went
     func front() -> String { NSWorkspace.shared.frontmostApplication?.localizedName ?? "?" }
     func after(_ s: Double, _ what: @escaping @MainActor () -> Void) { Timer.scheduledTimer(withTimeInterval: s, repeats: false) { _ in MainActor.assumeIsolated { what() } } }
@@ -404,7 +455,7 @@ final class Stage: NSHostingView<Corner> {
     let model = Model(), dark = arguments.contains("dark")
     model.status = Status(Files(dir: arguments[2])); model.open = arguments.contains("open"); model.right = arguments.contains("right"); model.top = arguments.contains("top")
     if arguments.count > 3, let words = arguments.dropFirst(3).last, !["dark", "open", "right", "top"].contains(words) { model.draft = words }
-    let scene = Corner(model: model).padding(6).frame(width: 400, height: 132, alignment: Alignment(horizontal: model.right ? .leading : .trailing, vertical: model.top ? .top : .bottom))
+    let scene = Corner(model: model).frame(width: 400, height: 132, alignment: Alignment(horizontal: model.right ? .leading : .trailing, vertical: model.top ? .top : .bottom))
       .background(LinearGradient(colors: dark ? [Color(red: 0.16, green: 0.18, blue: 0.27), Color(red: 0.09, green: 0.10, blue: 0.15)] : [Color(red: 0.80, green: 0.86, blue: 0.94), Color(red: 0.90, green: 0.89, blue: 0.95)], startPoint: .topLeading, endPoint: .bottomTrailing))
     let view = NSHostingView(rootView: scene)
     let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize), styleMask: [.borderless], backing: .buffered, defer: true)   // never shown

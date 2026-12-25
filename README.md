@@ -250,7 +250,7 @@ How it differs from the real Skydive: this version works screenshot by screensho
 ./test/mic-key-test.sh       # the 🎤 key switch, without changing any key (6 s)
 ./test/captions-test.sh     # how answers become captions, with a see-through window (35 s)
 ./test/button-test.sh       # the round button in all its states, drawn into image files (15 s)
-./test/button-live-test.sh  # the real button for two seconds; takes the keyboard for a moment
+./test/button-live-test.sh  # the real button for eleven seconds: typing, and whether it holds still; takes the keyboard for a moment
 ./test/shortcut-test.sh     # starting Freefall with the shortcut, without taking any key (10 s)
 ./test/ears-test.sh         # what hands-free mode hears, with sound files made on the spot (70 s)
 ./test/wait-test.sh         # waiting until something on the screen changes, with a made-up screen (13 s)
