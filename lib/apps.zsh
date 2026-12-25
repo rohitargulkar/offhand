@@ -26,6 +26,7 @@ lock_kind() {   # lock_kind NAME: sets KIND (app or site) and WHAT; fails if it 
   else return 1; fi
 }
 LOCKED_NOTE=""   # what the AI should hear about it, in the middle of a task
+LAST_LOCK=""     # the newest lock, if no rule has come after it: "forget that rule" then means this one
 lock_it() {   # lock_it NAME
   setopt local_options extended_glob
   local name=$1
@@ -33,6 +34,7 @@ lock_it() {   # lock_it NAME
   [[ -n ${name//[[:space:]]/} ]] || { say "Like this: /lock Robinhood, or /lock robinhood.com. /unlock takes it back, and /apps shows the list."; return 2; }
   if ! lock_kind "$name"; then KIND=site WHAT=${${(L)name}//[[:space:]]##/ }; say "${c_dim}No app of that name is installed, so this locks websites with \"$WHAT\" in their address or title.${c_off}"; fi
   change_apps "no $KIND $WHAT" "yes $KIND $WHAT" || return 1
+  LAST_LOCK=$WHAT
   LOCKED_NOTE="(I have just locked \"$WHAT\": don't use it any more.) "
   say "🔒 Locked: $WHAT. Offhand can't click or type there any more, whatever the AI wants. /unlock $WHAT takes it back."
   bubble end "🔒 Locked: $WHAT"
@@ -45,6 +47,19 @@ unlock_it() {   # unlock_it NAME: only typed
     [[ -n $name && ( ${(L)${line#no * }} == $name || ${(L)${line#no * }} == *" $name" ) ]] && { change_apps "" "$line"; say "🔓 Unlocked: ${line#no * }. Offhand asks before it uses it."; hit=1; }
   done
   (( hit )) || { say "That isn't locked."; show_apps; return 1; }
+}
+still_locked() {   # still_locked NAME: is that, or an app with this word in its name, locked? Sets WHAT.
+  local line name=${(L)1}
+  for line in ${(f)"$(apps_with 'no app')"} ${(f)"$(apps_with 'no site')"}; do
+    [[ -n $name && ( ${(L)line} == $name || " ${(L)line} " == *" $name "* || ${(L)line} == $name.* ) ]] && { WHAT=$line; return 0; }
+  done
+  return 1
+}
+by_typing() { say "🔒 $1 is locked, which is more than a rule. Only you can unlock it, by typing: /unlock $1"; bubble end "🔒 To unlock $1, type /unlock $1"; }
+locks_stay() {
+  local -a no=(${(f)"$(apps_with 'no app')"} ${(f)"$(apps_with 'no site')"})
+  (( $#no )) && say "🔒 Still locked: ${(j:, :)no}. /unlock takes that back."
+  return 0
 }
 asks_first() { ! grep -qi '^ask off$' "$STATE/apps" 2>/dev/null; }
 show_apps() {

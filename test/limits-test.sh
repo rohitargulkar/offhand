@@ -168,6 +168,9 @@ locks_part() (   # /lock, /unlock and /apps, and the same by voice
   types "/lock https://www.Coinbase.com/buy"; check "and a website by its address" 4 'grep -qx "no site coinbase.com" "$F"'
   says "Never touch Chrome."; check "\"never touch Chrome\" locks it, and leaves no rule that would stay behind" 4 'grep -qx "no app Google Chrome" "$F" && ! grep -qs "Never touch Chrome" "$D/state/rules" && (( $(tasks) == 0 )) && free'
   types "hello there"; check "the AI hears about it with the next task" 6 '[[ $(last_task) == *"hello there" ]] && grep -q "can.t use them: .*Robinhood.*coinbase.com" "$D/tasks" && free'
+  print -r -- "Never send anything." > "$D/state/rules"; says "Forget that rule."; check "\"forget that rule\" after a lock doesn't delete another rule instead" 4 'shows "Google Chrome is locked, which is more than a rule" && [[ "$(<"$D/state/rules")" == "Never send anything." ]] && grep -qx "no app Google Chrome" "$F" && free'
+  says "Forget the rule about Chrome."; check "\"forget the rule about Chrome\" says how to unlock it" 4 '(( $(grep -c "Google Chrome is locked, which is more" "$D/out") == 2 )) && grep -qx "no app Google Chrome" "$F" && free'
+  says "Forget everything."; check "\"forget everything\" keeps the locks, and says so" 6 'shows "Still locked: Robinhood, Google Chrome, coinbase.com" && [[ ! -e $D/state/rules ]] && grep -qx "no app Google Chrome" "$F" && free'
   says "Unlock Chrome."; check "a voice can't take a lock away" 4 'shows "Only you can unlock that" && grep -qx "no app Google Chrome" "$F" && free'
   types "/unlock chrome"; check "typing can" 4 'shows "Unlocked: Google Chrome" && ! grep -q Chrome "$F"'
   types "lock the door in the game"; check "\"lock the door\" is a task like any other" 6 '[[ $(last_task) == *"lock the door in the game" ]] && free'
@@ -176,7 +179,7 @@ locks_part() (   # /lock, /unlock and /apps, and the same by voice
   types "/apps ask on"; check "and /apps shows what is locked" 4 '! grep -q "ask off" "$F" && shows "🔒 coinbase.com"'
 )
 
-parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks) expected=92
+parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks) expected=95
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"
