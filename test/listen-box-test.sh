@@ -14,6 +14,9 @@ source "${0:A:h}/no-real-mic.zsh" || exit 2
 export FREEFALL_LISTEN_TEST=1
 source_js=$js; js=$T/plain/listen.js   # only disarmed copies are ever started
 mkdir "$T/plain" && cp "$source_js" "$js" || exit 2
+# Whether some app uses the microphone is made up, too: otherwise the result would depend on what you are doing meanwhile.
+grep -q '^function micInUse() {' "$js" || refuse "the stand-in for micInUse no longer fits"
+print 'function micInUse() { return exists(ENV.TEST_BOX + "/mic-used"); }' >> "$js"
 disarm "$js" || exit 2
 
 # A copy of the box with stand-ins for macOS Dictation, the keyboard focus and mouse clicks, to check that the
@@ -301,7 +304,23 @@ stuck_part() (   # Dictation doesn't react to "off"
   leave stuck
 )
 
-parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off hands_free_stop press task two_windows) expected=128
+fresh_part() (   # a long job gets a fresh start: that is no stop, but a real one may follow
+  ears=$T/ears; box fresh; do_ press; do_ release; within 3 '(( $(seen "hands-free: listening") == 1 ))'
+  print $launcher > "$R/busy"; hears prompt "And then read the news."; print "getting a fresh start" > "$R/STOP"; sleep 0.5
+  check "the microphone stays on while a long job gets its fresh start" '(( $(seen "the microphone is off") == 0 ))'
+  print "Ctrl+C" > "$R/STOP"; check "a stop during that switches it off" '(( $(seen "the microphone is off") == 1 ))'
+  rm -f "$R/STOP" "$R/busy"; sleep 0.6; check "and what was waiting isn't sent" '[[ ! -e $R/voice-task ]]'
+  leave fresh
+)
+
+in_use_part() (   # another app, such as a call, uses the microphone when hands-free mode ends
+  ears=$T/ears; box in_use; do_ press; do_ release; within 3 '(( $(seen "hands-free: listening") == 1 ))'; sleep 0.6
+  : > "$D/mic-used"; do_ press; do_ release
+  check "if another app still uses the microphone, it doesn't say that the microphone is off" '(( $(seen "sign: .*Hands-free mode is off") == 1 && $(seen "sign: .*microphone is off") == 0 ))'
+  leave in_use
+)
+
+parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off hands_free_stop press task two_windows in_use fresh) expected=134
 slow_parts=(late_0 late_2 late_5 late_10 no_answer stuck)   # one after the other, these would take minutes
 for part in $wanted; do (( ${parts[(Ie)$part]} || ${slow_parts[(Ie)$part]} )) || { print -u2 "listen-box-test: there is no part $part. There are: $parts $slow_parts"; exit 2; }; done
 (( $#wanted )) && { parts=(${parts:*wanted}) slow_parts=(${slow_parts:*wanted}) expected=0; }

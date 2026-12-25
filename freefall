@@ -36,7 +36,9 @@ hands_free=0
 SESSION_ID="" SESSION_BRAIN="" BRAIN_PID="" ACCOUNT="" RUN=""
 LISTENER="" LISTENER_SINCE=0 LISTENER_CRASHES=0
 PICKED=0 HANDLED=0 GOES_ON="" WHY=""   # when the current task was read, and the last stop dealt with; whether it follows an interrupted one
-TASKS=0 STEPS=0 PICTURES=0 SINCE=0 SIZE=0 LAST=0 PAUSED=0 LONG=0 AFRESH=0 TALK=""   # used in this window; steps since you last let it go on; what was said
+TASKS=0 STEPS=0 PICTURES=0 SINCE=0 SIZE=0 LAST=0 PAUSED=0 LONG=0 AFRESH=0 CARRIED=0 NOTES="" CLAIM="" TALK=""   # used in this window; steps since you last let it go on; what was said
+FRESH_DURING=${FREEFALL_FRESH_DURING:-80000}   # the same in the middle of a long job (see work)
+FRESH='getting a fresh start'   # what is in the stop file then; also lib/printer.js, lib/watcher.js and lib/listen.js know this
 FRESH_ABOVE=${FREEFALL_FRESH_ABOVE:-40000}   # tokens; in a longer conversation, each step costs more for the old pictures than for the new
 SPOKEN=0 SAID="" NOTE=""          # is this task spoken? what you said during a task; what the AI should know about that
 
@@ -177,6 +179,7 @@ mcp_env_pairs() {   # NAME=VALUE lines for the tool server's environment
   print -r -- "FREEFALL_STOP_FILE=$RUN/STOP"
   print -r -- "FREEFALL_LISTENING_FILE=$STATE/listening"   # exists while you speak: the tools hold still
   print -r -- "FREEFALL_LOG=$RUN/actions.log"
+  [[ -n $LISTENER ]] || print -r -- "FREEFALL_NO_VOICE=1"   # a question then doesn't suggest to speak the answer
   print -r -- "FREEFALL_MAX_W=$1"
   print -r -- "FREEFALL_MAX_H=$2"
   (( dry_run )) && print -r -- "FREEFALL_DRY_RUN=1"
@@ -365,10 +368,10 @@ set_long() {   # /long 500: the next task is a long job, e.g. for the night
   say "Now type or say the long job. After it, the usual limits count again."
 }
 steps_left() {   # for the next task; empty is no limit
-  (( LONG )) && { print -r -- $LONG; return; }
+  (( LONG )) && { print -r -- $(( LONG > CARRIED ? LONG - CARRIED : 1 )); return; }   # CARRIED: taken before a fresh start in the middle
   step_limits
   local n=""
-  (( TASK_LIMIT )) && n=$TASK_LIMIT
+  (( TASK_LIMIT )) && n=$(( TASK_LIMIT > CARRIED ? TASK_LIMIT - CARRIED : 0 ))
   (( WINDOW_LIMIT )) && { local w=$(( WINDOW_LIMIT > SINCE ? WINDOW_LIMIT - SINCE : 0 )); [[ -z $n ]] || (( w < n )) && n=$w; }
   (( n == 0 )) && [[ -n $n ]] && n=0.5   # pauses at the first step; an answer without a step is still fine
   print -r -- "$n"
@@ -385,10 +388,13 @@ show_usage() {
   set_limit ""
 }
 means_go_on() { [[ $(bare_word "$1") == (continue|goon|keepgoing|carryon|yescontinue|pleasecontinue) ]]; }
-remember() {   # remember TASK HOW_IT_ENDED: word for word, for start_afresh
-  local dialogs=$(awk '$1 ~ /^[0-9-]+T/ { on = 0 } $2 == "TASK" && NF == 2 { all = ""; next }
+dialogs_of_task() {   # the questions and your answers since the task began
+  awk '$1 ~ /^[0-9-]+T/ { on = 0 } $2 == "TASK" && NF == 2 { all = ""; next }
     $1 ~ /^[0-9-]+T/ && ($2 == "ASK" || $2 == "ANSWER") { on = 1; sub(/^[^ ]+ /, ""); sub(/^ASK /, "You asked in a dialog: "); sub(/^ANSWER /, "The user answered: ") }
-    on { all = all $0 "\n" } END { printf "%s", all }' "$RUN/actions.log" 2>/dev/null)
+    on { all = all $0 "\n" } END { printf "%s", all }' "$RUN/actions.log" 2>/dev/null
+}
+remember() {   # remember TASK HOW_IT_ENDED: word for word, for start_afresh
+  local dialogs=$(dialogs_of_task)
   local answer="" ; [[ -s $RUN/answer ]] && answer=$(<"$RUN/answer")
   case $2 in
     130) answer="(The user stopped this before it was finished.)" ;;
@@ -397,6 +403,7 @@ remember() {   # remember TASK HOW_IT_ENDED: word for word, for start_afresh
     *) answer="(This ended with an error and may be unfinished.)" ;;
   esac
   local nl=$'\n'
+  (( $2 )) && [[ -n $NOTES ]] && answer+="${nl}Your notes from the middle of it: $NOTES"
   TALK+="${TALK:+$nl}User: $1$nl${dialogs:+$dialogs$nl}You: $answer"
 }
 start_afresh() {   # a long conversation: begin a new one that knows everything you said, but without the old pictures
@@ -448,6 +455,7 @@ next_task() {   # waits for a typed line or a spoken task; sets REPLY and SPOKEN
       return 0
     fi
     GOES_ON=""
+    release_work
     zselect -t 5 -r 0           # wait up to 0.05 s for a typed line (a half-typed one stays in the terminal)
     (( $? == 1 )) && { check_listener; continue; }   # nothing yet
     read -r REPLY || [[ -n $REPLY && ! -t 0 ]] || return 1   # the last line that is piped in may have no line end
@@ -473,20 +481,43 @@ drop_typed() {   # after a stop: what was typed during the task must not start b
 
 # ---------------------------------------------------------------- running a task
 
+# Two AIs must not use the mouse at the same time, whether you typed the tasks or said them. A lock on a file decides, which
+# macOS gives to one of them only, and which ends with this program, however it ends. "busy" is for windows of an older version.
+claim_work() {   # fails if another Freefall window is working
+  local busy pid
+  [[ -n $CLAIM ]] && return 0
+  : >> "$STATE/working" && zsystem flock -t 0.1 -f CLAIM "$STATE/working" 2>/dev/null   # nothing may open that file while it's ours: closing it gives the lock away
+  (( $? == 2 )) && { CLAIM=""; return 1; }   # taken. (Without a waiting time, it would be 1, as for a real error.)
+  for busy in $STATE/run.*/busy(N); do
+    [[ $busy == "$RUN/busy" ]] && continue
+    pid=$(<"$busy") 2>/dev/null
+    [[ $pid == <1-> ]] && kill -0 $pid 2>/dev/null && [[ "$(ps -o command= -p $pid)" == *freefall* ]] && { release_work; return 1; }
+  done
+  return 0
+}
+release_work() { [[ -n $CLAIM ]] && zsystem flock -u $CLAIM 2>/dev/null; CLAIM=""; return 0; }
+others_work() {
+  say "${c_yellow}⏳ Another Freefall window is working on a task.${c_off} Stop it there or let it finish, then give this one again."
+  caption end "⏳ Another Freefall window is working. Say this again when it's done."
+}
+
 paused() { [[ -s $RUN/STOP && "$(<"$RUN/STOP")" == "paused after "* ]]; }
 
 run_task() {
   local task=$1 resume="" rc=0 watcher printer capfile="" interrupted=0 answer=0 missed="" mode=""
   [[ -n $SESSION_ID && $SESSION_BRAIN == $brain ]] && resume=$SESSION_ID
   rm -f "$RUN/session"
-  print -r -- "$(date -u +%Y-%m-%dT%H:%M:%SZ) TASK" >> "$RUN/actions.log"
+  print -r -- "$(date -u +%Y-%m-%dT%H:%M:%SZ) ${2:-TASK}" >> "$RUN/actions.log"   # MORE: the same task goes on
   [[ -p $RUN/events ]] || mkfifo "$RUN/events" || return 1
   (( captions )) && capfile=$RUN/caption
+  local goes=$GOES_ON ; [[ ${2:-} == MORE ]] && goes=goes-on   # the pointer in the corner then counts at once
   caption live "🪂 On it…"   # the AI's first words, which replace this, take a few seconds
 
-  /usr/bin/osascript -l JavaScript "$LIB/watcher.js" "$RUN/STOP" $$ "$RUN/halted" $GOES_ON < /dev/null &
+  /usr/bin/osascript -l JavaScript "$LIB/watcher.js" "$RUN/STOP" $$ "$RUN/halted" $goes < /dev/null &
   watcher=$!
   rm -f "$RUN/usage" "$RUN/answer" "$RUN/explained"
+  local fresh=$FRESH_DURING ; (( ${#TALK} < 30000 && ! STAY )) || fresh=""   # as in start_afresh
+  FREEFALL_FRESH_DURING=$fresh FREEFALL_SIZE=${resume:+$SIZE} \
   FREEFALL_USAGE_FILE=$RUN/usage FREEFALL_STEPS=$(steps_left) FREEFALL_CAPTION_FILE=$capfile /usr/bin/osascript -l JavaScript "$LIB/printer.js" "$RUN/session" "$RUN/STOP" $printer_style < "$RUN/events" &
   printer=$!
   if [[ $brain == gpt ]]; then
@@ -515,7 +546,7 @@ run_task() {
   done
   if (( interrupted )); then
     caption hide   # quietly: what you said comes next
-  elif paused; then : # said below
+  elif paused || freshening; then : # said below
   elif [[ -e $RUN/STOP ]]; then
     say "${c_red}■ Stopping: $(<"$RUN/STOP")${c_off}"
     caption live "■ Stopping: $(<"$RUN/STOP")"
@@ -541,10 +572,11 @@ run_task() {
     (( answer )) && NOTE="(This is my spoken answer to the question you just asked in the dialog. The dialog is closed now.) "
     return 0
   fi
+  if freshening; then return 132; fi   # see work
   if paused; then
     NOTE="(You were paused, only to save the user's AI usage. This is my next message.$missed) " PAUSED=1
     step_limits
-    local why="This task has taken $LAST steps."
+    local why="This task has taken $(( LAST + CARRIED )) steps."
     (( ! LONG && WINDOW_LIMIT && SINCE >= WINDOW_LIMIT )) && why="This window has used $SINCE steps of the AI."
     say "${c_yellow}⏸ Paused to save your AI usage.${c_off} $why"
     if (( interactive )); then
@@ -572,6 +604,81 @@ run_task() {
     caption end "$(sed 1d "$RUN/caption")"
   fi
   return $rc
+}
+
+# ---------------------------------------------------------------- a fresh start in the middle of a long job
+# Every step sends the whole conversation again, with all its pictures. When it gets long, the printer stops the task at a
+# moment when nothing is being done. The AI then writes down what it needs to go on, while its tools do nothing. A new
+# conversation gets those notes, everything you have said, and the last things from the log. If the notes don't work
+# out, the old conversation simply goes on, so nothing is lost.
+STAY=0
+freshening() { [[ -s $RUN/STOP && "$(<"$RUN/STOP")" == "$FRESH"* ]]; }
+halted_since() { local at=0; [[ -s $RUN/halted ]] && read -r at WHY < "$RUN/halted"; [[ $at == <-> ]] && (( at > $1 * 1000 )); }
+
+write_notes() {   # write_notes SINCE: sets NOTES, empty if that didn't work; returns 130 if you have stopped it since then
+  local since=$1 began=$EPOCHREALTIME watcher printer stopped=0
+  NOTES="" WHY=""; rm -f "$RUN/notes-usage" "$RUN/notes-answer"
+  say "${c_dim}♻️  The conversation has got long. Freefall takes notes and goes on in a fresh one, which uses less of your plan.${c_off}"
+  caption live "♻️ Taking notes, then going on…"
+  /usr/bin/osascript -l JavaScript "$LIB/watcher.js" "$RUN/STOP" $$ "$RUN/halted" goes-on < /dev/null &
+  watcher=$!
+  FREEFALL_USAGE_FILE=$RUN/notes-usage /usr/bin/osascript -l JavaScript "$LIB/printer.js" "$RUN/notes-session" --plain < "$RUN/events" > /dev/null &
+  printer=$!
+  local ask="(This is from Freefall, not from the user. The user has not stopped you: the task goes on in a moment, in a new conversation, without the old screenshots. Use no tools now, they are switched off. Write down everything you need to go on, in plain words: what is done, what is left, what you found out or read that you still need, with exact names, numbers and texts, and where you are on the screen. Write only these notes.)"
+  if [[ $brain == gpt ]]; then start_gpt "$ask" "$SESSION_ID" > "$RUN/events" 2>> "$RUN/brain.log" < /dev/null &
+  else start_claude "$ask" "$SESSION_ID" > "$RUN/events" 2>> "$RUN/brain.log" < /dev/null & fi
+  BRAIN_PID=$!
+  while kill -0 $BRAIN_PID 2>/dev/null; do
+    [[ -s $RUN/voice-task ]] && means_stop "$(<"$RUN/voice-task")" && { WHY="you said \"$(<"$RUN/voice-task")\""; rm -f "$RUN/voice-task"; stopped=1; }
+    halted_since $since && stopped=1
+    freshening || stopped=1
+    (( stopped || EPOCHREALTIME - began > ${FREEFALL_NOTES_SECONDS:-120} )) && { stop_brain; break; }
+    check_listener
+    zselect -t 5
+  done
+  wait $BRAIN_PID 2>/dev/null; local rc=$?
+  BRAIN_PID=""
+  stop_tools
+  wait $printer 2>/dev/null
+  kill $watcher 2>/dev/null; wait $watcher 2>/dev/null
+  if (( stopped )) || halted_since $since || ! freshening; then
+    [[ -n $WHY ]] || WHY=$(<"$RUN/STOP")
+    print -r -- "$WHY" > "$RUN/STOP"
+    NOTE="(I had stopped you. The stop is over now, and this is my next message.) "
+    say "${c_red}■ Stopping: $WHY${c_off}"; say "${c_yellow}Stopped.${c_off} Nothing else happens until you give another task."
+    caption end "■ Stopped: $WHY"
+    return 130
+  fi
+  (( rc == 0 )) && [[ -s $RUN/notes-answer ]] && NOTES=$(head -c 12000 "$RUN/notes-answer")
+  (( ${#NOTES} >= 40 )) || NOTES=""   # "Stopped." isn't a note
+  return 0
+}
+
+work() {   # work LINE NOTE: runs the task to its end, with fresh starts in between if it is long
+  local line=$1 since ended nl=$'\n' last dialogs
+  CARRIED=0 NOTES="" STAY=0
+  since=$EPOCHREALTIME   # a stop from here on counts, also while the old conversation is just ending
+  run_task "$2$line"; ended=$?
+  while (( ended == 132 )); do
+    (( CARRIED += LAST, TASKS-- )); LAST=0   # it is still the same task
+    write_notes $since || { ended=130; break; }
+    rm -f "$RUN/STOP"   # "busy" is there all the time, so whoever stops now writes STOP again, or has written "halted"
+    halted_since $since && { print -r -- "$WHY" > "$RUN/STOP"; NOTE="(I had stopped you. The stop is over now, and this is my next message.) "
+      say "${c_yellow}Stopped.${c_off} Nothing else happens until you give another task."; caption end "■ Stopped: $WHY"; ended=130; break; }
+    if [[ -z $NOTES ]]; then
+      STAY=1 since=$EPOCHREALTIME   # for the rest of this task
+      say "${c_dim}That didn't work, so it goes on in the old conversation.${c_off}"
+      run_task "(This is from Freefall. You were only interrupted for a moment. Look at the screen, and go on with the task. Don't repeat what is already done. Before anything hard to undo, ask again, even if I said yes before.)" MORE; ended=$?
+      continue
+    fi
+    last=$(awk '$1 ~ /^[0-9-]+T/ { if ($2 == "TASK") n = 0; if ($2 ~ /^(DO|DRY|ERROR|ENDED|CHANGED|REFUSED)$/) { sub(/^[^ ]+ /, ""); l[n++] = substr($0, 1, 200) } }
+      END { for (i = n > 30 ? n - 30 : 0; i < n; i++) print l[i] }' "$RUN/actions.log")
+    dialogs=$(dialogs_of_task)
+    SESSION_ID="" SIZE=0 AFRESH=1 since=$EPOCHREALTIME
+    run_task "(You are in the middle of a task. The conversation got long, so it goes on in this new one. You no longer see the old screenshots. Every rule and limit from the user still counts. A yes in a dialog counted only for what it was about, so before anything hard to undo, ask again.${TALK:+$nl"What was said before this task, word for word:"$nl$TALK}${nl}The task, in the user's words: $line${nl}Your own notes on how far you are:$nl$NOTES${dialogs:+$nl"What was asked and answered in dialogs during this task, word for word:"$nl$dialogs}${nl}The last things from the log of your tools (DO: was begun; ERROR, ENDED or CHANGED after it: it didn't work, or only partly):$nl$last${nl}Look at the screen first. Don't repeat what is already done.) Go on with the task." MORE; ended=$?
+  done
+  (( LAST += CARRIED )); CARRIED=0
+  return $ended
 }
 
 # ---------------------------------------------------------------- interactive mode
@@ -637,6 +744,7 @@ repl() {
       say "There is no command $first. /help shows them all."
       continue
     fi
+    claim_work || { others_work; SAID="" GOES_ON=""; continue; }
     # The order matters: whoever stops writes "halted" first and then looks for "busy". So one of the two always sees the other.
     rm -f "$RUN/STOP"
     print -r -- $$ > "$RUN/busy"   # tells the listening box that a task is running
@@ -656,7 +764,7 @@ repl() {
     PAUSED=0
     start_afresh
     note=$NOTE NOTE=""             # only the AI sees the note
-    run_task "$note$line"
+    work "$line" "$note"
     ended=$?
     (( ended == 130 || ended == 131 )) && drop_typed   # also after a pause: a "continue" from before it, perhaps typed by the AI, doesn't count
     if [[ -z $GOES_ON ]]; then LONG=0    # what you say during a long job belongs to it, and shares its steps
@@ -727,8 +835,9 @@ main() {
     [[ -n $task ]] && exit 1
   fi
   if [[ -n $task ]]; then
+    claim_work || { others_work; exit 1; }
     print -r -- $$ > "$RUN/busy"   # tells the listening box of another Freefall window
-    run_task "$task"
+    work "$task" ""
     exit $?
   fi
   interactive=1

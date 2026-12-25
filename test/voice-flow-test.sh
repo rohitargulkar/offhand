@@ -14,6 +14,7 @@ trap 'rm -rf "$T"' EXIT
 A="$T/a copy"
 mkdir "$A" && cp -p "$F/freefall" "$A/" && cp -Rp "$F/lib" "$A/" || exit 1
 source "$F/test/no-real-mic.zsh" || exit 2
+grep -q "^function micInUse() {" "$A/lib/listen.js" && print "function micInUse() { return false; }" >> "$A/lib/listen.js" || refuse "the stand-in for micInUse no longer fits"   # made up, so that a call of yours doesn't matter
 disarm "$A/lib/listen.js" || exit 2   # it can't use the real Dictation, keyboard or shortcuts any more
 export FREEFALL_LISTEN_TEST=1
 cat > "$A/lib/captions.js" <<'EOF'
@@ -53,6 +54,12 @@ still() { repeat 200 sleep 0.1; }
 go_on() { words "Working on it."; still; }
 trap 'print -r -- "$cut"; exit 130' INT           # like the real ones: it still says that it was cut short
 now=${task##*\) }                                 # without the launcher's note in front
+: ${LONG_JOB:=0}
+if [[ $task == "(This is from Freefall, not from the user."* ]]; then   # it is asked for notes in the middle of a long job
+  print -r -- "$hello"; [[ -e $D/notes-slow ]] && still
+  [[ -e $D/notes-fail ]] && { words "Stopped."; print -r -- "$bye"; exit 0; }
+  words "Done: 20 of 30 letters read. Found: Ann owes 42.17 dollars, Bob 9. Left: letters 21 to 30."; print -r -- "$bye"; exit 0
+fi
 [[ $now == *slowly* ]] && still                   # hasn't read the task yet
 [[ $now == *silent* ]] && exit 3                 # ends without having read it, as without internet
 print -r -- "$hello"
@@ -62,6 +69,23 @@ case $now in
   *drag*)                                         # leaves its tool server behind in the middle of a drag
     for tag in $PPID ${PPID}0; do "$T/server" freefall-run-$tag < /dev/null > /dev/null 2>&1 & done; print $! > "$D/other window"
     until [[ -s $D/pressed && $(<"$D/pressed") == *$'\n'* ]]; do sleep 0.02; done; go_on ;;
+  *"long job"*|"Go on with the task."|*"go on with the task. Don't repeat"*)  # 40 steps; the conversation grows by 5,000 tokens with each
+    [[ -e $D/slow-end ]] && trap 'sleep 1; print -r -- "$cut"; exit 130' INT
+    n=${JOB_STEPS:-40}; [[ $now == "Go on with the task." ]] && n=10
+    for i in {1..$n}; do
+      if [[ $1 == exec ]]; then
+        print -r -- '{"type":"item.started","item":{"id":"i'$i'","type":"mcp_tool_call","tool":"screenshot","arguments":{}}}'
+        print -r -- '{"type":"item.completed","item":{"id":"i'$i'","type":"mcp_tool_call","tool":"screenshot","result":{"content":[{"type":"text","text":"ok"},{"type":"image","data":""}]}}}'
+      else
+        print -r -- '{"type":"assistant","message":{"usage":{"input_tokens":'$(( i * 5000 ))'},"content":[{"type":"tool_use","id":"t'$i'","name":"mcp__mac__screenshot","input":{}}]}}'
+        (( i == 2 )) && { print -r -- "2026-01-01T00:00:00Z ASK Which ones?"; print -r -- "2026-01-01T00:00:01Z ANSWER The user typed this answer: \"${(l:250::x:)} only under 20 dollars, never Bob\""; } >> "$D"/state/run.*/actions.log
+        (( i == 3 )) && print -r -- "2026-01-01T00:00:02Z ERROR click: it failed" >> "$D"/state/run.*/actions.log
+        (( i == 15 )) && { print -r -- "2026-01-01T00:00:00Z DO  click \"Next letter\" number $i"; print -r -- "2026-01-01T00:00:00Z ASK Send it?"; print -r -- "2026-01-01T00:00:01Z ANSWER Yes"; } >> "$D"/state/run.*/actions.log
+        [[ -e $D/state/run.*/STOP(#qN) ]] && print "$i" >> "$D/after-stop"
+        print -r -- '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t'$i'","content":[{"type":"text","text":"ok"},{"type":"image","data":""}]}]}}'
+      fi
+      sleep 0.05
+    done ;;
   *steps*|*question*)                             # 60 steps, or a question as the eleventh
     for i in {1..60}; do
       tool=screenshot; [[ $now == *question* ]] && (( i == 11 )) && tool=ask_user

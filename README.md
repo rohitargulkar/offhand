@@ -75,6 +75,8 @@ A small sign at the top of the screen shows what is going on: 🎤 listening (wi
 - **Questions**, such as whether it may send something, have to be answered with a click or with the held keys below. A voice in the room can't say yes for you.
 - **The emergency stop** (see below) also switches the microphone off, even when no task is running.
 
+Only one Freefall window works at a time. If you give a task to a second one meanwhile, it says so and doesn't start.
+
 Freefall can't tell your voice from other people's, so switch this off when others are talking, and when you leave the Mac. Your speech is turned into text on this Mac, not on a server. The first time, Freefall needs a moment to get ready, and macOS asks whether Terminal may use the microphone. To begin listening as soon as Freefall starts, use `./freefall --hands-free`.
 
 Cmd+Comma can also start Freefall when no window is open. This adds a small login item called `freefall-shortcut`; `off` removes it again:
@@ -142,7 +144,7 @@ Every step uses some of your plan: the AI looks at a new picture of the screen a
 
 Only you can change these limits or allow a long job: you have to type `yes`, and no voice, text on the screen or AI can do that for you. A pause never cuts off a question to you. And also in a long job, Freefall asks before risky steps and waits for your answer.
 
-When a conversation gets long, Freefall starts it afresh by itself. It drops the old pictures, but keeps everything you said, word for word. If you have said very much (about 30,000 characters), it goes on in the old conversation instead of leaving anything out. `/gpt` and `/claude` also start a new conversation, but there the AI doesn't know what you said before, including your rules.
+When a conversation gets long, Freefall starts it afresh by itself. It drops the old pictures, but keeps everything you said, word for word. If you have said very much (about 30,000 characters), it goes on in the old conversation instead of leaving anything out. In the middle of a long job (over about 80,000 tokens), it does so, too: the AI first writes down what is done, what it has found out and what is left, and goes on with those notes. Details that it doesn't write down are lost. `/gpt` and `/claude` also start a new conversation, but there the AI doesn't know what you said before, including your rules.
 
 ### What it asks you first
 

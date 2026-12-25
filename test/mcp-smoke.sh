@@ -533,6 +533,9 @@ function questionChecks() {
     var texts = mac.dialogs.map(function (d) { return d.text; });
     mac.want(/^Send it\?\n\n.*say your answer\.$/.test(texts[0]) && texts[1] === 'Send it?', JSON.stringify(texts));
   });
+  tools('question: it doesn\'t suggest to speak if nobody listens in this window', function (mac) {
+    mac.inside.CFG.noVoice = true; mac.call('ask_user', { question: 'Send it?' }); mac.want(mac.dialogs[0].text === 'Send it?', mac.dialogs[0].text);
+  });
   tools('question: the log has an ASK line, then an ANSWER line', function (mac) {
     mac.answer = function () { mac.want(/^ASK Send it\?$/.test(mac.log[mac.log.length - 1]), 'while it is open: ' + mac.log.join(' / ')); return { buttonReturned: 'Yes', textReturned: '', gaveUp: false }; };
     mac.call('ask_user', { question: 'Send it?' });
@@ -597,9 +600,40 @@ function watcherChecks() {
     mac.want(r === CORNER && mac.now > 1.9 && mac.now < 2.5, 'after ' + mac.now.toFixed(1) + ' s: ' + r);
     mac.want(/^\d{13} mouse moved to the top-left corner\n$/.test(read(halt)), 'it noted: ' + read(halt));
   });
+  watcher('watcher: a stop counts while a long job gets its fresh start, too', function (mac) {
+    var halt = folder + '/watcher-halted-3', path = folder + '/watcher-stop-' + (n + 1), words = 'getting a fresh start';
+    mac.files[path] = words; $(words).writeToFileAtomicallyEncodingError($(path), true, $.NSUTF8StringEncoding, null);
+    mac.at(2, function () { mac.want(!read(halt), 'it stopped too early'); mac.esc = true; });
+    var r = watch(mac, 5, [halt, 'goes-on']); mac.want(/Esc/.test(r) && /Esc/.test(read(halt)) && mac.now < 2.8, 'after ' + mac.now.toFixed(1) + ' s: ' + r);
+  });
   watcher('watcher: a task that follows an interrupted one stops at once if the pointer is in the corner', function (mac) {
     mac.pointer = { x: 0, y: 0 };
     var r = watch(mac, 3, [folder + '/watcher-halted-2', 'goes-on']); mac.want(r === CORNER && mac.now < 0.5, 'after ' + mac.now.toFixed(1) + ' s: ' + r);
+  });
+}
+
+// What has been done is said, whatever fails afterwards.
+function did(mac) { return mac.events.filter(function (e) { return e.type !== 5; }).length + mac.typed.length; }
+function doneChecks() {
+  function noPicture(mac) { mac.inside.capture = function () { throw new Error('Screen capture failed.'); }; }
+  tools('done: if only the new picture fails, the AI hears that the action was done, for every action', function (mac) {
+    noPicture(mac);
+    ['click', 'move_mouse', 'drag', 'scroll', 'type_text', 'press_key', 'open_app', 'open_url'].forEach(function (tool) {
+      var r = mac.call(tool, ACTIONS[tool]); mac.want(/^Done: /.test(r) && /Don't do it again/.test(r) && /Call screenshot/.test(r) && /Screen capture failed/.test(r), tool + ': ' + r);
+    });
+  });
+  tools('done: a failure before anything was done is still an error', function (mac) {
+    noPicture(mac); var r = mac.call('press_key', { keys: 'cmd+banana' }); mac.want(/^ERROR Unknown key/.test(r), r);
+    r = mac.call('screenshot'); mac.want(/^ERROR Screen capture failed/.test(r), 'screenshot: ' + r);
+    mac.inside.exec = function () { return { code: 1, err: 'no such app', out: '' }; }; r = mac.call('open_app', { name: 'Nope' }); mac.want(/^ERROR Could not open/.test(r), r);
+  });
+  tools('done: a failure in the middle says that a part was done', function (mac) {
+    mac.at(0.3, function () { mac.files[LISTENING] = BOX + '\n'; });   // you start to speak after the text, and don't stop
+    var r = mac.call('type_text', { text: 'hello', press_return: true }); mac.want(/^ERROR A part of this has already been done \(type "hello"/.test(r) && /Look at the screen before/.test(r) && mac.story() === '+Cmd +v -v -Cmd', r + mac.story());
+  });
+  tools('done: a stop right after the action says what was done', function (mac) {
+    stopAt(mac, 0.3); var r = mac.call('click', { x: 100, y: 100 }); mac.want(STOPPED.test(r) && /already been done: click at \(100, 100\)/.test(r) && did(mac) === 2, r);
+    var m = makeMac(); loadTools(m); stopAt(m, 0); m.pass(0.01); r = m.call('click', { x: 100, y: 100 }); mac.want(STOPPED.test(r) && !/already been done/.test(r) && !m.events.length, 'before it: ' + r);
   });
 }
 
@@ -654,6 +688,7 @@ function run(argv) {
     case 'stops': return stopChecks();
     case 'speaking': return speakingChecks();
     case 'questions': return questionChecks();
+    case 'done': return doneChecks();
     case 'watcher': return watcherChecks();
     case 'pictures': return pictureChecks();
     case 'killed': return slowDrag();
@@ -717,6 +752,7 @@ actions_part()   { make_believe actions "$SERVER"; }
 stops_part()     { make_believe stops "$SERVER"; }
 speaking_part()  { make_believe speaking "$SERVER"; }
 questions_part() { make_believe questions "$SERVER"; }
+done_part()      { make_believe done "$SERVER"; }
 watcher_part()   { make_believe watcher "$WATCHER"; }
 
 protocol_part() (
@@ -892,7 +928,7 @@ read -r _ W H <<< "$lines[-1]"                                          # the si
 k=$(( W * 800 > H * 1280 ? 1280.0 / W : 800.0 / H )); (( k > 1 )) && k=1   # and of the screenshots in pixels
 SW=$(( int(floor(W * k + 0.5)) )) SH=$(( int(floor(H * k + 0.5)) ))
 
-parts=(actions stops speaking questions watcher protocol looking positions keys box_closes box_dies box_stop box_looking ended watching killed)
+parts=(actions stops speaking questions done watcher protocol looking positions keys box_closes box_dies box_stop box_looking ended watching killed)
 for part in $parts; do
   while running=(${(M)jobstates:#running*}); (( $#running >= 3 )); do sleep 0.02; done   # three at a time, so that you can go on working
   { ${part}_part && print "the end"; } > "$WORK/$part.result" 2>&1 &
