@@ -1,12 +1,12 @@
 #!/bin/zsh
-# Draws Freefall's button into image files, in each of its states, and checks what its clicks do.
+# Draws Offhand's button into image files, in each of its states, and checks what its clicks do.
 #   button-test.sh [IMAGE_FOLDER]     keeps the images there; without it they go away with the test's own folder
-# Nothing appears on the screen, and nothing takes the focus. It doesn't start Freefall, its listener or the microphone:
+# Nothing appears on the screen, and nothing takes the focus. It doesn't start Offhand, its listener or the microphone:
 # it compiles the button without the code that shows it, and stops if that code is in the program after all.
 emulate -R zsh
 F=${0:A:h:h}
-T=$(mktemp -d "${TMPDIR:-/tmp}/freefall-button.XXXXXX") || exit 1; T=${T:A}
-trap '[[ $T == */freefall-button.* ]] && rm -rf -- "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/offhand-button.XXXXXX") || exit 1; T=${T:A}
+trap '[[ $T == */offhand-button.* ]] && rm -rf -- "$T"' EXIT
 images=${1:-$T/images}; mkdir -p "$images" || exit 1; images=${images:A}
 tools=/Library/Developer/CommandLineTools
 refuse() { print -u2 -r -- "REFUSED, nothing was run: $1"; exit 2; }
@@ -53,10 +53,10 @@ state again; print -r -- '🎤 Listening  ·  ⌘, turns it off' > "$R/sign"; dr
 print 1 > "$R/busy"; print 'the user said something new' > "$R/STOP"; draw 16-goes-on; check "what you say during a task doesn't look like a stop" 'cmp -s "$images/16-goes-on-light.png" "$images/04-thinking-light.png"'
 
 state heard; print -rn -- 'The answer' > "$R/said"; print -r -- '🎤 “open the calculator and add twelve”' > "$R/sign"; draw 22-both; check "your own words come before an answer" 'cmp -s "$images/22-both-light.png" "$images/03-words-light.png"'
-state onit; phase thinking; print -rn -- '🪂 On it… Sol · medium' > "$R/said"; draw 23-onit; check "\"On it\" adds nothing to the emoji" 'cmp -s "$images/23-onit-light.png" "$images/04-thinking-light.png"'
+state onit; phase thinking; print -rn -- '👋 On it… Sol · medium' > "$R/said"; draw 23-onit; check "\"On it\" adds nothing to the emoji" 'cmp -s "$images/23-onit-light.png" "$images/04-thinking-light.png"'
 R=$T/clicks; mkdir "$R"
 "$T/button" --do talk "$R"; check "Listen Hands-Free asks the listener to switch" '[[ "$(<"$R/listen.request")" == talk ]]'
-said=$("$T/button" --do send "open Notes" "$R"); check "a typed task goes to Freefall" '[[ $said == sent && "$(<"$R/voice-task")" == "open Notes" ]]'
+said=$("$T/button" --do send "open Notes" "$R"); check "a typed task goes to Offhand" '[[ $said == sent && "$(<"$R/voice-task")" == "open Notes" ]]'
 said=$("$T/button" --do send "second" "$R"); check "and never replaces words that are still waiting there" '[[ $said == waits && "$(<"$R/voice-task")" == "open Notes" ]]'
 "$T/button" --do stop "$R"; check "Stop also drops a task that hasn't begun" '[[ ! -e $R/voice-task && "$(<"$R/halted")" == <->" you clicked Stop" ]]'
 check "and leaves nothing behind that would stop the next one" '[[ ! -e $R/STOP ]]'

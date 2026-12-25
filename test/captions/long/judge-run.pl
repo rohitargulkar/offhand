@@ -11,15 +11,15 @@ my @s = log_of('one-shot', 'screen'); my ($i) = grep { $s[$_][1] eq "show " . wi
 my @got = map { $_->[1] } @s[$i .. $#s]; my @want = ("show " . with($p[0][1]), (map { "show $_->[1]" } @p[1 .. $#p]), 'hide');
 check('one-shot: every caption of the long answer, in order, then none', "@got" eq "@want", scalar(@got) . ' entries, wanted ' . scalar(@want));
 my $end = at('one-shot', qr/has ended/);
-check('one-shot: most of them after Freefall had ended', (grep { $_->[0] > $end && $_->[1] =~ /^show/ } @s) == $#p, scalar grep { $_->[0] > $end && $_->[1] =~ /^show/ } @s);
+check('one-shot: most of them after Offhand had ended', (grep { $_->[0] > $end && $_->[1] =~ /^show/ } @s) == $#p, scalar grep { $_->[0] > $end && $_->[1] =~ /^show/ } @s);
 check('one-shot: then the caption window leaves', at('one-shot', qr/has gone/) - $s[-1][0] < 1 && at('one-shot', qr/has gone/) > 0);
 my $why = ''; for my $k (0 .. $#p) { my $need = $p[$k][0]; $need = 6 if $k == $#p && $need < 6; my $up = ($s[$i + $k + 1][0] // 0) - $s[$i + $k][0]; $why .= sprintf ' %d: %.2f s, wanted %.2f', $k + 1, $up, $need if $up < $need - 0.02 || $up > $need + 0.45 }
 check('one-shot: each one up for its reading time', $why eq '', $why);
-printf "one-shot: Freefall ran for %.1f s, its captions went on for another %.0f s\n", $end - at('one-shot', qr/^runs/), $s[-1][0] - $end;
+printf "one-shot: Offhand ran for %.1f s, its captions went on for another %.0f s\n", $end - at('one-shot', qr/^runs/), $s[-1][0] - $end;
 @s = log_of('window', 'screen');
 sub after { my $t = shift; grep { $_->[0] > $t } @s }
 my $two = at('window', qr/zebra two/); my @a = after($two);
-check('window: a new task takes the long answer down at once', @a && $a[0][1] =~ /^(hide|show 🪂 On it….*)$/ && $a[0][0] - $two < 0.6, $a[0][1]);
+check('window: a new task takes the long answer down at once', @a && $a[0][1] =~ /^(hide|show 👋 On it….*)$/ && $a[0][0] - $two < 0.6, $a[0][1]);
 my @between = grep { $_->[0] < at('window', qr/zebra long three/) } @a; my $texts = join ' | ', map { $_->[1] } @between[1 .. $#between];
 check('window: then only the new task\'s words', $texts eq 'show First words of task 2. | show Last words of task 2. | show ✅ Last words of task 2.', $texts);
 my $talk = at('window', qr/starts to talk/); @a = after($talk);

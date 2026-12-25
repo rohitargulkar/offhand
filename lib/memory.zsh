@@ -1,9 +1,9 @@
-# What Freefall still knows when the AI, the model or the conversation changes, or after a restart. Read by ../freefall
+# What Offhand still knows when the AI, the model or the conversation changes, or after a restart. Read by ../offhand
 # with `source`; only functions and settings here, nothing runs.
 #
 # TALK holds all that was said in this conversation: your words exactly as you gave them, the questions in dialogs with
 # your answers, and the AI's last message for each task. A new conversation gets it, together with your rules.
-# On this Mac, in ~/.freefall and readable only by you:
+# On this Mac, in ~/.offhand and readable only by you:
 #   rules    sentences of yours that begin with "Rule:", "Never", "Always", "From now on", ... until you take them back
 #   memory   TALK of the last conversation, for 24 hours, so that you can carry on after a restart
 # Never in there: pictures, sound, the AI's notes, the log of its actions, or a Yes that would still count. Passwords, card
@@ -12,7 +12,7 @@
 TALK=""                     # see above
 typeset -a RULES=()
 BEFORE="" BEFORE_AT=0       # the conversation from before the restart, until your first task
-KEEP_FOR=${FREEFALL_KEEP_SECONDS:-86400}
+KEEP_FOR=${OFFHAND_KEEP_SECONDS:-86400}
 
 scrub() {   # takes passwords, card numbers, codes and keys out of what it reads. When in doubt, rather too much.
   /usr/bin/awk '
@@ -109,7 +109,7 @@ carry() {
 save_memory() {   # save_memory [TASK]: with TASK, that one is just beginning, and counts as cut short until the next save
   (( interactive )) || return 0
   local all=$TALK
-  [[ -n ${1:-} ]] && all+="${all:+$'\n'}User: $1"$'\n'"You: (Freefall was closed in the middle of this. The last action may or may not have happened.)"
+  [[ -n ${1:-} ]] && all+="${all:+$'\n'}User: $1"$'\n'"You: (Offhand was closed in the middle of this. The last action may or may not have happened.)"
   [[ -n $all ]] || return 0
   { print -r -- "$EPOCHSECONDS $brain $$"; print -r -- "$all" | scrub; } | keep_file memory
 }
@@ -121,7 +121,7 @@ load_memory() {
   if [[ $at != <-> ]] || (( EPOCHSECONDS - at >= KEEP_FOR || at > EPOCHSECONDS + 60 )); then rm -f "$STATE/memory"; return 0; fi
   (( interactive )) || return 0
   # Another window that is still open: that is its conversation, not the last one.
-  [[ $pid == <1-> && $pid != $$ ]] && kill -0 $pid 2>/dev/null && [[ "$(ps -o command= -p $pid)" == *freefall* ]] && return 0
+  [[ $pid == <1-> && $pid != $$ ]] && kill -0 $pid 2>/dev/null && [[ "$(ps -o command= -p $pid)" == *offhand* ]] && return 0
   BEFORE=$(sed 1d "$STATE/memory") BEFORE_AT=$at
   local last=${${(M)${(f)BEFORE}:#User: *}[-1]#User: }
   say "${c_dim}   Last time: \"${last[1,80]}${last[81]:+...}\". Say or type \"carry on\" to go on with that, or just start something new.${c_off}"
@@ -165,10 +165,10 @@ do_memory() {   # after memory_words. Sets TOOK_BACK to a note for the AI, if it
   case $ASKS in
     show)
       if (( $#RULES )); then say "Your rules, which I keep until you take them back:"; print -rl -- "  📌 "$^RULES; else say "You have given me no rules."; fi
-      [[ -n $TALK ]] && say "From this conversation, I know everything you said: $#mine messages. After you close Freefall, it stays on this Mac for 24 hours." ||
+      [[ -n $TALK ]] && say "From this conversation, I know everything you said: $#mine messages. After you close Offhand, it stays on this Mac for 24 hours." ||
         say "There is nothing from this conversation yet.${BEFORE:+ I still have the last one, from $(ago $BEFORE_AT): \"carry on\" brings it back.}"
       say "${c_dim}\"forget that rule\", \"forget the rule about ...\" and \"forget everything\" delete it.${c_off}"
-      caption end "🧠 $#RULES rules. The details are in the Freefall window." ;;
+      caption end "🧠 $#RULES rules. The details are in the Offhand window." ;;
     rule)
       if [[ -n $ABOUT ]]; then for (( i = $#RULES; i; i-- )); do [[ ${(L)RULES[i]} == *"$ABOUT"* ]] && { hit=$i; break; }; done
       else hit=$#RULES; fi

@@ -1,12 +1,12 @@
 #!/bin/zsh
-# Stress test: many prompts in a row, stops at every moment, quick switching, and crashes of each part of Freefall.
+# Stress test: many prompts in a row, stops at every moment, quick switching, and crashes of each part of Offhand.
 # Like voice-flow-test.sh, and with its helpers: a stand-in for the AI, no window, no keys, no microphone. About two minutes.
 #   stress-test.sh [PART...]     all parts by default; their names are at the end of this file
 emulate -R zsh
 here=${0:A:h}
 eval "$(sed -e '/^spoken_part() (/,/^# A stand-in for lib\/ears/d' -e '/^hands_free_part() (/,$d' -e "s|^F=.*|F=${(q)here:h}|" "$here/voice-flow-test.sh")"
 [[ -n $T ]] && disarmed "$A/lib/listen.js" || { print -u2 "stress-test: voice-flow-test.sh has changed, so nothing was started"; exit 2; }
-export FREEFALL_EARS=$T/ears
+export OFFHAND_EARS=$T/ears
 
 ears_running() { local n=$(pgrep -f "^/bin/zsh ${T#/private}/ears" | while read -r p; do [[ $(ps -o ppid= -p $p | tr -d ' ') == $(listener) ]] && print $p; done | wc -l); print $n; }
 listener() { pgrep -f "listen.js $RUN " | head -1; }
@@ -37,7 +37,7 @@ quick_part() (   # faster than the AI can answer; very long and very short
   long=${(j: :)${:-word{1..4000}}}
   hears prompt "$long"; check "a prompt of 4000 words arrives whole" 10 '[[ $(last_task) == "$long" ]]'
   within 8 free; hears prompt "5"; check "so does one of a single character" 8 '[[ $(last_task) == 5 ]]'
-  within 8 free; odd='Say "hi" & pay $5 for `café`; rm -rf / \n 🪂'; hears prompt "$odd"; check "and one full of special characters" 8 '[[ $(last_task) == "$odd" ]]'
+  within 8 free; odd='Say "hi" & pay $5 for `café`; rm -rf / \n 👋'; hears prompt "$odd"; check "and one full of special characters" 8 '[[ $(last_task) == "$odd" ]]'
 )
 stops_part() (   # "stop" at every moment of a task
   open_window stops --hands-free; within 5 'heard "hands-free: listening"'
@@ -71,7 +71,7 @@ switching_part() (   # the shortcut again and again, slower and faster
   check "after quick switching, the microphone is off when it says so" 5 '(( $(ears_running) == 0 && $(count "hands-free: on") == $(count "the microphone is off") ))'
   switch_on; hears prompt "Still there?"; check "and it can still be switched on and used" 6 '[[ $(last_task) == "Still there?" ]]'
 )
-crash_part() (   # each part of Freefall is ended by force
+crash_part() (   # each part of Offhand is ended by force
   open_window crash --hands-free; within 5 'heard "hands-free: listening"'
   pkill -KILL -P $(listener) -f "${T#/private}/ears"; check "if the ears crash, it says so" 3 'heard "sign: .*stopped working. The microphone is off."'
   n=$(count "hands-free: listening"); box press; check "and the shortcut switches it on again" 5 '(( $(count "hands-free: listening") > n && $(ears_running) == 1 ))'
@@ -84,7 +84,7 @@ crash_part() (   # each part of Freefall is ended by force
   n=$(count "hands-free: listening"); types "/hands-free"; check "and hands-free mode works again" 6 '(( $(count "hands-free: listening") > n ))'
   l=$(listener); kill -KILL $l; check "if it crashes while it listens, the microphone goes off" 4 '(( $(pgrep -P 1 -f "${T#/private}/ears" | wc -l) == 0 ))'
   within 8 '[[ -n $(listener) && $(listener) != $l ]]'; types "/hands-free"; sleep 1; types "wait once more"; within 6 '[[ $(last_task) == *"wait once more" ]]'
-  kill -KILL $WINDOW; check "if Freefall itself is ended by force, the microphone goes off and the AI's tools stop" 6 '[[ -s $RUN/STOP ]] && ! pgrep -f "(listen|captions|watcher).js $D/state" > /dev/null && ! pgrep -P 1 -f "${T#/private}/ears" > /dev/null'
+  kill -KILL $WINDOW; check "if Offhand itself is ended by force, the microphone goes off and the AI's tools stop" 6 '[[ -s $RUN/STOP ]] && ! pgrep -f "(listen|captions|watcher).js $D/state" > /dev/null && ! pgrep -P 1 -f "${T#/private}/ears" > /dev/null'
   kill $(tail -n 1 "$D/brains")
 )
 

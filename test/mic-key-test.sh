@@ -1,20 +1,20 @@
 #!/bin/zsh
-# Tests lib/freefall-mic-key without touching this Mac's keyboard, login items or settings: stand-ins take the
+# Tests lib/offhand-mic-key without touching this Mac's keyboard, login items or settings: stand-ins take the
 # place of hidutil, launchctl and defaults, and temporary folders that of ~/Library/LaunchAgents.
 # The parts run at the same time, each on a pretend Mac of its own.
 #   mic-key-test.sh [PART...]     all parts by default; their names are at the end of this file
 emulate -R zsh
 HERE=${0:A:h}
-MIC_KEY=${HERE:h}/lib/freefall-mic-key
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/freefall-test.XXXXXX") || exit 1
+MIC_KEY=${HERE:h}/lib/offhand-mic-key
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/offhand-test.XXXXXX") || exit 1
 trap 'chmod -R u+w "$WORK"; rm -rf "$WORK"' EXIT
 
-export FREEFALL_HIDUTIL=$WORK/bin/hidutil FREEFALL_LAUNCHCTL=$WORK/bin/launchctl FREEFALL_DEFAULTS=$WORK/bin/defaults
-unset FREEFALL_LOGIN_ITEM_WAIT
+export OFFHAND_HIDUTIL=$WORK/bin/hidutil OFFHAND_LAUNCHCTL=$WORK/bin/launchctl OFFHAND_DEFAULTS=$WORK/bin/defaults
+unset OFFHAND_LOGIN_ITEM_WAIT
 
 # Keys as hidutil numbers them.
 MIC_CTRL="51539607759 30064771300"    # 🎤 to right Control: ours
-MIC_F18="51539607759 30064771181"     # ours too, from Freefall's first version
+MIC_F18="51539607759 30064771181"     # ours too, from Offhand's first version
 MIC_F5="51539607759 30064771134"
 CAPS_CTRL="30064771129 30064771296"   # caps lock to left Control
 CAPS_RCTRL="30064771129 30064771300"  # caps lock to right Control
@@ -90,7 +90,7 @@ cat > "$WORK/bin/launchctl" <<'EOF'
 print -r -- "$*" >> "$FAKE/launchctl.log"
 problem() { print -r -- "launchctl $*" >> "$FAKE/problems"; exit 64; }
 mode=$(<"$FAKE/launchctl-mode")
-domain=gui/$UID label=com.freefall.mic-key
+domain=gui/$UID label=com.offhand.mic-key
 plist() { /usr/bin/plutil -extract "$1" raw -o - "$file"; }
 
 case "$1 $2" in
@@ -128,8 +128,8 @@ case "$1 $2" in
       touch "$FAKE/job-running"
       { sleep 0.2
         /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin FAKE="$FAKE" FAKE_RUN_BY=launchd \
-          FREEFALL_HIDUTIL="$FREEFALL_HIDUTIL" FREEFALL_LAUNCHCTL="$FREEFALL_LAUNCHCTL" \
-          FREEFALL_DEFAULTS="$FREEFALL_DEFAULTS" FREEFALL_LAUNCH_AGENTS="$FREEFALL_LAUNCH_AGENTS" "${args[@]}" > "$FAKE/job.log" 2>&1
+          OFFHAND_HIDUTIL="$OFFHAND_HIDUTIL" OFFHAND_LAUNCHCTL="$OFFHAND_LAUNCHCTL" \
+          OFFHAND_DEFAULTS="$OFFHAND_DEFAULTS" OFFHAND_LAUNCH_AGENTS="$OFFHAND_LAUNCH_AGENTS" "${args[@]}" > "$FAKE/job.log" 2>&1
         print $? > "$FAKE/job-exit"
         rm -f "$FAKE/job-running"
       } > /dev/null 2>&1 &!
@@ -138,7 +138,7 @@ case "$1 $2" in
 esac
 EOF
 
-# The two settings that freefall-mic-key looks at. By default this Mac has neither of them saved.
+# The two settings that offhand-mic-key looks at. By default this Mac has neither of them saved.
 cat > "$WORK/bin/defaults" <<'EOF'
 #!/bin/zsh -f
 print -r -- "$*" >> "$FAKE/defaults.log"
@@ -185,15 +185,15 @@ works() { (( code == 0 )) && [[ -n $out && -z $err ]]; }
 pretend_mac() {   # pretend_mac NAME   its own folder, $D, for everything that a part changes
   D=$WORK/$1; mkdir -p "$D"
   export FAKE=$D/fake HOME="$D/my home"
-  export FREEFALL_LAUNCH_AGENTS=$HOME/Library/LaunchAgents
-  PLIST=$FREEFALL_LAUNCH_AGENTS/com.freefall.mic-key.plist
+  export OFFHAND_LAUNCH_AGENTS=$HOME/Library/LaunchAgents
+  PLIST=$OFFHAND_LAUNCH_AGENTS/com.offhand.mic-key.plist
   scenario=""
 }
 test_that() {   # a new scenario, on a Mac with the given "FROM TO" remaps already there
   finish_scenario
   scenario=$1 code=0 out="" err=""; shift
-  chmod -R u+w "$FREEFALL_LAUNCH_AGENTS" 2>/dev/null
-  rm -rf "$FAKE" "$FREEFALL_LAUNCH_AGENTS"; mkdir -p "$FAKE"
+  chmod -R u+w "$OFFHAND_LAUNCH_AGENTS" 2>/dev/null
+  rm -rf "$FAKE" "$OFFHAND_LAUNCH_AGENTS"; mkdir -p "$FAKE"
   print ok > "$FAKE/hidutil-mode"; print ok > "$FAKE/launchctl-mode"
   (( $# )) && has_remaps "$@"
 }
@@ -232,7 +232,7 @@ on_part() {
   test_that "a fresh on"
   run on
   pass_if "works, and says so" works
-  pass_if "gives the undo command" has "$out" "freefall --mic-key off"
+  pass_if "gives the undo command" has "$out" "offhand --mic-key off"
   pass_if "mentions no clash" has_no "$out" "Note"
   pass_if "sets up both parts" is "$(state)" "$ALL_ON"
   pass_if "writes a valid plist" /usr/bin/plutil -lint -s "$PLIST"
@@ -245,7 +245,7 @@ on_part() {
   test_that "on twice"
   run on; run on
   pass_if "works, and says so" works
-  pass_if "gives the undo command" has "$out" "freefall --mic-key off"
+  pass_if "gives the undo command" has "$out" "offhand --mic-key off"
   pass_if "has one remap and one login item" is "$(state)" "$ALL_ON"
   pass_if "doesn't register the login item again" is "$(grep -c bootstrap "$FAKE/launchctl.log")" 1
 }
@@ -301,12 +301,12 @@ other_remaps_part() {
   pass_if "off leaves it alone too" is "$code $(state)" "0 remaps: $MIC_F5"
 }
 
-# The remap to F18 that Freefall's first version made counts as Freefall's own.
+# The remap to F18 that Offhand's first version made counts as Offhand's own.
 first_version_part() {
   test_that "the first version's remap" "$CAPS_CTRL" "$MIC_F18"
   run status
   pass_if "status exits 1, and says it's out of date" has "$code $out" "1 Remap: out of date."
-  pass_if "status says how to fix it" has "$out" "freefall --mic-key on"
+  pass_if "status says how to fix it" has "$out" "offhand --mic-key on"
   run apply
   pass_if "apply replaces it, without a word" is "$code$out$err $(state)" "0 remaps: $CAPS_CTRL, $MIC_CTRL"
 
@@ -364,7 +364,7 @@ hidutil_fails_part() {
   hidutil_is second-set-fails
   run on
   pass_if "fails, and says why" fails
-  pass_if "says how to clean up" has "$err" "freefall --mic-key off"
+  pass_if "says how to clean up" has "$err" "offhand --mic-key off"
   hidutil_is ok
   run off
   pass_if "off then cleans up" is "$code $(state)" "0 $ALL_OFF"
@@ -404,7 +404,7 @@ login_item_fails_part() {
   for mode in job-never-runs job-blocked; do
     test_that "the login item can't do its job ($mode)"
     launchctl_is $mode
-    FREEFALL_LOGIN_ITEM_WAIT=2 run on   # it gives up after 2 seconds instead of 10
+    OFFHAND_LOGIN_ITEM_WAIT=2 run on   # it gives up after 2 seconds instead of 10
     pass_if "on notices, and says why" fails
     pass_if "on undoes everything" is "$(state)" "$ALL_OFF"
   done
@@ -418,7 +418,7 @@ login_item_fails_part() {
   pass_if "undoes everything" is "$(state)" "$ALL_OFF"
 
   test_that "the login items folder can't be written to"
-  mkdir -p "$FREEFALL_LAUNCH_AGENTS"; chmod 555 "$FREEFALL_LAUNCH_AGENTS"
+  mkdir -p "$OFFHAND_LAUNCH_AGENTS"; chmod 555 "$OFFHAND_LAUNCH_AGENTS"
   run on
   pass_if "on fails, and says why" fails
   pass_if "on undoes the remap" is "$(state)" "$ALL_OFF"
@@ -448,9 +448,9 @@ permission_part() {
 
 moved_part() {
   local odd before
-  test_that "a project path with spaces, then Freefall is moved there"
+  test_that "a project path with spaces, then Offhand is moved there"
   run on
-  odd="$D/My Projects & <Tools>/free fall/lib/freefall-mic-key"
+  odd="$D/My Projects & <Tools>/free fall/lib/offhand-mic-key"
   mkdir -p "${odd:h}"; cp "$MIC_KEY" "$odd"
   before=$(show "$PLIST"); MIC_KEY=$odd
   run status

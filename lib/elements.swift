@@ -19,7 +19,7 @@ func late(_ seconds: Double) -> Bool { Date().timeIntervalSince(started) > secon
 
 var sent = false   // has the press gone out?
 func stopped() -> Bool {   // the emergency stop, as in lib/mac-mcp.js
-  guard let file = ProcessInfo.processInfo.environment["FREEFALL_STOP_FILE"], !file.isEmpty else { return false }
+  guard let file = ProcessInfo.processInfo.environment["OFFHAND_STOP_FILE"], !file.isEmpty else { return false }
   return FileManager.default.fileExists(atPath: file)
 }
 

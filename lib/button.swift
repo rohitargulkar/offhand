@@ -1,13 +1,13 @@
-// Freefall's button: one small round button in the corner of the screen. Its emoji says what Freefall is doing, one line beside
+// Offhand's button: one small round button in the corner of the screen. Its emoji says what Offhand is doing, one line beside
 // it appears only when there is something to read, and a click opens a slim field to type into.
-//   button RUN_DIR LAUNCHER_PID                    the button; ends when Freefall does
+//   button RUN_DIR LAUNCHER_PID                    the button; ends when Offhand does
 //   button --render FILE.png RUN_DIR [dark] [open] [TEXT]     only draws it into a file: nothing appears on the screen
 //   button --do stop|talk|send [WORDS] RUN_DIR     what a click does, for tests
 // Tests compile it with -D RENDER_ONLY. The code that shows it isn't even in that program.
 //
 // It has no power and no state of its own: it reads the small files in RUN_DIR that the launcher, the listener and the printer
 // write, and a click writes the same files as the shortcuts do. If it crashes, everything else goes on.
-//   reads   busy, STOP, phase (thinking, working, typing, asking), sign (the listener's line), said (Freefall's words, one
+//   reads   busy, STOP, phase (thinking, working, typing, asking), sign (the listener's line), said (Offhand's words, one
 //           caption after another, from captions.js)
 //   writes  voice-task (a task), halted and STOP (stop), listen.request (hands-free), button (its process and place), ../listening
 import AppKit
@@ -37,15 +37,15 @@ struct Files {
 }
 
 enum Mood: String {
-  case idle = "🪂", listening = "👂", thinking = "🤔", working = "🛠️", typing = "✍️", asking = "❓", paused = "⏸️", stopping = "🛑", trouble = "⚠️"
+  case idle = "👋", listening = "👂", thinking = "🤔", working = "🛠️", typing = "✍️", asking = "❓", paused = "⏸️", stopping = "🛑", trouble = "⚠️"
   var name: String {
     switch self {
-    case .idle: "Freefall is ready"
+    case .idle: "Offhand is ready"
     case .listening: "Listening"
     case .thinking: "Thinking"
     case .working: "Working"
     case .typing: "Answering"
-    case .asking: "Freefall has a question for you"
+    case .asking: "Offhand has a question for you"
     case .paused: "Paused"
     case .stopping: "Stopping"
     case .trouble: "Something needs your attention"
@@ -61,8 +61,8 @@ struct Status: Equatable {
     busy = files.has("busy")
     listening = !sign.isEmpty && !["🔇", "⚠️", "■"].contains { sign.hasPrefix($0) }
     var said = files.text("said")
-    if said.hasPrefix("🪂 On it…") { model = said.dropFirst(8).trimmingCharacters(in: .whitespaces); said = "" }   // the emoji says it already
-    for mark in ["✅ ", "🪂 "] { said = said.replacingOccurrences(of: mark, with: "") }
+    if said.hasPrefix("👋 On it…") { model = said.dropFirst(8).trimmingCharacters(in: .whitespaces); said = "" }   // the emoji says it already
+    for mark in ["✅ ", "👋 "] { said = said.replacingOccurrences(of: mark, with: "") }
 
     if busy {
       if !stop.isEmpty && !["the user said", "getting a fresh start", "paused"].contains(where: { stop.hasPrefix($0) }) { mood = .stopping }
@@ -77,7 +77,7 @@ struct Status: Equatable {
       line = (sign.contains("next: “") ? "Next: " : "") + String(sign[from...]).trimmingCharacters(in: CharacterSet(charactersIn: "“”"))
       spoken = true
       if !busy { mood = .listening }
-    } else if sign.contains("begin with “") { line = "Sound is playing. Begin with “Freefall”." }
+    } else if sign.contains("begin with “") { line = "Sound is playing. Begin with “Offhand”." }
     else if sign.hasPrefix("🎤 Listening") || sign.hasPrefix("💭") || sign.hasPrefix("🖱") { line = "" }
     else if let space = sign.firstIndex(of: " ") { line = String(sign[space...]).trimmingCharacters(in: .whitespaces) }
     if mood == .asking { line = "Please answer the question." }
@@ -157,7 +157,7 @@ struct Corner: View {
       #endif
       .onHover { model.over = $0 }
       .help(status.mood.name + (status.model.isEmpty ? "" : " · " + status.model))
-      .accessibilityElement().accessibilityLabel("Freefall: \(status.mood.name)").accessibilityAddTraits(.isButton)
+      .accessibilityElement().accessibilityLabel("Offhand: \(status.mood.name)").accessibilityAddTraits(.isButton)
       .accessibilityAction { model.press() }
   }
 
@@ -175,7 +175,7 @@ struct Corner: View {
 
   var field: some View {
     HStack(spacing: 6) {
-      TextField(status.busy ? "Say something new" : "Ask Freefall", text: $model.draft)
+      TextField(status.busy ? "Say something new" : "Ask Offhand", text: $model.draft)
         .textFieldStyle(.plain).font(.system(size: 13)).onSubmit(model.submit)
       if status.busy && model.draft.isEmpty { round("stop.fill", "Stop", .red, model.stop) }
       else { round("arrow.up", "Send", model.draft.allSatisfy(\.isWhitespace) ? .gray.opacity(0.35) : .accentColor, model.submit) }
@@ -264,7 +264,7 @@ final class Stage: NSHostingView<Corner> {
     panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false
     panel.level = .statusBar; panel.hidesOnDeactivate = false; panel.isReleasedWhenClosed = false
     panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
-    panel.sharingType = ProcessInfo.processInfo.environment["FREEFALL_CAPTIONS_RECORDABLE"] == "1" ? .readOnly : .none   // not in the AI's pictures
+    panel.sharingType = ProcessInfo.processInfo.environment["OFFHAND_CAPTIONS_RECORDABLE"] == "1" ? .readOnly : .none   // not in the AI's pictures
     panel.contentView = stage
     model.press = { [unowned self] in press() }
     model.submit = { [unowned self] in submit() }
@@ -373,7 +373,7 @@ final class Stage: NSHostingView<Corner> {
     add("Stop Task", #selector(stopTask), model.status.busy)
     add("New Conversation", #selector(fresh), !model.status.busy)
     menu.addItem(.separator())
-    add("Quit Freefall", #selector(quit), !model.status.busy)
+    add("Quit Offhand", #selector(quit), !model.status.busy)
     return menu
   }
   @objc func listen() { files.toggleListening() }
@@ -401,7 +401,7 @@ final class Stage: NSHostingView<Corner> {
     #if RENDER_ONLY
     print("This build can't show the button."); exit(3)
     #else
-    if !(ProcessInfo.processInfo.environment["FREEFALL_LISTEN_TEST"] ?? "").isEmpty { print("REFUSED: a test wanted to show the button"); exit(3) }
+    if !(ProcessInfo.processInfo.environment["OFFHAND_LISTEN_TEST"] ?? "").isEmpty { print("REFUSED: a test wanted to show the button"); exit(3) }
     guard arguments.count == 2, let launcher = pid_t(arguments[1]) else { print("usage: button RUN_DIR LAUNCHER_PID"); exit(2) }
     app.setActivationPolicy(.accessory)               // no icon in the Dock
     let menu = NSMenu(), edit = NSMenuItem(), items = NSMenu()      // so that Cmd+V and the like work in the field

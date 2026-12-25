@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Proves that a refusal (refuse.zsh) stops a whole test, wherever it happens. Uses only dummy scripts that count: there
-# is nothing of Freefall in here, and nothing that could reach the microphone, the keyboard or the screen.
+# is nothing of Offhand in here, and nothing that could reach the microphone, the keyboard or the screen.
 #   refusal-test.sh [REFUSE_FILE]     another version of refuse(), to see that this notices a bad one
 emulate -R zsh
 setopt null_glob no_bg_nice no_notify
@@ -33,7 +33,7 @@ for name in ${(ok)how}; do
   D="$W/$((++n))"; mkdir -p "$D"
   cat > "$D/test.sh" <<E2
 emulate -R zsh
-T=\$(mktemp -d "$D/a freefall dummy.XXXXXX"); T=\${T:A}
+T=\$(mktemp -d "$D/an offhand dummy.XXXXXX"); T=\${T:A}
 trap 'rm -rf "\$T"' EXIT
 source ${(q)file} || exit 2
 "$W/worker" "$D/sibling" &                                  # a part that is already running
@@ -53,7 +53,7 @@ E2
   (( after == before )) || wrong+="parts in the background went on"
   [[ -z $(pgrep -f -- "$D/") ]] || wrong+="processes are left"
   grep -q '^REFUSED' "$D/out" || wrong+="it didn't say so"
-  [[ -z $(print -r -- "$D"/a\ freefall*) ]] || wrong+="its temporary folder is left"
+  [[ -z $(print -r -- "$D"/a\ offhand*) ]] || wrong+="its temporary folder is left"
   kill -0 $bystander 2>/dev/null || wrong+="it ended a process that isn't its own"
   if (( $#wrong )); then print -r -- "FAIL  $name: ${(j:; :)wrong}"; bad=1; else print -r -- "ok    a refusal $name stops everything"; fi
   pkill -KILL -f -- "$D/"

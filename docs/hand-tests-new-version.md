@@ -2,7 +2,7 @@
 
 Automatic tests can't check these: they need your voice, your microphone and real apps. Do them in this order, and stop at the first one that goes really wrong.
 
-**Before you start:** close every open Freefall window with `/quit`. Open a new Terminal window, type `freefall` and press Return. Type `/model`: it should show **Opus 5.6** and **medium**. (If it says "There is no command /model", the old version is still running.)
+**Before you start:** close every open Offhand window with `/quit`. Open a new Terminal window, type `offhand` and press Return. Type `/model`: it should show **Opus 5.6** and **medium**. (If it says "There is no command /model", the old version is still running.)
 
 **If something goes wrong at any time:** push the mouse into the top-left corner.
 
@@ -29,7 +29,7 @@ Automatic tests can't check these: they need your voice, your microphone and rea
 
 1. Type: `Never use Chrome.` It should say "Kept as a rule".
 2. Type: `Make a note in Notes that says red apples`. Then `/quit`.
-3. Start `freefall` again. It should say "Last time: …" and do nothing by itself.
+3. Start `offhand` again. It should say "Last time: …" and do nothing by itself.
 4. Type: `now make it green apples`. It should change that same note.
 5. Type: `what do you remember?` Your rule should be there. `forget that rule` removes it.
 
@@ -53,7 +53,7 @@ Automatic tests can't check these: they need your voice, your microphone and rea
 ## Going back to the old version
 
 ```bash
-ln -sfn ~/freefall-handsfree/freefall ~/.local/bin/freefall
+ln -sfn ~/freefall-button/freefall ~/.local/bin/freefall
 ```
 
-Then close Freefall with `/quit` and start it again. To use the new one again, do the same with `~/freefall-models/freefall`.
+Then close Offhand with `/quit` and type `freefall`: this is the last version with the old name, Freefall. To use the new one again, close Freefall with `/quit` and type `offhand`.

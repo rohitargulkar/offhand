@@ -30,7 +30,7 @@ oneshot_case() { begin oneshot; put live "$THREE"; sleep 0.1; put end "$mark$THR
 filefirst_case() { begin filefirst; put end "${mark}Done."; sleep 0.5; note "file deleted"; rm -f "$D/run/caption"; sleep 1; folder_goes; kill $launcher; leaves 12; }
 newtext_case() { begin newtext; put live "$LONG"; sleep 1.5; put live "New words."; sleep 8; put end "${mark}New words."; sleep 7; finish; }
 hide_case() { begin hide; put end "$mark$LONG"; sleep 1.5; put hide ""; sleep 8; finish; }
-onit_case() { begin onit; put end "$mark$LONG"; sleep 1.5; put live "🪂 On it…"; sleep 3.5; put live "$THREE"; sleep 2; put hide ""; put live "🪂 On it…"; put live "Opening Safari"; sleep 1; finish; }
+onit_case() { begin onit; put end "$mark$LONG"; sleep 1.5; put live "👋 On it…"; sleep 3.5; put live "$THREE"; sleep 2; put hide ""; put live "👋 On it…"; put live "Opening Safari"; sleep 1; finish; }
 lateend_case() { begin lateend; put live "$THREE"; sleep 6; put end "$mark$THREE"; sleep 30; finish; }
 stays_case() { begin stays; put live "$THREE"; sleep 40; finish 3; }
 wide_case() { begin wide; put end "$mark$WIDE"; sleep 60; finish; }

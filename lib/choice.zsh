@@ -1,4 +1,4 @@
-# Which model and effort a task gets. Read by ../freefall with `source`; only functions and settings here, nothing runs.
+# Which model and effort a task gets. Read by ../offhand with `source`; only functions and settings here, nothing runs.
 #
 # Who decides, first match wins:
 #   1. what you say with the task ("use Astra for this: ..."), for that task only
@@ -8,7 +8,7 @@
 # The AI may ask for one step more or less effort (see `ladder`), but never changes what you have set.
 
 OPUS=claude-opus-5-6 TERRA=gpt-6.1-terra SOL=gpt-6.1-sol ASTRA=gpt-6.3-astra
-TERRA_ON=${FREEFALL_TERRA:-1}      # may the rules pick Terra? (0: no.) You always can, by name.
+TERRA_ON=${OFFHAND_TERRA:-1}      # may the rules pick Terra? (0: no.) You always can, by name.
 SET_MODEL="" SET_EFFORT=""         # what you have set for this window; empty is automatic
 ONCE_MODEL="" ONCE_EFFORT=""       # what you said for the next or current task only
 NOW_MODEL="" NOW_EFFORT=""         # what the current task runs on
@@ -55,13 +55,13 @@ usual_effort() { [[ $1 == *astra* ]] && print -r -- low || print -r -- medium; }
 
 # ---------------------------------------------------------------- what you say about it
 
-plain_words() {   # small letters, single spaces, straight quotes, no full stop at the end and no "Freefall," or "please"
+plain_words() {   # small letters, single spaces, straight quotes, no full stop at the end and no "Offhand," or "please"
   emulate -L zsh; setopt extended_glob
   local s=${${(L)1}//’/\'} was=""
   s=${${s##[[:space:]]#}%%[[:space:].!?,]#}; s=${s//[[:space:]]##/ }
   while [[ $s != $was ]]; do
     was=$s
-    [[ $s =~ '^(hey )?freefall,? (.+)$' ]] && s=$match[2]
+    [[ $s =~ '^(hey |pay )?(off?[ -]?hand|offand),? (.+)$' ]] && s=$match[3]   # as speech recognition writes it
     [[ $s =~ '^(please|can you|could you|ok|okay|now),? (.+)$' ]] && s=$match[2]
     [[ $s =~ '^(.+[^,]),? please$' ]] && s=$match[1]
   done
@@ -83,7 +83,7 @@ setting_words() {
   elif [[ $s =~ '^((use|switch to|change to|go to) )(the )?('$MODELS')( model)?$' ]]; then SAYS_MODEL=$match[4]
   elif [[ $s =~ '^use ('$MODELS') for (this|this task|this one)$' ]]; then SAYS_MODEL=$match[1] SAYS_ONCE=1
   elif [[ $s =~ '^((use|switch to|change to|go to|set) )?((the )?model (to )?(automatic|auto)|(the )?(automatic|auto) model)$' ]]; then SAYS_MODEL=auto
-  elif [[ $s =~ '^(which|what|what'\''s|what is) (the )?(model|effort|ai)( and (model|effort))?( (are you|is freefall|am i|is this|do you)( using| use| on| running on)?( now| right now)?)?$' ]]; then SAYS_ASK=1
+  elif [[ $s =~ '^(which|what|what'\''s|what is) (the )?(model|effort|ai)( and (model|effort))?( (are you|is offhand|am i|is this|do you)( using| use| on| running on)?( now| right now)?)?$' ]]; then SAYS_ASK=1
   else return 1; fi
   [[ $SAYS_MODEL == astra ]] && SAYS_ONCE=1        # Astra uses up your plan quickly: for one task at a time only
   if [[ $SAYS_EFFORT == auto* ]]; then SAYS_EFFORT=auto
@@ -128,7 +128,7 @@ set_effort() {   # /effort, /effort high, /effort automatic
   case ${${(L)1}//[[:space:]]/} in
     auto|automatic) SET_EFFORT="" ONCE_EFFORT="" TASK_EFFORT="" ;;
     "") ;;
-    *) new=$(effort_id "$1") || { say "Like this: /effort high. The levels are low, medium, high, extra high and max; /effort automatic lets Freefall choose."; return 1; }
+    *) new=$(effort_id "$1") || { say "Like this: /effort high. The levels are low, medium, high, extra high and max; /effort automatic lets Offhand choose."; return 1; }
        (( ${2:-0} )) && { ONCE_EFFORT=$new; say "${(C)new} effort for the next task only."; return 0; }
        SET_EFFORT=$new ONCE_EFFORT="" TASK_EFFORT="" ;;
   esac

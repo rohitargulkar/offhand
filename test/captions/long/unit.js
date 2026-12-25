@@ -29,7 +29,7 @@ function run(argv) {
   }
 
   plain('a short note stays as it is', 'Opening Safari', 'Opening Safari');
-  plain('bold', 'Typing **Hello from Freefall** into the new document.', 'Typing Hello from Freefall into the new document.');
+  plain('bold', 'Typing **Hello from Offhand** into the new document.', 'Typing Hello from Offhand into the new document.');
   plain('heading and text', '## Done\n\nI opened Safari.', 'Done:~I opened Safari.');
   plain('heading alone', '# Done', 'Done');
   plain('heading that ends in #', '# Learn C#', 'Learn C#');

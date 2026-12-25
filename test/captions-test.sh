@@ -7,7 +7,7 @@
 emulate -R zsh
 export LC_ALL=en_US.UTF-8
 F=${0:A:h:h}
-T=$(mktemp -d "${TMPDIR:-/tmp}/freefall caption test.XXXXXX") || exit 1   # a path with spaces, on purpose
+T=$(mktemp -d "${TMPDIR:-/tmp}/offhand caption test.XXXXXX") || exit 1   # a path with spaces, on purpose
 T=${T:A}
 trap 'rm -rf "$T"' EXIT
 cp -Rp "$F/test/captions/" "$T/" && cd "$T" || exit 1   # the helpers keep their logs next to themselves
@@ -25,6 +25,6 @@ part "a long answer: numbers, the right total, and nothing twice" long/grow.sh "
 part "whole tasks, from the prompt to the last caption" ./check.sh "$F" tasks
 if [[ $1 == --slow ]]; then
   part "long answers in the caption window, at real speed" long/play.sh "$F/lib" speed
-  part "long answers through the whole of Freefall" long/long-run.sh "$F" long
+  part "long answers through the whole of Offhand" long/long-run.sh "$F" long
 fi
 if (( bad )); then print "NOT PASSED"; exit 1; else print PASS; fi

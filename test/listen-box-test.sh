@@ -8,10 +8,10 @@ js=${0:A:h:h}/lib/listen.js
 [[ $1 == *.js ]] && { js=${1:A}; shift; }
 [[ -r $js ]] || { print -u2 "listen-box-test: there is no file $js"; exit 2; }
 wanted=("$@")
-T=$(mktemp -d "${TMPDIR:-/tmp}/freefall-box.XXXXXX") || exit 1; T=${T:A}
+T=$(mktemp -d "${TMPDIR:-/tmp}/offhand-box.XXXXXX") || exit 1; T=${T:A}
 trap 'rm -rf "$T"' EXIT
 source "${0:A:h}/no-real-mic.zsh" || exit 2
-export FREEFALL_LISTEN_TEST=1
+export OFFHAND_LISTEN_TEST=1
 source_js=$js; js=$T/plain/listen.js   # only disarmed copies are ever started
 mkdir "$T/plain" && cp "$source_js" "$js" || exit 2
 # Whether some app uses the microphone is made up, too: otherwise the result would depend on what you are doing meanwhile.
@@ -89,22 +89,22 @@ check() { if within 3 "$2"; then print -r -- "ok    $1"; else print -r -- "FAIL 
 do_() { print -r -- "$1" > "$R/word.tmp" && mv -f "$R/word.tmp" "$R/listen.request"; within 2 '[[ ! -e $R/listen.request ]]'; sleep ${2:-0.1}; }
 listen() {   # listen RUN_DIR LAUNCHER_PID OWNER_FILE: the only place that starts a listener
   disarmed "$js" || { refuse "$js isn't disarmed"; exit 2; }
-  [[ -n $FREEFALL_LISTEN_TEST ]] || { refuse "the test mode is off"; exit 2; }
+  [[ -n $OFFHAND_LISTEN_TEST ]] || { refuse "the test mode is off"; exit 2; }
   exec /usr/bin/osascript -l JavaScript "$js" "$@"
 }
 box() {   # box NAME [MS]: a listener with its own state folder $D and run folder $R; Dictation takes MS to start
   D=$T/$1 R=$T/$1/run.a; mkdir -p "$R"; sleep 90 & launcher=$!
-  TEST_BOX=$D TEST_MIC_LANDS=${2:-100} FREEFALL_EARS=$ears listen "$R" $launcher "$D/listener" > /dev/null 2> "$D/log" &
+  TEST_BOX=$D TEST_MIC_LANDS=${2:-100} OFFHAND_EARS=$ears listen "$R" $launcher "$D/listener" > /dev/null 2> "$D/log" &
   within 5 '(( $(seen ready) ))' || print "FAIL  $1: the listener didn't start"
 }
-leave() { kill $launcher 2>/dev/null; check "$1: the listener leaves when Freefall does, and cleans up" '! pgrep -f "listen.js.* $R " > /dev/null && [[ ! -e $D/listener && ! -e $D/listening ]]'; }
+leave() { kill $launcher 2>/dev/null; check "$1: the listener leaves when Offhand does, and cleans up" '! pgrep -f "listen.js.* $R " > /dev/null && [[ ! -e $D/listener && ! -e $D/listening ]]'; }
 
 hold_part() (
   box hold
   do_ hold; check "holding the keys opens the box, and the AI's tools are told to wait" '(( $(seen "opened \(hold\)") == 1 )) && [[ -s $D/listening ]]'
   do_ "say open the  calculator" 0.3; do_ "let go"
   check "letting go sends the words" '[[ "$(<"$R/voice-task")" == "open the calculator" ]]'
-  sleep 0.4; check "the AI's tools wait until Freefall has picked the words up" '[[ -e $D/listening ]]'
+  sleep 0.4; check "the AI's tools wait until Offhand has picked the words up" '[[ -e $D/listening ]]'
   rm -f "$R/voice-task"; check "and then go on" '[[ ! -e $D/listening ]]'
   do_ hold 0.5; do_ "say never mind this" 0.2; do_ esc; do_ "let go" 0.3
   check "Esc cancels, and letting go afterwards sends nothing" '(( $(seen "^[^ ]+ cancelled") == 1 )) && [[ ! -e $R/voice-task && ! -e $D/listening ]]'
@@ -135,7 +135,7 @@ dictation_hold_part() (
   check "if Dictation stops while you hold, it starts again" '(( $(seen "mic: start") == on + 1 ))'
   do_ "let go"; check "and what you said before that is still sent" '[[ "$(<"$R/voice-task")" == "one two" ]]'
   rm -f "$R/voice-task"; do_ hold; listening 3; kill $launcher
-  check "if Freefall closes while you talk, the box closes" '(( $(seen "cancelled: Freefall closed") == 1 )) && [[ ! -e $D/listening && ! -e $D/listener ]]'
+  check "if Offhand closes while you talk, the box closes" '(( $(seen "cancelled: Offhand closed") == 1 )) && [[ ! -e $D/listening && ! -e $D/listener ]]'
   mic_off "the microphone is off after each of these"
 )
 dictation_press_part() (
@@ -190,12 +190,12 @@ hands_free_part() (
   print $launcher > "$R/busy"; print '2026-01-01T00:00:00Z ASK Delete "report.pdf"?\nIt cannot be undone.' >> "$R/actions.log"
   check "when the AI asks something, the sign says so" '(( $(seen "sign: .*asking you") >= 1 ))'
   hears prompt "Yes."; rm -f "$R/busy"; sleep 0.4; check "a voice never answers a question in hands-free mode" '[[ ! -e $R/voice-task ]] && (( $(seen "not sent, a question is open") == 1 ))'
-  hears sound on; check "while sound is playing, the sign says how to begin" '(( $(seen "sign: .*begin with “Freefall”") >= 1 ))'
+  hears sound on; check "while sound is playing, the sign says how to begin" '(( $(seen "sign: .*begin with “Offhand”") >= 1 ))'
   check "the noise filter is at 5 bars" 'told "^start --pause .* --level 5$"'
   print 7 > "$D/noise"; check "another noise level counts at once" 'told "^level 7$"'
   hears dropped "too quiet: 3 of 15 bars, and 7 are needed"; check "what is too quiet isn't sent, and the log says why" '(( $(seen "hands-free: not sent, too quiet: 3 of 15 bars") == 1 )) && [[ ! -e $R/voice-task ]]'
   print 3.5 > "$D/pause"; check "a new pause length counts at once" 'told "^pause 3.5$"'
-  leave hands_free; check "the microphone goes off when Freefall does" 'told "^(quit|end of input)$" && ! pgrep -P 1 -f "${T#/private}/ears" > /dev/null'
+  leave hands_free; check "the microphone goes off when Offhand does" 'told "^(quit|end of input)$" && ! pgrep -P 1 -f "${T#/private}/ears" > /dev/null'
 )
 hands_free_off_part() (
   ears=$T/ears; box hands_free_off
@@ -227,7 +227,7 @@ hands_free_stop_part() (   # the emergency stop while no task runs, or when one 
   on press; do_ "hold esc" 0; do_ "let go of esc" 0.5; check "a short press of Esc doesn't" '(( $(seen "hands-free: off") == 1 ))'
   do_ "hold esc"; off "holding Esc does" 2; do_ "let go of esc"
   on press; mkdir "$D/run.b"; sleep 50 & other=$!; print $other > "$D/run.b/busy"; hears prompt "Open Notes." 0.3
-  check "while another Freefall window works on a task, what you say waits" '[[ ! -e $R/voice-task ]] && (( $(seen "sign: .*Another Freefall window is working") == 1 ))'
+  check "while another Offhand window works on a task, what you say waits" '[[ ! -e $R/voice-task ]] && (( $(seen "sign: .*Another Offhand window is working") == 1 ))'
   kill $other; wait $other 2>/dev/null; check "and is sent when that has ended" '[[ "$(<"$R/voice-task")" == "Open Notes." ]]'
   leave hands_free_stop
 )
@@ -244,11 +244,11 @@ press_part() (
 )
 task_part() (
   box task
-  print $launcher > "$R/busy"; do_ hold; check "the box opens while its own Freefall works on a task" '(( $(seen "opened \(hold\) during a task") == 1 ))'
+  print $launcher > "$R/busy"; do_ hold; check "the box opens while its own Offhand works on a task" '(( $(seen "opened \(hold\) during a task") == 1 ))'
   do_ esc; do_ "let go"; check "cancelling lets the task go on" '[[ ! -e $D/listening && ! -e $R/voice-task ]]'
   rm -f "$R/busy"; mkdir "$D/run.b"; sleep 50 & other=$!
-  print $other > "$D/run.b/busy"; do_ press; do_ release; check "it stays closed while another Freefall window works" '(( $(seen opened) == 1 && $(seen "note: .*Another") == 1 ))'
-  kill $other; wait $other 2>/dev/null; do_ press; do_ release; check "a task file left by a Freefall that is gone doesn't block it, and is removed" '(( $(seen opened) == 2 )) && [[ ! -e $D/run.b/busy ]]'
+  print $other > "$D/run.b/busy"; do_ press; do_ release; check "it stays closed while another Offhand window works" '(( $(seen opened) == 1 && $(seen "note: .*Another") == 1 ))'
+  kill $other; wait $other 2>/dev/null; do_ press; do_ release; check "a task file left by an Offhand that is gone doesn't block it, and is removed" '(( $(seen opened) == 2 )) && [[ ! -e $D/run.b/busy ]]'
   do_ esc; print $other > "$D/listening"; check "neither does the note to the AI's tools from a box that is gone" '[[ ! -e $D/listening ]]'
   leave task
 )
@@ -256,9 +256,9 @@ two_windows_part() (
   ears=$T/ears; box two; first=$launcher A=$R; on press
   R=$D/run.z; mkdir "$R"; sleep 50 & second=$!
   listen "$R" $second "$D/listener" > /dev/null 2> "$D/log2" &
-  check "a second window takes the keys" 'grep -q "ready.*right Shift.*right Control.*Cmd+Comma" "$D/log2" && (( $(seen "another Freefall window has the keys") == 1 ))'
+  check "a second window takes the keys" 'grep -q "ready.*right Shift.*right Control.*Cmd+Comma" "$D/log2" && (( $(seen "another Offhand window has the keys") == 1 ))'
   off "hands-free mode in the first one goes off then" 1
-  R=$A; do_ typed; check "/voice in the first window gets them back" 'grep -q "another Freefall window has the keys" "$D/log2" && (( $(seen ready) == 2 ))'
+  R=$A; do_ typed; check "/voice in the first window gets them back" 'grep -q "another Offhand window has the keys" "$D/log2" && (( $(seen ready) == 2 ))'
   kill $first $second 2>/dev/null; check "both leave" '! pgrep -f "$D/run" > /dev/null'
 )
 
@@ -285,13 +285,13 @@ late() (   # late SECONDS
   if [[ "$(<"$D/dictation")" == '{"starts":[],"on":0,'* ]] && (( $(seen "mic: off") == 5 )); then print "ok    $1 s late: after a crash, the next listener switches it off"; else print "FAIL  $1 s late: after a crash, the next listener switches it off"; fi
   sleep 0.5; do_ press 0; do_ release 0; within 2 '(( $(seen "mic: start") == 6 ))'; kill $launcher
   within $wait '! pgrep -f "listen.js.* $R " > /dev/null'
-  if (( $(seen "mic: start") == 6 && $(seen "mic: off") == 6 && $(seen "cancelled: Freefall closed") == 1 )) && [[ ! -e $D/mic && ! -e $D/listener ]]; then print "ok    $1 s late: quitting Freefall waits for it too"; else print "FAIL  $1 s late: quitting Freefall waits for it too"; fi
+  if (( $(seen "mic: start") == 6 && $(seen "mic: off") == 6 && $(seen "cancelled: Offhand closed") == 1 )) && [[ ! -e $D/mic && ! -e $D/listener ]]; then print "ok    $1 s late: quitting Offhand waits for it too"; else print "FAIL  $1 s late: quitting Offhand waits for it too"; fi
 )
 late_0_part() ( late 0 )
 late_2_part() ( late 2 )
 late_5_part() ( late 5 )
 late_10_part() ( late 10 )
-no_answer_part() (   # Dictation never starts, or starts after Freefall has given up
+no_answer_part() (   # Dictation never starts, or starts after Offhand has given up
   js=$T/mic/listen.js; box no_answer 25000
   do_ hold 0; within 2 '(( $(seen "mic: start") == 1 ))'; do_ "let go"; sleep 5; check "after 5 seconds without an answer, the box is still there" '(( $(seen cancelled) == 0 ))'
   within 20 '(( $(seen cancelled) == 1 ))'; check "in the end it says that it can't tell, not that the microphone is off" '(( $(seen "note: .*can.*t tell if the microphone is off") == 1 ))'

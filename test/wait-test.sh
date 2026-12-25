@@ -4,7 +4,7 @@
 emulate -R zsh
 zmodload zsh/datetime
 F=${0:A:h:h}
-T=$(mktemp -d "${TMPDIR:-/tmp}/freefall wait test.XXXXXX"); T=${T:A}
+T=$(mktemp -d "${TMPDIR:-/tmp}/offhand wait test.XXXXXX"); T=${T:A}
 trap 'kill ${(v)jobstates##*:*:} 2>/dev/null; rm -rf "$T"' EXIT
 
 # movie.js FILE SECONDS PART...  draws the screen into FILE again and again, up to SECONDS
@@ -41,7 +41,7 @@ wait_on() {   # wait_on NAME SECONDS PART...: how the wait ended goes to $T/NAME
   osascript -l JavaScript "$T/movie.js" "$T/$name.png" 0.01 "$@"
   osascript -l JavaScript "$T/movie.js" "$T/$name.png" $(( most + 6 )) "$@" & local movie=$!
   mkfifo "$T/$name.in"; mkdir "$T/$name.tmp"
-  FREEFALL_STOP_FILE="$T/$name.stop" FREEFALL_LOG="$T/$name.log" FREEFALL_DRY_RUN=1 FREEFALL_FAKE_SCREEN="$T/$name.png" FREEFALL_MAX_W=1280 FREEFALL_MAX_H=800 TMPDIR="$T/$name.tmp/" \
+  OFFHAND_STOP_FILE="$T/$name.stop" OFFHAND_LOG="$T/$name.log" OFFHAND_DRY_RUN=1 OFFHAND_FAKE_SCREEN="$T/$name.png" OFFHAND_MAX_W=1280 OFFHAND_MAX_H=800 TMPDIR="$T/$name.tmp/" \
     osascript -l JavaScript "$F/lib/mac-mcp.js" < "$T/$name.in" > "$T/$name.reply" 2>&1 & local server=$!
   exec 4> "$T/$name.in"
   print -r -- '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"screenshot","arguments":{}}}' >&4

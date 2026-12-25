@@ -8,8 +8,8 @@ credentials*
 *token*
 *secret*
 
-# Runtime state and logs (Freefall keeps these in ~/.freefall; never copy them here)
-.freefall/
+# Runtime state and logs (Offhand keeps these in ~/.offhand; never copy them here)
+.offhand/
 run.*/
 *.log
 listener

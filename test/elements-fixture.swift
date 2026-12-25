@@ -26,7 +26,7 @@ final class Hits: NSObject { var names: [String] = []; @objc func hit(_ b: NSBut
         guard let f = f else { return "none" }
         return json(answer(["press", me, f.role, name ?? f.name, "\(Double(f.frame.midX) + dx)", "\(Double(f.frame.midY))"]))
       }
-      setenv("FREEFALL_STOP_FILE", CommandLine.arguments[0], 1); say("stopped", press(search.last)); unsetenv("FREEFALL_STOP_FILE")
+      setenv("OFFHAND_STOP_FILE", CommandLine.arguments[0], 1); say("stopped", press(search.last)); unsetenv("OFFHAND_STOP_FILE")
       say("press", press(search.last)); say("renamed", press(search.last, "Send")); say("moved", press(search.last, nil, 90))
       say("disabled", press(all.first { $0.name == "Disabled" }))
       if let p = all.first(where: { $0.name == "Pay now" }) { say("at", json(answer(["at", me, "\(Double(p.frame.midX))", "\(Double(p.frame.midY))"]))) }

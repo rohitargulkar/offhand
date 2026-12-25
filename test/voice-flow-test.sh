@@ -6,17 +6,17 @@ emulate -R zsh
 setopt null_glob no_bg_nice extended_glob
 
 F=${0:A:h:h}
-T=$(mktemp -d "${TMPDIR:-/tmp}/freefall voice test.XXXXXX") || exit 1   # a path with spaces, on purpose
+T=$(mktemp -d "${TMPDIR:-/tmp}/offhand voice test.XXXXXX") || exit 1   # a path with spaces, on purpose
 T=${T:A}
 trap 'rm -rf "$T"' EXIT
 
-# A copy of Freefall whose caption window only writes down what it would show.
+# A copy of Offhand whose caption window only writes down what it would show.
 A="$T/a copy"
-mkdir "$A" && cp -p "$F/freefall" "$A/" && cp -Rp "$F/lib" "$A/" || exit 1
+mkdir "$A" && cp -p "$F/offhand" "$A/" && cp -Rp "$F/lib" "$A/" || exit 1
 source "$F/test/no-real-mic.zsh" || exit 2
 grep -q "^function micInUse() {" "$A/lib/listen.js" && print "function micInUse() { return false; }" >> "$A/lib/listen.js" || refuse "the stand-in for micInUse no longer fits"   # made up, so that a call of yours doesn't matter
 disarm "$A/lib/listen.js" || exit 2   # it can't use the real Dictation, keyboard or shortcuts any more
-export FREEFALL_LISTEN_TEST=1
+export OFFHAND_LISTEN_TEST=1
 cat > "$A/lib/captions.js" <<'EOF'
 ObjC.import('Foundation'); ObjC.bindFunction('kill', ['int', ['int', 'int']]);
 function run(argv) {
@@ -55,7 +55,7 @@ go_on() { words "Working on it."; still; }
 trap 'print -r -- "$cut"; exit 130' INT           # like the real ones: it still says that it was cut short
 now=${task##*\) }                                 # without the launcher's note in front
 : ${LONG_JOB:=0}
-if [[ $task == "(This is from Freefall, not from the user."* ]]; then   # it is asked for notes in the middle of a long job
+if [[ $task == "(This is from Offhand, not from the user."* ]]; then   # it is asked for notes in the middle of a long job
   print -r -- "$hello"; [[ -e $D/notes-slow ]] && still
   [[ -e $D/notes-fail ]] && { words "Stopped."; print -r -- "$bye"; exit 0; }
   words "Done: 20 of 30 letters read. Found: Ann owes 42.17 dollars, Bob 9. Left: letters 21 to 30."; print -r -- "$bye"; exit 0
@@ -67,7 +67,7 @@ case $now in
   *wait*) go_on ;;
   ask*) print -r -- "2026-01-01T00:00:00Z ASK Delete \"report.pdf\"?"$'\n'"It can't be undone." >> "$D"/state/run.*/actions.log; go_on ;;
   *drag*)                                         # leaves its tool server behind in the middle of a drag
-    for tag in $PPID ${PPID}0; do "$T/server" freefall-run-$tag < /dev/null > /dev/null 2>&1 & done; print $! > "$D/other window"
+    for tag in $PPID ${PPID}0; do "$T/server" offhand-run-$tag < /dev/null > /dev/null 2>&1 & done; print $! > "$D/other window"
     until [[ -s $D/pressed && $(<"$D/pressed") == *$'\n'* ]]; do sleep 0.02; done; go_on ;;
   *"long job"*|"Go on with the task."|*"go on with the task. Don't repeat"*)  # 40 steps; the conversation grows by 5,000 tokens with each
     [[ -e $D/slow-end ]] && trap 'sleep 1; print -r -- "$cut"; exit 130' INT
@@ -119,13 +119,13 @@ within() {   # within SECONDS 'condition': wait until it is true
 check() {   # check "what" SECONDS 'condition'
   if within $2 "$3"; then print -r -- "ok    $1"; else print -r -- "FAIL  $1"; fi
 }
-prepare() {   # prepare NAME [OPTION...]: the files for one Freefall window, in $D
+prepare() {   # prepare NAME [OPTION...]: the files for one Offhand window, in $D
   disarmed "$A/lib/listen.js" || { refuse "the listener isn't disarmed"; exit 2; }
   D="$T/$1"; mkdir -p "$D"; : > "$D/tasks"; : > "$D/captions"; : > "$D/out"
-  export D T CAPTION_LOG="$D/captions" FREEFALL_CLAUDE="$T/brain" FREEFALL_CODEX="$T/brain" FREEFALL_STATE="$D/state" FREEFALL_LISTEN_TEST=1
-  export FREEFALL_INSTANT=${INSTANT:-0}   # here even "open the calculator" is a task for the AI; limits-test.sh tests the instant commands
-  unset FREEFALL_CAPTIONS FREEFALL_VOICE FREEFALL_BRAIN FREEFALL_MODEL
-  command=("$A/freefall" --dry-run --fake-screen "$A/lib/prompt.md" "${@[2,-1]}")
+  export D T CAPTION_LOG="$D/captions" OFFHAND_CLAUDE="$T/brain" OFFHAND_CODEX="$T/brain" OFFHAND_STATE="$D/state" OFFHAND_LISTEN_TEST=1
+  export OFFHAND_INSTANT=${INSTANT:-0}   # here even "open the calculator" is a task for the AI; limits-test.sh tests the instant commands
+  unset OFFHAND_CAPTIONS OFFHAND_VOICE OFFHAND_BRAIN OFFHAND_MODEL
+  command=("$A/offhand" --dry-run --fake-screen "$A/lib/prompt.md" "${@[2,-1]}")
 }
 started() {   # wait for the window, and for its listener if it has one
   within 10 'shows /quit && RUN=($D/state/run.*) && [[ -n $RUN ]] && heard ready && { [[ $command == *--no-captions* ]] || grep -q ready "$D/captions"; }' || print "FAIL  ${D:t}: the window didn't start"
@@ -173,15 +173,15 @@ spoken_part() (
   export ANTHROPIC_API_KEY=made-up ANTHROPIC_BASE_URL=http://127.0.0.1:9 CLAUDE_CODE_USE_BEDROCK=1 CODEX_API_KEY=made-up
   open_window spoken --no-captions
   check "the listener has all three shortcuts" 3 'heard "ready.*right Shift.*right Control.*Cmd+Comma"'
-  odd='He said "hi" & paid $5 for `café` \n 🪂'
+  odd='He said "hi" & paid $5 for `café` \n 👋'
   talk "$odd"
-  check "Freefall is marked busy while a task runs, with its process ID" 4 '[[ -e $RUN/busy && $(<"$RUN/busy") == $WINDOW ]]'
+  check "Offhand is marked busy while a task runs, with its process ID" 4 '[[ -e $RUN/busy && $(<"$RUN/busy") == $WINDOW ]]'
   check "a spoken task reaches the AI word for word" 4 '[[ "$(<"$D/tasks")" == "$odd" ]]'
-  check "Freefall is free again afterwards" 6 'free'
+  check "Offhand is free again afterwards" 6 'free'
   check "the window shows what was said" 1 'shows "🎤 $odd"'
   check "the AI can only use your plan's login, no API key or other account" 1 '[[ -s $D/env ]] && ! grep -qE "^(ANTHROPIC_|CLAUDE_CODE_USE_|CODEX_)" "$D/env"'
   says "Stop."; check "saying Stop when nothing runs starts nothing" 3 'shows "Nothing is running." && (( $(tasks) == 1 ))'
-  says "Quit."; check "saying Quit closes Freefall" 4 'gone $WINDOW'
+  says "Quit."; check "saying Quit closes Offhand" 4 'gone $WINDOW'
   check "its listener goes too" 5 '! pgrep -f "$D/state" > /dev/null'
   check "nothing is left in the state folder" 2 '[[ ! -d $RUN && ! -e $D/state/listener && ! -e $D/state/listening ]]'
 )
@@ -261,7 +261,7 @@ limits_part() (   # pausing to save AI usage, and who may allow more
   check "nor does one typed during a task, for example by the AI" 3 '(( $(grep -c "Type yes to allow it" "$D/out") == 2 )) && ! shows "Now type or say the long job"'
   types "no"; within 3 '(( $(grep -c "Nothing was changed" "$D/out") == 2 ))'
   n=$(tasks); says "/long 500"; sleep 0.3; check "a voice can't allow a long job" 3 '(( $(grep -c "Type yes to allow it" "$D/out") == 2 && $(tasks) == n ))'
-  mkdir "$D/state/run.other"; print $$ > "$D/state/run.other/busy"; types "/long 500"; check "nor can anyone while a Freefall is working" 3 'shows "Freefall is working on a task right now"'; rm -r "$D/state/run.other"
+  mkdir "$D/state/run.other"; print $$ > "$D/state/run.other/busy"; types "/long 500"; check "nor can anyone while an Offhand is working" 3 'shows "Offhand is working on a task right now"'; rm -r "$D/state/run.other"
   types "/long 70"; within 3 '(( $(grep -c "Type yes to allow it" "$D/out") == 3 ))'; types "yes"; within 3 'shows "Now type or say the long job"'
   n=$(pauses); types "all the steps"; check "a long job that you have allowed runs to its end" 8 '[[ $(last_task) == *"all the steps" ]] && free && (( $(pauses) == n )) && shows "60 steps"'
   types "/limit 10 1000"; within 3 '(( $(grep -c "Type yes to allow it" "$D/out") == 4 ))'; types "yes"; within 3 '[[ $(<"$D/state/limit") == "10 1000" ]]'
@@ -296,12 +296,12 @@ ends_part() (   # tasks that end in unusual ways
   says "And read it."; check "if the AI hadn't read the task yet, it hears about it" 6 '[[ $(last_task) == "(I interrupted you to say this. You hadn'\''t read my message before it yet: \"slowly open the mail\") And read it." ]]'
   within 6 'free'; types "trail off"; check "a caption doesn't stay if the AI ends without a result" 6 'captions | grep -qx "end The end is missing."'
   within 6 'free'; types "drag it"; within 6 '[[ -s $D/other\ window ]] && shows "Working on it."'
-  says "stop"; check "a tool server that is left behind can still let go of the mouse button" 6 '[[ -s $D/let\ go && $(<"$D/let go") == "freefall-run-$WINDOW" ]] && free'
+  says "stop"; check "a tool server that is left behind can still let go of the mouse button" 6 '[[ -s $D/let\ go && $(<"$D/let go") == "offhand-run-$WINDOW" ]] && free'
   types "offline now"; check "without internet it says so once, in plain words" 6 '(( $(grep -c "No connection to Claude. Is the internet on?" "$D/out") == 1 )) && shows "Check the internet, then give the task again."'
   within 6 free; types "and now"; check "and the next task works" 6 '[[ $(last_task) == *"and now" ]] && free'
-  other=$(<"$D/other window"); check "and the one of another Freefall is left alone" 1 '! gone $other && ! pgrep -f "freefall-run-$WINDOW\$" > /dev/null'
+  other=$(<"$D/other window"); check "and the one of another Offhand is left alone" 1 '! gone $other && ! pgrep -f "offhand-run-$WINDOW\$" > /dev/null'
   kill -KILL $other
-  exec 3>&-; check "Freefall closes at the end of the input" 5 'gone $WINDOW'
+  exec 3>&-; check "Offhand closes at the end of the input" 5 'gone $WINDOW'
 )
 
 typed_part() (   # in a real terminal, where half a line waits for Return
@@ -319,7 +319,7 @@ typed_part() (   # in a real terminal, where half a line waits for Return
   within 6 'free'; types "/foo bar"; check "an unknown command says so" 5 'shows "There is no command /foo."'
   types "/tmp/a.txt is a file"; check "but a task may start with a path" 5 '[[ $(last_task) == "/tmp/a.txt is a file" ]] && (( $(tasks) == 5 ))'
   within 6 'free'; types "help"; check "\"help\" shows the help" 5 'shows "Hands-free: press Cmd+Comma" && (( $(tasks) == 5 ))'
-  types "/quit"; check "typing /quit closes Freefall" 5 'gone $WINDOW'
+  types "/quit"; check "typing /quit closes Offhand" 5 'gone $WINDOW'
 )
 
 piped_part() (
@@ -327,20 +327,20 @@ piped_part() (
   print -rn -- $'first task\nsecond task' | $command > "$D/out" 2>&1 &
   WINDOW=$!
   check "piped-in tasks run one after another, also the last line without a line end" 10 '[[ "$(<"$D/tasks")" == $'\''first task\nsecond task'\'' ]]'
-  check "Freefall closes at the end of the input" 5 'gone $WINDOW'
+  check "Offhand closes at the end of the input" 5 'gone $WINDOW'
   prepare "no input" --no-captions --no-voice
   $command <&- > "$D/out" 2>&1 & WINDOW=$!
   check "it also closes if it has no input at all" 6 'gone $WINDOW && shows /quit'; kill $WINDOW 2>/dev/null
 )
 
-one_task_part() (   # freefall "task": both AIs
+one_task_part() (   # offhand "task": both AIs
   for brain in claude gpt; do (
     prepare "one $brain" --$brain; words="wait for the secret $brain word"
     $command "$words" > "$D/out" 2>&1 < /dev/null & WINDOW=$!
     within 8 'shows "Working on it."'; RUN=($D/state/run.*); RUN=$RUN[1]; running=$(ps -axww -o command=)
-    check "$brain: a single task marks Freefall as busy too" 1 '[[ $(<"$RUN/busy") == $WINDOW ]]'
+    check "$brain: a single task marks Offhand as busy too" 1 '[[ $(<"$RUN/busy") == $WINDOW ]]'
     check "$brain: the AI's command line doesn't show the task" 1 '[[ $(last_task) == "$words" ]] && ! grep -q secret "$D/args" && (( $(grep -c "secret $brain word" <<<"$running") == 1 ))'
-    check "$brain: its tools know when you speak" 1 'grep -F FREEFALL_LISTENING_FILE "$D/args" | grep -qF "$D/state/listening"'
+    check "$brain: its tools know when you speak" 1 'grep -F OFFHAND_LISTENING_FILE "$D/args" | grep -qF "$D/state/listening"'
     kill -INT $WINDOW; wait $WINDOW; code=$?
     check "$brain: Ctrl+C ends it, and nothing is left" 5 '(( code == 130 )) && [[ ! -d $RUN ]] && gone $(<"$D/brains") && ! pgrep -f "$D/state" > /dev/null'
   ) done
@@ -351,7 +351,7 @@ one_task_part() (   # freefall "task": both AIs
 two_windows_part() (
   disarmed "$A/lib/listen.js" || { refuse "the listener isn't disarmed"; exit 2; }
   D="$T/two"; mkdir -p "$D/a" "$D/b"
-  export FREEFALL_LISTEN_TEST=1
+  export OFFHAND_LISTEN_TEST=1
   sleep 40 & a=$!
   sleep 40 & b=$!
   osascript -l JavaScript "$A/lib/listen.js" "$D/a" $a "$D/owner" 2> "$D/a.log" &
@@ -362,7 +362,7 @@ two_windows_part() (
   rm -rf "$D/b"
   check "the first window gets them back when the second closes" 5 '(( $(grep -c "ready.*right Shift.*right Control.*Cmd+Comma" "$D/a.log") == 2 ))'
   kill $a $b 2>/dev/null
-  check "a listener leaves when its Freefall is gone" 4 '! pgrep -f "listen.js $D/a" > /dev/null'
+  check "a listener leaves when its Offhand is gone" 4 '! pgrep -f "listen.js $D/a" > /dev/null'
 )
 
 leaving_part() (   # every way out, at the prompt and during a task: is everything gone?
@@ -401,12 +401,12 @@ EOF
 chmod +x "$T/ears"
 hears() { print -r -- "$1"$'\t'"$2" > "$D/hears.tmp" && mv "$D/hears.tmp" "$D/hears"; within 3 '[[ ! -e $D/hears ]]'; }
 
-quick_part() (   # two prompts in quick succession, on a Mac so busy that Freefall needs a second to begin with the first
-  export FREEFALL_EARS=$T/ears
+quick_part() (   # two prompts in quick succession, on a Mac so busy that Offhand needs a second to begin with the first
+  export OFFHAND_EARS=$T/ears
   cp -Rp "$A" "$T/slow copy"; A="$T/slow copy"
-  sed -i '' 's/^  SAID=$(<"$RUN\/voice-taken") PICKED=$EPOCHREALTIME$/&; [[ -n $BRAIN_PID ]] || sleep 1/' "$A/freefall"; grep -q 'voice-taken") PICKED=$EPOCHREALTIME; ' "$A/freefall" || print "FAIL  the slow copy isn't slow"
+  sed -i '' 's/^  SAID=$(<"$RUN\/voice-taken") PICKED=$EPOCHREALTIME$/&; [[ -n $BRAIN_PID ]] || sleep 1/' "$A/offhand"; grep -q 'voice-taken") PICKED=$EPOCHREALTIME; ' "$A/offhand" || print "FAIL  the slow copy isn't slow"
   open_window quick --hands-free; within 5 'heard "hands-free: listening"'
-  hears prompt "wait for the first"; within 4 'grep -q "wait for the first" "$D/out" || [[ ! -e $RUN/voice-task ]]'; sleep 0.2   # Freefall has taken it, but not begun
+  hears prompt "wait for the first"; within 4 'grep -q "wait for the first" "$D/out" || [[ ! -e $RUN/voice-task ]]'; sleep 0.2   # Offhand has taken it, but not begun
   hears prompt "And the second."; within 6 '[[ $(last_task) == "wait for the first" ]]'; sleep 0.5
   within 5 '[[ -s $RUN/STOP ]]'   # an interruption would show there first
   check "the second of two quick prompts waits for the end of the first" 1 '[[ $(last_task) == "wait for the first" ]] && ! free && (( $(tasks) == 1 )) && [[ ! -e $RUN/STOP ]] && ! shows "And the second"'
@@ -414,7 +414,7 @@ quick_part() (   # two prompts in quick succession, on a Mac so busy that Freefa
   types "/quit"; within 6 'gone $WINDOW'
 )
 hands_free_part() (   # talking without holding a key
-  export FREEFALL_EARS=$T/ears
+  export OFFHAND_EARS=$T/ears
   open_window hands_free --hands-free
   check "--hands-free listens right away" 5 'heard "hands-free: listening"'
   hears prompt "Open the news."; check "what you said reaches the AI when you pause" 5 '[[ $(last_task) == "Open the news." ]] && shows "🎤 Open the news."'
@@ -427,15 +427,15 @@ hands_free_part() (   # talking without holding a key
   within 6 'heard "ready" && (( $(grep -c "hands-free: listening" "$D/state/listen.log") >= 2 ))'; types "/limit 5 50"; hears prompt "All the steps."
   check "a pause to save AI usage leaves the microphone on" 6 'shows "Paused to save your AI usage" && free && sleep 0.5 && (( $(grep -c "the microphone is off" "$D/state/listen.log") == 1 ))'
   hears prompt "Continue."; check "so you can just say \"continue\"" 6 '[[ $(last_task) == *"Go on with the task now."*"Continue." ]] && free'
-  types "/quit"; check "closing Freefall switches the microphone off" 6 'gone $WINDOW && ! pgrep -f "${T#/private}/ears" > /dev/null'
+  types "/quit"; check "closing Offhand switches the microphone off" 6 'gone $WINDOW && ! pgrep -f "${T#/private}/ears" > /dev/null'
 )
 
 listening_part() (   # hands-free mode with the real lib/ears, which hears computer-made speech instead of the microphone
   cat > "$T/real ears" <<'EOE'
 #!/bin/zsh
-FREEFALL_EARS_SPEED=2 FREEFALL_EARS_SOUND=$D/sound FREEFALL_STATE=$T/compiled exec "$F/lib/ears" "$@" --file "$D/one.aiff" --file "$D/noise.wav" --file "$D/two.aiff"
+OFFHAND_EARS_SPEED=2 OFFHAND_EARS_SOUND=$D/sound OFFHAND_STATE=$T/compiled exec "$F/lib/ears" "$@" --file "$D/one.aiff" --file "$D/noise.wav" --file "$D/two.aiff"
 EOE
-  chmod +x "$T/real ears"; export F FREEFALL_EARS="$T/real ears"
+  chmod +x "$T/real ears"; export F OFFHAND_EARS="$T/real ears"
   prepare listening
   say -o "$D/one.aiff" "Open the calculator [[slnc 1200]] and add twelve and thirty. [[slnc 5000]] Please wait for me. [[slnc 5000]] Then read the news. [[slnc 4000]] Stop. [[slnc 4000]]"
   say -o "$D/two.aiff" "[[slnc 3000]] What is the weather today? [[slnc 5000]]"

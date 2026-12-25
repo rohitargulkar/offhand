@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Tests what Freefall still knows after a change of AI, effort or conversation and after a restart, with a stand-in for the AI.
+# Tests what Offhand still knows after a change of AI, effort or conversation and after a restart, with a stand-in for the AI.
 # Nothing here uses Claude, ChatGPT, the internet, the microphone, the mouse or the real screen: see limits-test.sh.
 # It shows that everything needed arrives, not that an AI understands it.
 #   memory-test.sh [PART...]
@@ -7,13 +7,13 @@ emulate -R zsh
 setopt null_glob no_bg_nice extended_glob
 zmodload zsh/datetime || exit 1
 F=${0:A:h:h}
-T=$(mktemp -d "${TMPDIR:-/tmp}/freefall memory test.XXXXXX") || exit 1
+T=$(mktemp -d "${TMPDIR:-/tmp}/offhand memory test.XXXXXX") || exit 1
 T=${T:A}
 trap 'rm -rf "$T"' EXIT
 source "$F/test/refuse.zsh" && (( $+functions[refuse] )) || exit 2
 head=$(sed -n '/^A="\$T\/a copy"$/,/^\[\[ "\$(functions prepare)" ==/p' "$F/test/limits-test.sh"); [[ $head == *'no-voice'* ]] || refuse "limits-test.sh has changed"
 eval "$head"
-unset FREEFALL_EFFORT FREEFALL_TERRA FREEFALL_MODEL
+unset OFFHAND_EFFORT OFFHAND_TERRA OFFHAND_MODEL
 arg() { grep -xA1 -- "$1" "$D/args" 2>/dev/null | tail -n 1; }   # what the AI's program was started with
 runs_on() { [[ $(arg $([[ -n $GPT ]] && print -- -m || print -- --model)) == $1 && $(arg --effort) == $2 ]]; }
 OPUS=claude-opus-5-6 TERRA=gpt-6.1-terra SOL=gpt-6.1-sol ASTRA=gpt-6.3-astra
@@ -95,7 +95,7 @@ restart_part() (
   check "the memory is readable only by you" 1 '[[ $(stat -f %Lp "$D/state/memory") == 600 && $(stat -f %Lp "$D/state/rules") == 600 ]]'
   check "and has no codes in it" 1 '! grep -q 482913 "$D/state/memory"'
   again; check "after a restart, it says what was last, and starts nothing" 2 'shows "Last time: \"the code is [left out], use it\"" && (( $(tasks) == 0 ))'
-  task "carry on"; check "\"carry on\" brings all of it back" 1 'got "User: build a snake game" && got "Freefall was restarted" && got "Nothing from back then goes on by itself" && got "This is what was said before that, 0 minutes ago." && ! shows "bad math" && got "- Never delete anything."'
+  task "carry on"; check "\"carry on\" brings all of it back" 1 'got "User: build a snake game" && got "Offhand was restarted" && got "Nothing from back then goes on by itself" && got "This is what was said before that, 0 minutes ago." && ! shows "bad math" && got "- Never delete anything."'
   again; task "now make it bigger"; check "so does a sentence that points back" 1 'got "User: build a snake game"'
   again; task "open the calculator"; check "something new doesn't, but your rules count" 1 '! got snake && got "- Never delete anything."'
   types "wait for the invoice"; within 6 '[[ $(last_task) == *"wait for the invoice" ]] && ! free'; old=$RUN; kill -KILL $WINDOW; within 3 '! kill -0 $WINDOW 2>/dev/null'; pkill -KILL -f "$old"; kill $(<"$D/brains") 2>/dev/null
@@ -107,7 +107,7 @@ restart_part() (
   D=$D2 CAPTION_LOG=$D2/captions "${command[@]}" < "$D2/in" > "$D2/out" 2>&1 & second=$!; exec 4> "$D2/in"; within 8 'grep -qF /quit "$D2/out"'
   within 8 free; print "now make it bigger" >&4; within 8 '[[ -s $D2/tasks ]]'; check "a second window doesn't take over the conversation of the first, which is still open" 1 '! grep -q "notes" "$D2/tasks" && ! grep -q "Last time" "$D2/out"'
   exec 4>&-; within 6 '! kill -0 $second 2>/dev/null'
-  : > "$D/tasks"; "${command[@]}" "one task" > "$D/out" 2>&1 < /dev/null; check "freefall \"task\" follows your rules, too" 1 'got "- Never delete anything." && got "one task"'
+  : > "$D/tasks"; "${command[@]}" "one task" > "$D/out" 2>&1 < /dev/null; check "offhand \"task\" follows your rules, too" 1 'got "- Never delete anything." && got "one task"'
 )
 
 parts=(words switch rules restart) expected=81

@@ -8,7 +8,7 @@ trap '' PIPE   # a printer that crashes must not take this script along
 ok=0 bad=0
 play() {   # play EVENT...: afterwards $caps has what the caption file held after each event, $log what was printed
   rm -f "$T"/*(N); mkfifo "$T/in"; caps=()
-  FREEFALL_CAPTION_FILE=$T/cap osascript -l JavaScript "$LIB/printer.js" "$T/session" "$T/STOP" --plain < "$T/in" > "$T/out" 2>&1 &
+  OFFHAND_CAPTION_FILE=$T/cap osascript -l JavaScript "$LIB/printer.js" "$T/session" "$T/STOP" --plain < "$T/in" > "$T/out" 2>&1 &
   exec 4> "$T/in"; sleep 0.4
   local e
   for e in "$@"; do print -r -- "$e" >&4 2>/dev/null; sleep 0.12; caps+=("$(cat "$T/cap" 2>/dev/null)"); done
@@ -37,7 +37,7 @@ play "$hello" '{"type":"result","subtype":"error","is_error":true,"result":"'"${
 is  "2. emoji at the limit of an error text" "$caps[2]" "end${nl}✖ ${(l:158::x:)}…"
 
 play '{"type":"thread.started","thread_id":"t"}' '{"type":"error","message":"Reconnecting... 1/5"}' '{"type":"error","message":"Reconnecting... 3/5"}' '{"type":"error","message":"Reconnecting... 4/5"}' '{"type":"item.completed","item":{"type":"agent_message","text":"Back again."}}' '{"type":"turn.completed"}'
-is  "3. reconnecting for a while is no failure, and is said once in plain words" "$caps[2]|$caps[3]|$caps[4]" "|live${nl}⚠️ No connection to ChatGPT. Is the internet on? Freefall keeps trying.|live${nl}⚠️ No connection to ChatGPT. Is the internet on? Freefall keeps trying."
+is  "3. reconnecting for a while is no failure, and is said once in plain words" "$caps[2]|$caps[3]|$caps[4]" "|live${nl}⚠️ No connection to ChatGPT. Is the internet on? Offhand keeps trying.|live${nl}⚠️ No connection to ChatGPT. Is the internet on? Offhand keeps trying."
 is  "3. and the task goes on" "$caps[6]" "end${nl}✅ Back again."
 has "3. the log warns, too" "$log" 'No connection to ChatGPT. Is the internet on?'
 play '{"type":"thread.started","thread_id":"t"}' '{"type":"error","message":"Reconnecting... 1/5"}' '{"type":"item.completed","item":{"type":"agent_message","text":"Back again."}}' '{"type":"turn.completed"}'

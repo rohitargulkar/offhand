@@ -1,8 +1,8 @@
 # compiled NAME: makes the program NAME from NAME.swift in this folder, if it's new or has changed, and sets PROGRAM to its
 # path. If that doesn't work it returns 1, with the reason in WHY. Read with `source` by the small starters (elements, button).
 compiled() {
-  local name=$1 source=$LIB_HERE/$1.swift state=${FREEFALL_STATE:-$HOME/.freefall} new old
-  local tools=${FREEFALL_EARS_TOOLS:-/Library/Developer/CommandLineTools}      # tests point this at an empty folder
+  local name=$1 source=$LIB_HERE/$1.swift state=${OFFHAND_STATE:-$HOME/.offhand} new old
+  local tools=${OFFHAND_EARS_TOOLS:-/Library/Developer/CommandLineTools}      # tests point this at an empty folder
   # The program's name contains a checksum of its source, so an old one is never used after a change.
   PROGRAM=$state/$name-$(/usr/bin/cksum < "$source" | /usr/bin/tr ' ' '-') WHY=""
   [[ -x $PROGRAM ]] && return 0

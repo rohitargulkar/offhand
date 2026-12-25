@@ -1,13 +1,13 @@
 #!/bin/zsh
-# Checks Freefall's ears (lib/ears, lib/ears.swift): pauses, stop words, noise, other apps' sound, and the ways to end.
+# Checks Offhand's ears (lib/ears, lib/ears.swift): pauses, stop words, noise, other apps' sound, and the ways to end.
 #   ears-test.sh [EARS]
 # Works at any time: it "hears" only files that it makes itself, so the microphone stays off and nothing is played.
 emulate -R zsh; zmodload zsh/datetime
 ears=${1:-${0:A:h:h}/lib/ears}
-T=$(mktemp -d "${TMPDIR:-/tmp}/freefall-ears.XXXXXX") || exit 1; T=${T:A}
+T=$(mktemp -d "${TMPDIR:-/tmp}/offhand-ears.XXXXXX") || exit 1; T=${T:A}
 trap 'rm -rf "$T"' EXIT
-export FREEFALL_LISTEN_TEST=1   # lib/ears then refuses to listen to anything but a file
-export FREEFALL_STATE=$T/state FREEFALL_EARS_SOUND=$T/none; cd "$T" || exit 1
+export OFFHAND_LISTEN_TEST=1   # lib/ears then refuses to listen to anything but a file
+export OFFHAND_STATE=$T/state OFFHAND_EARS_SOUND=$T/none; cd "$T" || exit 1
 
 # sound.pl OUT PART... joins parts into a WAV file (one channel, 16 kHz). A part is FILE.wav or KIND:SECONDS:LEVEL;
 # +KIND:LEVEL lies under everything. With WIDE=N the file has N channels at 48 kHz, and all but the first only hiss.
@@ -39,7 +39,7 @@ words() { say -o "$1.wav" --data-format=LEI16@16000 "$2"; }      # -o writes a f
 hear() {
   local name=$1 speed=$2 seconds=$3 commands=$4 f; local -a files; shift 4
   for f; do files+=(--file $f.wav); done
-  { eval "$commands"; sleep $seconds; } | FREEFALL_EARS_SPEED=$speed "$ears" $files 2> $name.err | /usr/bin/perl stamp.pl > $name.out
+  { eval "$commands"; sleep $seconds; } | OFFHAND_EARS_SPEED=$speed "$ears" $files 2> $name.err | /usr/bin/perl stamp.pl > $name.out
 }
 events() { grep -vE '^[0-9.]+ (preparing|ready|words|closed)' $1.out | cut -d' ' -f2- | tr '\t\n' ':/'; }      # like "stop:Stop./prompt:Yes./"
 at() { grep -m1 "^[0-9.]* $2" $1.out | cut -d' ' -f1; }                                                      # when an event came
@@ -52,7 +52,7 @@ job() { while (( ${(M)#jobstates:#running*} >= 3 )); do sleep 0.02; done; "$@" &
 
 # --- the starter: compiling
 mkdir empty
-FREEFALL_STATE=$T/other FREEFALL_EARS_TOOLS=$T/empty "$ears" --file none.wav < /dev/null > tools.out; code=$?
+OFFHAND_STATE=$T/other OFFHAND_EARS_TOOLS=$T/empty "$ears" --file none.wav < /dev/null > tools.out; code=$?
 check "without a compiler it says what to install, and exits with 1" '(( code == 1 )) && [[ "$(<tools.out)" == preparing$'\''\nproblem\t'\''*xcode-select\ --install*$'\''\nclosed'\'' ]]' 'cat tools.out'
 words yes "Yes."; sound start.wav yes.wav
 hear first 4 9 '' start & hear second 4 9 '' start &      # their results are checked below
@@ -60,9 +60,9 @@ hear first 4 9 '' start & hear second 4 9 '' start &      # their results are ch
 # --- the sounds
 words open "Open Safari."; words weather "Open Safari and search for the weather in Boston."; words think "Open Safari and [[slnc 1300]] search for cats."
 words brother "Send a message to [[slnc 2500]] my brother."; words stop "Stop."; words okstop "Okay, stop."; words nono "No no, stop!"
-words namestop "Freefall, stop."; words never "Never mind."; words bus "Open the page about bus stops."; words dont "Don't stop the music."
+words namestop "Offhand, stop."; words never "Never mind."; words bus "Open the page about bus stops."; words dont "Don't stop the music."
 words instead "Stop, open Safari instead."; words music "Stop the music."; words undo "Undo that."; words louder "Louder."; words um "Um."
-words named "Freefall, open the calendar."; words hey "Hey Freefall, scroll down."
+words named "Offhand, open the calendar."; words hey "Hey Offhand, scroll down."
 sound short.wav yes.wav silence:4 undo.wav silence:4 louder.wav silence:4 um.wav silence:4
 sound stops.wav okstop.wav silence:4 nono.wav silence:4 namestop.wav silence:4 never.wav silence:4
 sound normal.wav bus.wav silence:4 dont.wav silence:4
@@ -89,8 +89,8 @@ wait
 check "two starts at once both compile, and both work" '[[ $(events first)$(events second) == "prompt:Yes./prompt:Yes./" ]] && grep -q preparing first.out && [[ -z $(print state/ears-new.*(N)) ]]' 'cat first.out second.out'
 
 # --- what they hear
-hour() { { sleep 13; } | FREEFALL_EARS_SPEED=400 /usr/bin/time -l "$ears" --file hour.wav --file yes.wav > hour.out 2> hour.time; }
-other() { local -x FREEFALL_EARS_SOUND=$T/plays; : > plays; hear other 4 5.5 'print working on' other; }
+hour() { { sleep 13; } | OFFHAND_EARS_SPEED=400 /usr/bin/time -l "$ears" --file hour.wav --file yes.wav > hour.out 2> hour.time; }
+other() { local -x OFFHAND_EARS_SOUND=$T/plays; : > plays; hear other 4 5.5 'print working on' other; }
 job hour       # an hour of a quiet room at 400 times the speed, then a word
 job hear wide 4 6.5 '' wide gap stereo gap low gap
 job other
@@ -132,7 +132,7 @@ want='prompt:Yes./prompt:Undo that./prompt:Louder./dropped:only a filler word/';
 want='stop:Stop./'; is "while working, \"stop\" is reported, and isn't a prompt" stop
 end=$(/usr/bin/perl end.pl stop.wav)
 took=$(( $(at stop stop) - end )); check "it is reported within 0.7 seconds (measured: ${took[1,4]})" '(( took > 0 && took < 0.7 ))'
-want='stop:*top./stop:*top*/stop:*top./stop:Never mind./'; is "so are \"okay stop\", \"no no stop\", \"Freefall, stop\" and \"never mind\"" stops
+want='stop:*top./stop:*top*/stop:*top./stop:Never mind./'; is "so are \"okay stop\", \"no no stop\", \"Offhand, stop\" and \"never mind\"" stops
 want='prompt:Open the page about bus stops./prompt:Don*t stop the music./'; is "\"bus stops\" and \"don't stop\" are normal words" normal
 want='stop:Stop*/prompt:Open Safari instead./'; is "what follows \"stop\" is the next prompt" instead
 want='stop:Stop*/prompt:Stop the music./'; is "\"stop the music\" stops, and stays whole" song

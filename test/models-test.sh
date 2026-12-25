@@ -1,18 +1,18 @@
 #!/bin/zsh
 # Tests which model and effort a task gets, with a stand-in for the AI. Nothing here uses Claude, ChatGPT, the internet, the
-# microphone, the mouse or the real screen: see limits-test.sh, whose safe copy of Freefall this uses.
+# microphone, the mouse or the real screen: see limits-test.sh, whose safe copy of Offhand this uses.
 #   models-test.sh [PART...]
 emulate -R zsh
 setopt null_glob no_bg_nice extended_glob
 zmodload zsh/datetime || exit 1
 F=${0:A:h:h}
-T=$(mktemp -d "${TMPDIR:-/tmp}/freefall models test.XXXXXX") || exit 1
+T=$(mktemp -d "${TMPDIR:-/tmp}/offhand models test.XXXXXX") || exit 1
 T=${T:A}
 trap 'rm -rf "$T"' EXIT
 source "$F/test/refuse.zsh" && (( $+functions[refuse] )) || exit 2
 head=$(sed -n '/^A="\$T\/a copy"$/,/^\[\[ "\$(functions prepare)" ==/p' "$F/test/limits-test.sh"); [[ $head == *'no-voice'* ]] || refuse "limits-test.sh has changed"
 eval "$head"
-unset FREEFALL_EFFORT FREEFALL_TERRA FREEFALL_MODEL
+unset OFFHAND_EFFORT OFFHAND_TERRA OFFHAND_MODEL
 arg() { grep -xA1 -- "$1" "$D/args" 2>/dev/null | tail -n 1; }   # what the AI's program was started with
 runs_on() { [[ $(arg $([[ -n $GPT ]] && print -- -m || print -- --model)) == $1 && $(arg --effort) == $2 ]]; }
 OPUS=claude-opus-5-6 TERRA=gpt-6.1-terra SOL=gpt-6.1-sol ASTRA=gpt-6.3-astra
@@ -22,7 +22,7 @@ words_part() (   # what counts as a setting, without starting anything
   brain=gpt; say() { :; }; source "$F/lib/choice.zsh"
   hears() { local got=no; setting_words "$1" && got="$SAYS_MODEL/$SAYS_EFFORT/$SAYS_ONCE/$SAYS_ASK"; [[ $got == $2 ]] && print "ok    \"$1\" -> $2" || print "FAIL  \"$1\" -> $got, not $2"; }
   hears "Effort high." /high/0/0;               hears "set the effort to extra high" /xhigh/0/0
-  hears "Freefall, effort automatic, please" /auto/0/0; hears "high effort" /high/0/0
+  hears "Offhand, effort automatic, please" /auto/0/0; hears "high effort" /high/0/0
   hears "use high effort for this" /high/1/0;   hears "Use Sol." sol//0/0
   hears "switch to soul" sol//0/0;              hears "use Astra" astra//1/0
   hears "automatic model" auto//0/0;            hears "Which model are you using?" //0/1
@@ -51,7 +51,7 @@ claude_part() (   # Claude: always Opus 5.6 at medium, unless you say otherwise
   types "/model sol"; check "a ChatGPT model isn't taken for Claude" 3 'shows "Sol runs on ChatGPT. Type /gpt first."'
   types "/effort banana"; check "nor a level that doesn't exist" 3 'shows "Like this: /effort high."'
   types "wait for it"; within 6 '[[ $(last_task) == "wait for it" ]] && ! free'; : > "$D/args"; says "Effort high."
-  check "said in the middle of a task, it goes on with the new effort and the same conversation" 6 'runs_on $OPUS high && grep -qx -- --resume "$D/args" && [[ $(last_task) == *"I only said something to Freefall itself. Go on with the task."* ]]'
+  check "said in the middle of a task, it goes on with the new effort and the same conversation" 6 'runs_on $OPUS high && grep -qx -- --resume "$D/args" && [[ $(last_task) == *"I only said something to Offhand itself. Go on with the task."* ]]'
   within 6 free; types "ask me"; within 6 '[[ $(last_task) == "ask me" ]] && ! free'; says "Effort low."
   check "while a question is open, that is no answer to it" 6 '[[ $(last_task) == *"I haven'\''t answered your question yet"* ]] && [[ ! -e $RUN/said-yes ]] && runs_on $OPUS low'
   within 6 free; types "/effort automatic"; types "use max effort for this: wait here"; within 6 '[[ $(last_task) == *"wait here" ]] && ! free'; : > "$D/args"; says "And scroll down."
@@ -61,7 +61,7 @@ claude_part() (   # Claude: always Opus 5.6 at medium, unless you say otherwise
   within 6 free; types "/effort automatic"; task "seventh"; check "but the next task doesn't" 1 'runs_on $OPUS medium'
 )
 gpt_part() (   # ChatGPT: Sol unless you say otherwise
-  export FREEFALL_TERRA=0; GPT=1; open_window gpt --gpt   # the rules for Terra have a part of their own
+  export OFFHAND_TERRA=0; GPT=1; open_window gpt --gpt   # the rules for Terra have a part of their own
   task "first"; check "ChatGPT runs on Sol at medium effort, not on Astra" 1 'runs_on $SOL medium && shows "Sol · medium (automatic)"'
   types "/model terra"; task "second"; check "/model terra" 1 'runs_on $TERRA medium && shows "Terra · medium (model: you chose this, effort: automatic)"'
   types "/model automatic"; task "third"; check "/model automatic" 1 'runs_on $SOL medium'
@@ -74,17 +74,17 @@ gpt_part() (   # ChatGPT: Sol unless you say otherwise
 )
 launch_part() (   # at the start
   one() { : > "$D/args"; "${command[@]}" "$@" > "$D/out" 2>&1 < /dev/null; }
-  prepare launch; GPT=1; one --gpt -m sol --effort high "one"; check "freefall --gpt -m sol --effort high" 1 'runs_on $SOL high'
+  prepare launch; GPT=1; one --gpt -m sol --effort high "one"; check "offhand --gpt -m sol --effort high" 1 'runs_on $SOL high'
   one --gpt -m astra "two"; check "-m astra" 1 'runs_on $ASTRA low'
   GPT=""; one -m sonnet "three"; check "-m sonnet, as before" 1 'runs_on sonnet medium'
-  FREEFALL_EFFORT=max one "four"; check "FREEFALL_EFFORT" 1 'runs_on $OPUS max'
+  OFFHAND_EFFORT=max one "four"; check "OFFHAND_EFFORT" 1 'runs_on $OPUS max'
   CLAUDE_CODE_EFFORT_LEVEL=max one "five"; check "a setting of Claude Code can't change it behind your back" 1 'runs_on $OPUS medium && ! grep -q CLAUDE_CODE_EFFORT_LEVEL "$D/env"'
   one -m sol "six"; code=$?; check "-m sol without --gpt is refused" 1 '(( code == 2 )) && shows "Add --gpt" && [[ ! -s $D/args ]]'
   one --effort banana "seven"; code=$?; check "so is an unknown effort" 1 '(( code == 2 )) && [[ ! -s $D/args ]]'
 )
 
 rules_part() (   # which model the rules pick
-  brain=gpt; say() { :; }; SESSION_ID="" TALK="" NOTE=""; FREEFALL_TERRA=1; source "$F/lib/choice.zsh"; source "$F/lib/memory.zsh"
+  brain=gpt; say() { :; }; SESSION_ID="" TALK="" NOTE=""; OFFHAND_TERRA=1; source "$F/lib/choice.zsh"; source "$F/lib/memory.zsh"
   picks() { choose "$1"; local got=$(model_name $NOW_MODEL); [[ $got == $2 ]] && print -r -- "ok    $2: $1" || print -r -- "FAIL  $1 -> $got, not $2"; }
   for s in "open YouTube" "Open YouTube and play some jazz." "search YouTube for jazz and play it" "show me the weather" "play lofi music" "pause the video" "search for pasta recipes" \
     "open Spotify" "find a video about volcanoes" "go to wikipedia" "what's the weather today" "mute the sound" "look up the capital of Peru" "Please open the calculator" "check the weather"; do picks "$s" Terra; done
@@ -112,14 +112,14 @@ rules_part() (   # which model the rules pick
 )
 
 # The handover with the real tool server in dry-run mode: test/fake-brain.py is a stand-in for the AI that uses it.
-tools_window() { prepare "$@"; osascript -l JavaScript "$F/test/make-fake-screen.js" "$D/screen.png" > /dev/null; command[4]=$D/screen.png; export FREEFALL_CLAUDE="$F/test/fake-brain.py" FREEFALL_CODEX="$F/test/fake-brain.py"; mkfifo "$D/in"; $command < "$D/in" > "$D/out" 2>&1 & WINDOW=$!; exec 3> "$D/in"; started; }
+tools_window() { prepare "$@"; osascript -l JavaScript "$F/test/make-fake-screen.js" "$D/screen.png" > /dev/null; command[4]=$D/screen.png; export OFFHAND_CLAUDE="$F/test/fake-brain.py" OFFHAND_CODEX="$F/test/fake-brain.py"; mkfifo "$D/in"; $command < "$D/in" > "$D/out" 2>&1 & WINDOW=$!; exec 3> "$D/in"; started; }
 runs() { grep -c "^run" "$D/calls"; }
 run_nr() { grep "^run" "$D/calls" | sed -n "$1p"; }
 does() { : > "$D/calls"; : > "$D/tasks"; n=$(grep -c "Done in" "$D/out"); types "$1"; within ${2:-20} '(( $(grep -c "Done in" "$D/out") > n )) && free'; }
 handover_part() (
-  export FREEFALL_TERRA=1; GPT=1; tools_window handover --gpt
+  export OFFHAND_TERRA=1; GPT=1; tools_window handover --gpt
   does "open risky page"; check "before a risky step, Terra hands over to Sol, in the same conversation" 1 '[[ "$(run_nr 1)" == "run $TERRA medium new"* && "$(run_nr 2)" == "run $SOL medium resume"* ]] && (( $(runs) == 2 ))'
-  check "nothing risky was done, and Terra got nothing more done after that" 1 'grep -q "^$TERRA click Send -> .*Freefall now changes" "$D/calls" && grep -q "^$TERRA click After -> Nothing was done" "$D/calls" && ! grep -q "DRY .*After" "$RUN/actions.log"'
+  check "nothing risky was done, and Terra got nothing more done after that" 1 'grep -q "^$TERRA click Send -> .*Offhand now changes" "$D/calls" && grep -q "^$TERRA click After -> Nothing was done" "$D/calls" && ! grep -q "DRY .*After" "$RUN/actions.log"'
   check "Sol gets the log, and hears that a Yes doesn't count and nothing is to be repeated" 1 'grep -q "Don'\''t repeat what is already done" "$D/tasks" && grep -q "DRY click.*Menu" "$D/tasks" && grep -q "ask again" "$D/tasks"'
   check "you see it" 1 'shows "🔁 Switching to Sol · medium: this step needs more care" && captions | grep -q "Switching to Sol"'
   types "/new"; does "open stuck page"; check "two failed steps: Sol takes over" 1 '[[ "$(run_nr 2)" == "run $SOL medium resume"* ]] && shows "two steps didn'\''t work" || shows "two steps didn’t work"'
@@ -130,7 +130,7 @@ handover_part() (
   check "with your words, the notes and the log" 1 'grep -q "in the user'\''s words: open risky page" "$D/tasks" && grep -q "Clicked Menu, then came to Send" "$D/tasks" && grep -q "Another AI model began it" "$D/tasks" && (( $(runs) == 4 ))'
   types "/new"; : > "$D/no-takeover"; : > "$D/no-notes"; does "open risky page"; rm -f "$D/no-takeover" "$D/no-notes"
   check "and without notes, it goes by the log" 1 '[[ "$(run_nr 4)" == "run $SOL medium new"* ]] && grep -q "(none: go by the log" "$D/tasks" && grep -q "DRY click.*Menu" "$D/tasks"'
-  types "/new"; types "/model terra"; does "open risky page"; check "if you chose Terra yourself, there is no handover" 1 '(( $(runs) == 1 )) && [[ "$(run_nr 1)" == "run $TERRA medium new"* ]] && ! grep -q "Freefall now changes" "$D/calls"'
+  types "/new"; types "/model terra"; does "open risky page"; check "if you chose Terra yourself, there is no handover" 1 '(( $(runs) == 1 )) && [[ "$(run_nr 1)" == "run $TERRA medium new"* ]] && ! grep -q "Offhand now changes" "$D/calls"'
   types "/model automatic"; types "/new"; : > "$D/calls"; types "open lazy page"; within 10 'grep -q "^$TERRA scroll" "$D/calls"'; says "Stop."; within 6 free
   check "a stop is still a stop" 1 '(( $(runs) == 1 )) && shows "Stopped."'
   types "/new"; : > "$D/calls"; : > "$D/slow-takeover"; types "open risky page"; within 15 '(( $(runs) == 2 ))'; halts "Esc held down"; within 6 free; rm -f "$D/slow-takeover"

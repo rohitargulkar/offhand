@@ -5,12 +5,12 @@ The most important ones come first. If you run out of time, stop after test 4.
 ## Before you start
 
 - No automatic tests should be running meanwhile.
-- Close every other Freefall window, and pause music and videos.
-- Start the version that you want to test: in Terminal, go into its folder and type `./freefall`.
+- Close every other Offhand window, and pause music and videos.
+- Start the version that you want to test: in Terminal, go into its folder and type `./offhand`.
 - Keep that window small and to one side. Then click into another app, such as Notes.
 - The **orange dot** at the top right of the screen means that the microphone is on.
 
-**If the orange dot ever stays on:** press **Esc**. Still there? Press the **Dictation key** (🎤). Still there? Close the Freefall window. Then stop testing, and note what you did and the time.
+**If the orange dot ever stays on:** press **Esc**. Still there? Press the **Dictation key** (🎤). Still there? Close the Offhand window. Then stop testing, and note what you did and the time.
 
 ## 1. Let go very quickly
 
@@ -34,7 +34,7 @@ The most important ones come first. If you run out of time, stop after test 4.
 
 - **Do:** Hold **Cmd + right Shift** and say "Open TextEdit and write a long story about a cat". When it starts to work, push the mouse quickly into the **top-left corner** of the screen.
 - **Should happen:** It stops immediately and types nothing more.
-- **If not:** Click the Freefall window and press **Ctrl+C**. Don't use Freefall until this is fixed.
+- **If not:** Click the Offhand window and press **Ctrl+C**. Don't use Offhand until this is fixed.
 
 ## 5. Stop with your voice
 
@@ -54,7 +54,7 @@ Press **Cmd+Comma** to switch hands-free mode off, and check the orange dot once
 
 ## 7. The usage limit
 
-- **Do:** In the Freefall window, type `/limit 1` and press Return. Then type `Open TextEdit, make a new document and write hello`.
+- **Do:** In the Offhand window, type `/limit 1` and press Return. Then type `Open TextEdit, make a new document and write hello`.
 - **Should happen:** After one step it says "Paused to save your AI usage".
 - **Then:** Type `/limit 40 300`, and answer `yes`. This puts the normal limit back. Type `continue`, and it finishes the task.
 - **If not:** Press **Ctrl+C** to stop the task. Type `/limit` to see which limit counts now; it should say 40 and 300 at the end.

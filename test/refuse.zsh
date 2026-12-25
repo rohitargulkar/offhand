@@ -19,7 +19,7 @@ refuse() {
     done
   done
   for pid in ${all:#($$|$self)}; do kill -KILL $pid 2>/dev/null; done
-  if [[ -n $T && ${T:A} == (/private/tmp|/private/var/folders)/*freefall* ]]; then
+  if [[ -n $T && ${T:A} == (/private/tmp|/private/var/folders)/*offhand* ]]; then
     pkill -KILL -f -- "${${T:A}//[^A-Za-z0-9\/_ -]/.}/"
     rm -rf -- "$T"
   fi

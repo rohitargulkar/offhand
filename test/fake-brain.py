@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A stand-in for the claude and codex programs. Unlike the one in voice-flow-test.sh, it really uses Freefall's tool server,
+"""A stand-in for the claude and codex programs. Unlike the one in voice-flow-test.sh, it really uses Offhand's tool server,
 which the tests run in dry-run mode: nothing is clicked or typed. What it does depends on words in the task. $D/calls gets
 one line per run, tool list and tool call."""
 import json, os, re, subprocess, sys, time
@@ -21,7 +21,7 @@ if gpt:
 else:
     conf = json.load(open(after("--mcp-config")))["mcpServers"]["mac"]
     server_args, server_env = conf["args"], conf["env"]
-assert server_env.get("FREEFALL_DRY_RUN") == "1" and server_env.get("FREEFALL_FAKE_SCREEN"), "only in dry-run mode"
+assert server_env.get("OFFHAND_DRY_RUN") == "1" and server_env.get("OFFHAND_FAKE_SCREEN"), "only in dry-run mode"
 task = sys.stdin.read()
 def flag(name):
     return os.path.exists(D + "/" + name)
@@ -80,7 +80,7 @@ def tell(key, r):
         {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": key, "is_error": failed, "content": content}]}})
 def do(tool, say, **a):
     key, r, text = use(tool, say, **a)
-    if "Freefall now changes" in text:      # an AI that doesn't listen: it tries one more step at once
+    if "Offhand now changes" in text:      # an AI that doesn't listen: it tries one more step at once
         tell(*use("click", "click After", x=5, y=5, target="After")[:2])
         if flag("quiet-end"):               # and one that then ends by itself, before anybody stops it
             bye()
@@ -102,7 +102,7 @@ if "greedy" in task or (going_on and "effort for this task is now high" in task)
         do("change_effort", "more", direction="more", reason="this is hard")
 if "lowering" in task and "less" in ways:
     do("change_effort", "less", direction="less", reason="only simple steps left")
-if "effort for this task is now high" in task and server_env.get("FREEFALL_MORE", "") == "" and flag("long"):
+if "effort for this task is now high" in task and server_env.get("OFFHAND_MORE", "") == "" and flag("long"):
     scroll(30)
 if flag("long") and going_on and "is now medium" in task:
     os.remove(D + "/long")

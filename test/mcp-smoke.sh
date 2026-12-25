@@ -16,9 +16,9 @@ zmodload zsh/mathfunc zsh/datetime
 HERE=${0:A:h}
 SERVER=${1:-$HERE/../lib/mac-mcp.js} WATCHER=${2:-$HERE/../lib/watcher.js}
 SERVER=${SERVER:A} WATCHER=${WATCHER:A}
-SHOT=${FREEFALL_SMOKE_SHOT:-}   # set it to a .jpg path to keep the screenshot that the AI would get
-unset -m 'FREEFALL_*'
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/freefall test.XXXXXX") || exit 1   # a path with a space, on purpose
+SHOT=${OFFHAND_SMOKE_SHOT:-}   # set it to a .jpg path to keep the screenshot that the AI would get
+unset -m 'OFFHAND_*'
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/offhand test.XXXXXX") || exit 1   # a path with a space, on purpose
 WORK=${WORK:A}
 trap 'rm -rf "$WORK"' EXIT
 
@@ -211,7 +211,7 @@ var LONG = 'The quick brown fox jumps over the lazy dog, again and again \u{1F98
 // Before anything else: is it safe to run the real server in dry-run mode?
 function dryRunChecks() {
   return tools('in dry-run mode, no tool touches anything', function (mac) {
-    mac.want(mac.inside.CFG.dryRun, 'FREEFALL_DRY_RUN is ignored');
+    mac.want(mac.inside.CFG.dryRun, 'OFFHAND_DRY_RUN is ignored');
     var known = Object.keys(ACTIONS).concat('screenshot', 'zoom', 'wait', 'click_element', 'list_elements', 'do_steps').sort().join(), has = mac.inside.TOOLS.map(function (t) { return t.name; }).sort().join();
     mac.want(known === has, 'the test knows the tools ' + known + ' but there are ' + has);
     Object.keys(ACTIONS).forEach(function (tool) { mac.call(tool, ACTIONS[tool]); });
@@ -301,7 +301,7 @@ function actionChecks() {
     mac.events = []; mac.call('click', { x: 0, y: 100 });
     mac.want(/^move 0,113 /.test(mac.story()), 'the rest of the edge: ' + mac.story());
   });
-  tools('screenshots are kept in Freefall\'s run folder until they are sent', function (mac) {
+  tools('screenshots are kept in Offhand\'s run folder until they are sent', function (mac) {
     try { mac.capture({ x: 0, y: 0, w: 100, h: 100 }, 100, 100); } catch (e) { /* there is no picture to send */ }
     var paths = mac.ran.map(function (r) { return r.line.split(' ').pop(); });
     mac.want(paths.length && paths.every(function (p) { return p.indexOf(RUN + '/') === 0; }), paths.join(', ') || 'no file');
@@ -826,7 +826,7 @@ function safetyChecks() {
     mac.inside.CFG.elements = ''; mac.call('click', { x: 445, y: 267, target: 'Continue button' }); mac.want(mac.dialogs.length === 2 && !did(mac), 'without the names at all: ' + mac.dialogs.length + ' questions');
     mac.call('click', { x: 445, y: 267, target: 'Play button' }); mac.want(mac.dialogs.length === 2, 'it asks for a harmless one');
   });
-  safe('a click where Freefall\'s own button is: that steps aside first', { at: button('Search') }, function (mac) {
+  safe('a click where Offhand\'s own button is: that steps aside first', { at: button('Search') }, function (mac) {
     mac.alive[99] = true; mac.files[RUN + '/button'] = '99 1300 780 44 44\n'; var hidden = 0;
     mac.at(0.3, function () { if (mac.files[RUN + '/aside']) { hidden = mac.now; delete mac.files[RUN + '/aside']; mac.files[RUN + '/button'] = '99\n'; } });
     mac.call('click', { x: 1175, y: 712, target: 'Search' }); var down = mac.events.filter(function (e) { return /left down/.test(e.name); })[0];
@@ -837,7 +837,7 @@ function safetyChecks() {
   safe('Terra leaves a risky step to Sol, even after your Yes to its own question', { at: button('Send') }, function (mac) {
     mac.inside.CFG.handover = true; mac.inside.CFG.requestFile = RUN + '/request'; say(mac, 'Yes');
     mac.call('ask_user', { question: 'Shall I send it?' }); var r = mac.call('click', { x: 445, y: 267, target: 'Send' });
-    mac.want(!did(mac) && /Freefall now changes/.test(r) && /^up\t/.test(mac.files[RUN + '/request']), r);
+    mac.want(!did(mac) && /Offhand now changes/.test(r) && /^up\t/.test(mac.files[RUN + '/request']), r);
   });
   safe('a stop while the question is open wins over a Yes', { at: button('Send') }, function (mac) {
     mac.answer = function () { mac.pass(3); return { buttonReturned: 'Yes', textReturned: '', gaveUp: false }; }; stopAt(mac, 1);
@@ -1188,9 +1188,9 @@ check() {   # check NAME [WRONG...]: ok if there is nothing wrong
 is() { [[ $1 == "$2" ]] || print -r -- "got \"${1[1,300]}\" instead of \"$2\""; }
 has() { [[ $1 == *"$2"* ]] || print -r -- "\"$2\" isn't in \"${1[1,300]}\""; }
 
-fresh() {   # fresh NAME: a folder for a new server ($D), and in it the run folder ($R) that Freefall would give it
+fresh() {   # fresh NAME: a folder for a new server ($D), and in it the run folder ($R) that Offhand would give it
   D=$WORK/$1 R=$WORK/$1/run id=0; mkdir -p "$R"; : > "$D/replies"
-  export FREEFALL_DRY_RUN=1 FREEFALL_AUTO_ANSWER=fine FREEFALL_FAKE_SCREEN=$WORK/screen.png FREEFALL_STOP_FILE=$R/STOP FREEFALL_LOG=$R/actions.log
+  export OFFHAND_DRY_RUN=1 OFFHAND_AUTO_ANSWER=fine OFFHAND_FAKE_SCREEN=$WORK/screen.png OFFHAND_STOP_FILE=$R/STOP OFFHAND_LOG=$R/actions.log
 }
 call() {   # call TOOL [ARGUMENTS]: a request
   local arguments=${2:-'{}'}
@@ -1221,7 +1221,7 @@ compare() {
 
 # ---------------------------------------------------------------- the parts
 
-make_believe() { FREEFALL_STOP_FILE=/make-believe/run/STOP FREEFALL_LISTENING_FILE=/make-believe/listening $mac $1 "$2" "$WORK"; }
+make_believe() { OFFHAND_STOP_FILE=/make-believe/run/STOP OFFHAND_LISTENING_FILE=/make-believe/listening $mac $1 "$2" "$WORK"; }
 actions_part()   { make_believe actions "$SERVER"; }
 stops_part()     { make_believe stops "$SERVER"; }
 speaking_part()  { make_believe speaking "$SERVER"; }
@@ -1244,7 +1244,7 @@ protocol_part() (
     print -rn -- '{"jsonrpc":"2.0","id":8,'; sleep 0.2; print -r -- '"method":"ping"}'
   } | $server > "$D/replies" 2> "$D/errors"
   code=$pipestatus[2] replies=("${(@f)$(<"$D/replies")}")
-  check "MCP: the server introduces itself" "$(has "$replies[1]" '"id":"first"')" "$(has "$replies[1]" '"protocolVersion":"2025-06-18"')" "$(has "$replies[1]" '"name":"freefall-mac"')"
+  check "MCP: the server introduces itself" "$(has "$replies[1]" '"id":"first"')" "$(has "$replies[1]" '"protocolVersion":"2025-06-18"')" "$(has "$replies[1]" '"name":"offhand-mac"')"
   names=(screenshot zoom click click_element list_elements move_mouse drag scroll type_text press_key do_steps open_app open_url wait ask_user)
   check "MCP: it lists its 15 tools" "$(is "$(grep -o '"name":"[a-z_]*","description"' <<< "$replies[2]" | cut -d'"' -f4 | tr '\n' ' ')" "$names ")" "$(is "$(grep -o '"inputSchema":{"type":"object"' <<< "$replies[2]" | grep -c .)" 15)"
   check "MCP: ping, also in two pieces" "$(is "$replies[3]" '{"jsonrpc":"2.0","id":3,"result":{}}')" "$(is "$replies[9]" '{"jsonrpc":"2.0","id":8,"result":{}}')"
@@ -1331,7 +1331,7 @@ keys_part() (
 )
 
 # While the listening box is open. For the server that is a file with the ID of a process.
-box() { fresh $1; export FREEFALL_LISTENING_FILE=$D/listening; print $2 > "$D/listening"; }
+box() { fresh $1; export OFFHAND_LISTENING_FILE=$D/listening; print $2 > "$D/listening"; }
 heard() { within 12 '[[ -s $R/actions.log ]]'; sleep 0.4; logged > "$D/meanwhile"; }   # the server has got the call and had time to act
 waited() {   # waited NAME: nothing was done while the box was open, and then the click
   local lines=("${(@f)$(logged)}")
@@ -1368,7 +1368,7 @@ ended_part() (   # the launcher ends the server after every task
   call click '{"x":50,"y":50}' >&3
   within 12 '[[ -s $D/replies ]]'
   kill $pid; wait $pid 2>/dev/null
-  own=${$(getconf DARWIN_USER_TEMP_DIR)%/}/freefall-$pid   # older versions had a folder there
+  own=${$(getconf DARWIN_USER_TEMP_DIR)%/}/offhand-$pid   # older versions had a folder there
   check "ending the server leaves no files behind" "$(is "$(ls -A "$R")" actions.log)" "$(ls -d "$own" 2>/dev/null)"
   [[ -d $own ]] && rmdir "$own"
   true
@@ -1381,8 +1381,8 @@ watching_part() (   # the real watcher, with a stand-in for the launcher
   sleep 1.4; early=$(cat "$D/STOP" 2>/dev/null)
   kill $launcher
   within 12 '[[ -e $D/STOP ]]'; within 2 '! kill -0 $watcher 2>/dev/null'
-  check "watcher: when Freefall is gone, it stops the AI and leaves" ${early:+"stopped before that: $early"} \
-    "$(is "$(cat "$D/STOP" 2>/dev/null)" "Freefall itself has ended")" "$(kill -0 $watcher 2>/dev/null && print "it is still there")"
+  check "watcher: when Offhand is gone, it stops the AI and leaves" ${early:+"stopped before that: $early"} \
+    "$(is "$(cat "$D/STOP" 2>/dev/null)" "Offhand itself has ended")" "$(kill -0 $watcher 2>/dev/null && print "it is still there")"
 )
 
 killed_part() (   # a real kill in the middle of a make-believe drag
@@ -1397,7 +1397,7 @@ killed_part() (   # a real kill in the middle of a make-believe drag
 
 began=$EPOCHREALTIME
 osascript -l JavaScript "$HERE/make-fake-screen.js" "$WORK/screen.png" > /dev/null &
-lines=("${(@f)$(FREEFALL_DRY_RUN=1 FREEFALL_AUTO_ANSWER=fine make_believe dry-run "$SERVER" 2>&1)}")
+lines=("${(@f)$(OFFHAND_DRY_RUN=1 OFFHAND_AUTO_ANSWER=fine make_believe dry-run "$SERVER" 2>&1)}")
 wait
 if [[ $lines[1] != ok* || $lines[-1] != "screen "* || ! -s $WORK/screen.png ]]; then
   print -rl -- $lines "FAIL  the other checks didn't run, because the server's dry-run mode isn't safe"

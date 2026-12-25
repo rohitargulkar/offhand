@@ -1,4 +1,4 @@
-# record.pl STATE_DIR: prints "TIME<tab>file<tab>MODE TEXT" each time Freefall's caption file changes. Looks every 5 ms.
+# record.pl STATE_DIR: prints "TIME<tab>file<tab>MODE TEXT" each time Offhand's caption file changes. Looks every 5 ms.
 use strict; use warnings; use Time::HiRes qw(time sleep);
 $| = 1;
 my ($state, $file, $last) = ($ARGV[0], undef, '');

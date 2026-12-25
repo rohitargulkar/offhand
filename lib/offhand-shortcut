@@ -1,29 +1,29 @@
 #!/bin/zsh -f
-# freefall-shortcut: lets the shortcut start Freefall when no Freefall window is open, or stops that.
+# offhand-shortcut: lets the shortcut start Offhand when no Offhand window is open, or stops that.
 #
-#   freefall-shortcut on       wait for the shortcut in the background, from now on and after every login
-#   freefall-shortcut off      undo that, and leave nothing behind
-#   freefall-shortcut status   say how things stand; exits 0 if the shortcut is on and works, 1 if not
-#   freefall-shortcut run      wait for the shortcut; this is what the login item runs
+#   offhand-shortcut on       wait for the shortcut in the background, from now on and after every login
+#   offhand-shortcut off      undo that, and leave nothing behind
+#   offhand-shortcut status   say how things stand; exits 0 if the shortcut is on and works, 1 if not
+#   offhand-shortcut run      wait for the shortcut; this is what the login item runs
 #
-# lib/starter.js does the waiting. `on` adds a login item for it, ~/Library/LaunchAgents/com.freefall.shortcut.plist,
+# lib/starter.js does the waiting. `on` adds a login item for it, ~/Library/LaunchAgents/com.offhand.shortcut.plist,
 # which runs this file, so that macOS lists it under this file's name. If this file is ever deleted, the
 # shortcut is gone after the next login.
 
 emulate -R zsh
 umask 022   # launchd refuses a login item that other users could write to
 
-LAUNCHCTL=${FREEFALL_LAUNCHCTL:-/bin/launchctl}        # test/shortcut-test.sh puts a stand-in here
-AGENTS=${FREEFALL_LAUNCH_AGENTS:-$HOME/Library/LaunchAgents}
-WAIT=${FREEFALL_LOGIN_ITEM_WAIT:-10}   # seconds `on` gives the login item to get going
-STATE=${FREEFALL_STATE:-$HOME/.freefall}
+LAUNCHCTL=${OFFHAND_LAUNCHCTL:-/bin/launchctl}        # test/shortcut-test.sh puts a stand-in here
+AGENTS=${OFFHAND_LAUNCH_AGENTS:-$HOME/Library/LaunchAgents}
+WAIT=${OFFHAND_LOGIN_ITEM_WAIT:-10}   # seconds `on` gives the login item to get going
+STATE=${OFFHAND_STATE:-$HOME/.offhand}
 [[ ${1:-} == run && -n ${2:-} ]] && STATE=$2           # a login item doesn't get the settings of your Terminal
 
-SELF=${0:A}   # without symbolic links, so it's the same whichever way Freefall was reached
-LABEL=com.freefall.shortcut
+SELF=${0:A}   # without symbolic links, so it's the same whichever way Offhand was reached
+LABEL=com.offhand.shortcut
 PLIST=$AGENTS/$LABEL.plist
 JOB=gui/$UID/$LABEL
-COMMAND=$STATE/Freefall.command        # lib/starter.js makes this file, and Terminal runs it
+COMMAND=$STATE/Offhand.command        # lib/starter.js makes this file, and Terminal runs it
 LOG=$STATE/starter.log
 
 say() { print -r -- "$*"; }
@@ -34,7 +34,7 @@ oops() { print -ru2 -- "$*"; }
 xml() { local s=${1//&/&amp;}; s=${s//</&lt;}; print -r -- "${s//>/&gt;}"; }
 
 item_file() {   # what the login item's file should say
-  # Crashed: start it again after a crash, but not over and over if Freefall was deleted or moved.
+  # Crashed: start it again after a crash, but not over and over if Offhand was deleted or moved.
   # Interactive: macOS would otherwise slow it down, and the note would come late.
   cat <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -63,12 +63,12 @@ item_file() {   # what the login item's file should say
 EOF
 }
 
-somebody_elses() {   # is one of our files there, but not made by Freefall? Then it says so, and nobody touches it.
+somebody_elses() {   # is one of our files there, but not made by Offhand? Then it says so, and nobody touches it.
   local file=""
-  if [[ -e $PLIST ]] && ! grep -q -F "/lib/freefall-shortcut</string>" "$PLIST" 2>/dev/null; then file=$PLIST
-  elif [[ -e $COMMAND ]] && ! grep -q -F "# Made by Freefall for its shortcut" "$COMMAND" 2>/dev/null; then file=$COMMAND
+  if [[ -e $PLIST ]] && ! grep -q -F "/lib/offhand-shortcut</string>" "$PLIST" 2>/dev/null; then file=$PLIST
+  elif [[ -e $COMMAND ]] && ! grep -q -F "# Made by Offhand for its shortcut" "$COMMAND" 2>/dev/null; then file=$COMMAND
   else return 1; fi
-  oops "There is already a file that Freefall didn't make, so I left it alone: $file"
+  oops "There is already a file that Offhand didn't make, so I left it alone: $file"
 }
 
 item_loaded() { "$LAUNCHCTL" print "$JOB" > /dev/null 2>&1; }
@@ -101,7 +101,7 @@ add_item() {   # loading it also starts it, straight away
     return 1
   }
   why=$("$LAUNCHCTL" bootstrap "${JOB:h}" "$PLIST" 2>&1) && item_loaded && return 0
-  oops "macOS didn't accept the login item (${${why%%$'\n'*}:-no reason given}). If freefall-shortcut is switched off in System Settings → General → Login Items & Extensions, switch it on and try again."
+  oops "macOS didn't accept the login item (${${why%%$'\n'*}:-no reason given}). If offhand-shortcut is switched off in System Settings → General → Login Items & Extensions, switch it on and try again."
   return 1
 }
 
@@ -113,7 +113,7 @@ wait_for_starter() {   # until it says that it's ready
     [[ $result == (running|0|) ]] || break   # it has ended with an error
     sleep 0.2
   done
-  oops "The login item didn't get going, so the shortcut wouldn't work. Check that freefall-shortcut is switched on in System Settings → General → Login Items & Extensions, and that Freefall isn't inside Desktop, Documents, Downloads or iCloud Drive, where macOS keeps login items out."
+  oops "The login item didn't get going, so the shortcut wouldn't work. Check that offhand-shortcut is switched on in System Settings → General → Login Items & Extensions, and that Offhand isn't inside Desktop, Documents, Downloads or iCloud Drive, where macOS keeps login items out."
   return 1
 }
 
@@ -138,7 +138,7 @@ undo_on() {   # back to what switch_on found: $had_item, $had_job
     print -r -- "$had_item" > "$PLIST" || rc=1
     if (( had_job )); then "$LAUNCHCTL" bootstrap "${JOB:h}" "$PLIST" > /dev/null 2>&1 || rc=1; fi
   fi
-  if (( rc )); then oops "I couldn't put everything back. To clean up, run: freefall --shortcut off"
+  if (( rc )); then oops "I couldn't put everything back. To clean up, run: offhand --shortcut off"
   else oops "I put everything back the way it was."; fi
 }
 
@@ -146,7 +146,7 @@ switch_on() {
   local had_item="" had_job=0
   somebody_elses && { oops "Nothing was changed."; return 1; }
   if item_ready && [[ $(item_result) == (running|) ]]; then
-    say "The shortcut is already on. To switch it off: freefall --shortcut off"
+    say "The shortcut is already on. To switch it off: offhand --shortcut off"
     return 0
   fi
   [[ -f $PLIST ]] && had_item=$(<"$PLIST")
@@ -155,15 +155,15 @@ switch_on() {
   trap 'oops "Interrupted."; undo_on; exit 130' INT TERM HUP
   add_item && wait_for_starter || { undo_on; return 1; }
   trap - INT TERM HUP
-  say "The shortcut is on, and a login item keeps it on after a restart. When no Freefall window is open, Cmd+Comma now opens one that listens straight away."
-  say "While this is on, Cmd+Comma never opens the settings of your other apps; use their menus for that. To switch it off: freefall --shortcut off"
+  say "The shortcut is on, and a login item keeps it on after a restart. When no Offhand window is open, Cmd+Comma now opens one that listens straight away."
+  say "While this is on, Cmd+Comma never opens the settings of your other apps; use their menus for that. To switch it off: offhand --shortcut off"
 }
 
 switch_off() {
   local found=0
   somebody_elses && return 1
   if [[ -e $PLIST || -e $COMMAND || -e $LOG ]] || item_loaded; then found=1; remove_item || return 1; fi
-  if (( found )); then say "The shortcut is off, and the login item is gone. While a Freefall window is open, its own shortcuts still work."
+  if (( found )); then say "The shortcut is off, and the login item is gone. While an Offhand window is open, its own shortcuts still work."
   else say "The shortcut wasn't on, so there was nothing to undo."; fi
 }
 
@@ -173,19 +173,19 @@ show_status() {
   if item_ready; then
     result=$(item_result)
     if [[ $result == (running|) ]]; then
-      say "Shortcut: on. When no Freefall window is open, Cmd+Comma opens one that listens straight away."
+      say "Shortcut: on. When no Offhand window is open, Cmd+Comma opens one that listens straight away."
       return 0
     fi
-    say "Shortcut: not working. Its login item is installed, but has stopped (code $result). To fix it: freefall --shortcut on"
-  elif item_loaded; then say "Shortcut: out of date, for example because Freefall was moved. To fix it: freefall --shortcut on"
-  elif [[ -e $PLIST ]]; then say "Shortcut: not working. The login item's file is there, but macOS hasn't loaded it. To fix it: freefall --shortcut on"
-  else say "Shortcut: off. Freefall only starts when you start it. To switch it on: freefall --shortcut on"; fi
+    say "Shortcut: not working. Its login item is installed, but has stopped (code $result). To fix it: offhand --shortcut on"
+  elif item_loaded; then say "Shortcut: out of date, for example because Offhand was moved. To fix it: offhand --shortcut on"
+  elif [[ -e $PLIST ]]; then say "Shortcut: not working. The login item's file is there, but macOS hasn't loaded it. To fix it: offhand --shortcut on"
+  else say "Shortcut: off. Offhand only starts when you start it. To switch it on: offhand --shortcut on"; fi
   return 1
 }
 
 run_starter() {
   mkdir -p -- "$STATE"
-  exec /usr/bin/osascript -l JavaScript "${SELF:h}/starter.js" "$STATE" "${SELF:h:h}/freefall" < /dev/null > /dev/null 2>> "$LOG"
+  exec /usr/bin/osascript -l JavaScript "${SELF:h}/starter.js" "$STATE" "${SELF:h:h}/offhand" < /dev/null > /dev/null 2>> "$LOG"
 }
 
 main() {
@@ -194,7 +194,7 @@ main() {
     off) switch_off ;;
     status) show_status ;;
     run) run_starter ;;
-    *) oops "Use one of: freefall --shortcut on, freefall --shortcut off, freefall --shortcut status"; return 2 ;;
+    *) oops "Use one of: offhand --shortcut on, offhand --shortcut off, offhand --shortcut status"; return 2 ;;
   esac
 }
 

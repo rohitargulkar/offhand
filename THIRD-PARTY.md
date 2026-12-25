@@ -4,12 +4,12 @@
 
 https://github.com/Anil-matcha/open-skydive, version c8b7d2a9c4631a951a42b41f5e0f4f7d28779de5
 
-Adapted from its code, and changed for Freefall:
+Adapted from its code, and changed for Offhand:
 
 - `lib/mac-mcp.js`: the first version of the words that count as risky, the list of shell commands that are refused, and how they are
   recognised in disguise (from `src/openskydive/decide/local.py` and `src/openskydive/safety/gate.py`)
 - `lib/elements.swift`: the lists of roles that can be pressed or typed into (from `app/Sources/OpenSkydiveClient/AX.swift`)
-- `freefall`: some of the wording of the instant commands (from `src/openskydive/instant.py`)
+- `offhand`: some of the wording of the instant commands (from `src/openskydive/instant.py`)
 
 Only the idea, with code of our own: pressing a button by its name after checking it again, waiting for the screen to react, not clicking if
 the picture has changed around the target, several commands in one turn, and keeping the conversation short.

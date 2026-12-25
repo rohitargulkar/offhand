@@ -1,5 +1,5 @@
 // Draws a fake 1440x900-point (2880x1800-pixel) "screen" with targets at known positions,
-// so Freefall can be tested in dry-run mode without touching the real screen.
+// so Offhand can be tested in dry-run mode without touching the real screen.
 //   osascript -l JavaScript make-fake-screen.js out.png
 // Known targets (screen points, top-left origin):
 //   "Continue" button  x 980-1180, y 620-680  (center 1080, 650)

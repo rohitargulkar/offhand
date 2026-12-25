@@ -1,10 +1,10 @@
-// Freefall's ears: listen the whole time, turn speech into text on this Mac, and notice when a prompt is complete.
+// Offhand's ears: listen the whole time, turn speech into text on this Mac, and notice when a prompt is complete.
 //   ears [--pause SECONDS] [--level BARS] [--file AUDIO]...   listen until "quit"; with files, "hear" those instead of the microphone
 //   ears --check                               say whether the speech model is here and the microphone is allowed
 //
 // lib/ears compiles and starts this. Hands-free mode talks to it, one command or event per line:
 //   commands  pause SECONDS, level BARS (what is quieter counts as background noise), working on|off (only while a task runs is a stop word special), mute on|off, quit.
-//             The end of the input also means quit, so the microphone never stays on after Freefall is gone.
+//             The end of the input also means quit, so the microphone never stays on after Offhand is gone.
 //   events    ready, words, prompt, stop, dropped, sound, problem, closed; a tab comes before the text.
 //
 // The way of a sound: one channel at 16 kHz (Blocks) -> does it stand out from the room? (Background) -> only
@@ -15,8 +15,8 @@
 // cuts anybody off or mixes up two prompts.
 //
 // Nothing that was said is written anywhere but to the standard output.
-// For tests: FREEFALL_EARS_SOUND names a file that stands for another app's sound while it exists, and
-// FREEFALL_EARS_SPEED plays the files that many times faster.
+// For tests: OFFHAND_EARS_SOUND names a file that stands for another app's sound while it exists, and
+// OFFHAND_EARS_SPEED plays the files that many times faster.
 import AVFoundation
 import CoreAudio
 import Speech
@@ -34,15 +34,16 @@ let LONGEST = 300.0             // seconds of talk without a pause (a radio, per
 
 // MARK: - Words
 
+// The recogniser writes the name as "off hand", "offand" or "of hand", and "Hey Offhand" often as "Pay off hand".
+let NAME = "(?:off?[ -]?hands?|offand)"
 let STOP = "(?:stop|cancel|never ?mind)"
-let BEFORE_STOP = "(?:(?:okay|ok|no|nope|hey|oh|ah|wait|please|just|now|well|alright|all right|right|uh|um|hmm|so|and|but|yeah|yes|god|sorry|actually|i said|can you|could you|free[ -]?fall)[\\s,.!-]+)*"
-let AFTER_STOP = "(?:[\\s,]+(?:\(STOP)|it|that|this|now|right now|right there|please|everything|working|the task|at once|immediately|free[ -]?fall))*"
+let BEFORE_STOP = "(?:(?:okay|ok|no|nope|hey|oh|ah|wait|please|just|now|well|alright|all right|right|uh|um|hmm|so|and|but|yeah|yes|god|sorry|actually|i said|can you|could you|(?:pay )?\(NAME))[\\s,.!-]+)*"
+let AFTER_STOP = "(?:[\\s,]+(?:\(STOP)|it|that|this|now|right now|right there|please|everything|working|the task|at once|immediately|\(NAME)))*"
 /// "Stop" on its own, or cut off from what follows: that part isn't meant for the next prompt.
 let stopAlone = pattern("^\(BEFORE_STOP)\(STOP)\(AFTER_STOP)\\s*(?:$|[,.;:!?-]+\\s*|(?=\\s(?:open|close|go|do|don't|search|find|show|play|make|write|type|click|use|try|let's|i|i'd|we|you)\\b))")
 /// "Stop the music": it stops too, but the sentence needs its first word.
 let stopFirst = pattern("^\(BEFORE_STOP)\(STOP)\\b")
-// The recogniser writes the name as "free fall", and sometimes "refall" or "free for".
-let name = pattern("^(?:(?:hey|hi|hello|okay|ok|yo|so|and|oh|er|h?[ue]?m+|uh)[\\s,.!]+)*(?:(?:free|re|three)[ -]?fall\\b|free for[,.])[\\s,.;:!?-]*")
+let name = pattern("^(?:(?:hey|hi|hello|okay|ok|yo|so|and|oh|er|h?[ue]?m+|uh)[\\s,.!]+)*(?:pay )?\(NAME)\\b[\\s,.;:!?-]*")
 // (A trailing "and" is often written "Ann".)
 let unfinished = pattern("(?:,|\\b(?:and|or|but|so|because|if|when|while|then|to|the|a|an|of|with|from|for|at|into|my|your|our|their|his|is|are|ann|um|uh|uhm|er|erm|hmm)[\\s.…]*)$")
 let filler = pattern("^(?:(?:h?[ue]?m+|uh+|er+|ah+|eh|oh+|mhm|uh-huh|mm-hmm|huh)[\\s,.!?…-]*)*$")
@@ -147,7 +148,7 @@ struct Background {
 
 /// Is another app playing sound? Asking needs no permission.
 func otherAppPlays() -> Bool {
-  if let pretend = ENV["FREEFALL_EARS_SOUND"] { return access(pretend, F_OK) == 0 }
+  if let pretend = ENV["OFFHAND_EARS_SOUND"] { return access(pretend, F_OK) == 0 }
   func read<T>(_ object: AudioObjectID, _ what: AudioObjectPropertySelector, _ value: inout T) -> Bool {
     var address = AudioObjectPropertyAddress(mSelector: what, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
     var size = UInt32(MemoryLayout<T>.size)
@@ -535,7 +536,7 @@ actor Ears {
     events.send("words", text)
   }
 
-  /// While another app plays sound, the words may be its own. Only the name tells that the user is talking to Freefall.
+  /// While another app plays sound, the words may be its own. Only the name tells that the user is talking to Offhand.
   private func allowed(_ text: String) -> Bool {
     let from = phrases.first?.start ?? max(voiceFrom, heardFrom), to = phrases.last?.end ?? now
     let during = played.map { max(0, min($0.to, to) - max($0.from, from)) }.reduce(0, +)
@@ -544,7 +545,7 @@ actor Ears {
     return !doubtful || fits(name, text) != nil
   }
 
-  /// Was this said to Freefall, or somewhere in the background? What counts is the whole prompt: if a part of it is loud enough,
+  /// Was this said to Offhand, or somewhere in the background? What counts is the whole prompt: if a part of it is loud enough,
   /// its quieter words count, too. A knock is loud, but too short.
   private func loudEnough() -> Bool { level <= 0 || loudest() >= level }
   /// The bars that it has reached twice for at least 0.15 seconds without a break. Knocks and clicks are shorter than that.
@@ -562,7 +563,7 @@ actor Ears {
     forget()
     if !isWord(text) { return }                   // it was only "stop", which has been reported, however quiet
     if !loud { return events.send("dropped", "too quiet: \(bars) of 15 bars, and \(Int(level.rounded())) are needed") }
-    if !ok { return events.send("dropped", "another app was playing sound, and it didn't begin with “Freefall”") }
+    if !ok { return events.send("dropped", "another app was playing sound, and it didn't begin with “Offhand”") }
     let prompt = capital(rest(text, after: fits(name, text) ?? 0))
     if !isWord(prompt) { return events.send("dropped", "only the name") }
     if fits(filler, prompt) != nil { return events.send("dropped", "only a filler word") }
@@ -636,7 +637,7 @@ enum Input { case sound([Int16]), other(Bool), command(String) }
 
     if files.isEmpty {
       guard await AVCaptureDevice.requestAccess(for: .audio) else {
-        fail("Freefall can't use the microphone: turn on Terminal in System Settings → Privacy & Security → Microphone.")
+        fail("Offhand can't use the microphone: turn on Terminal in System Settings → Privacy & Security → Microphone.")
       }
       let blocks = Blocks()
       var ready = false
@@ -690,7 +691,7 @@ enum Input { case sound([Int16]), other(Bool), command(String) }
 
   /// "Hear" the files at the pace of real sound, then silence.
   static func play(_ files: [AVAudioFile], into input: AsyncStream<Input>.Continuation) {
-    let blocks = Blocks(), speed = Double(ENV["FREEFALL_EARS_SPEED"] ?? "") ?? 1, start = DispatchTime.now()
+    let blocks = Blocks(), speed = Double(ENV["OFFHAND_EARS_SPEED"] ?? "") ?? 1, start = DispatchTime.now()
     var played = 0.0
     func hear(_ sound: AVAudioPCMBuffer) {
       played += Double(sound.frameLength) / sound.format.sampleRate / speed
