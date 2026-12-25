@@ -173,7 +173,7 @@ function loadTools(mac, wait) {
     if (!/lsappinfo/.test(path)) mac.ran.push({ t: mac.now, line: line });
     var out = args.indexOf('--out');
     if (out >= 0) mac.files[args[out + 1]] = '';
-    return { code: 0, err: '', out: /lsappinfo front$/.test(line) ? 'ASN:0x0-0x1da1da:' : /lsappinfo info/.test(line) ? '    pid = ' + FRONT_APP + ' !cgsConnection !signalled' : '' };
+    return { code: 0, err: '', out: /lsappinfo front$/.test(line) ? 'ASN:0x0-0x1da1da:' : /lsappinfo find/.test(line) ? (mac.isOff ? '' : 'ASN:0x0-0x2b2b2b-"App":') : /-only name/.test(line) ? '"' + (mac.keysIn || '') + '" ASN:0x0-0x1da1da: (in front)' : /lsappinfo info/.test(line) ? '    pid = ' + FRONT_APP + ' !cgsConnection !signalled' : '' };
   };
   mac.capture = inside.capture;
   inside.capture = function () { return ''; };
@@ -1229,6 +1229,32 @@ function elementChecks() {
     mac.inside.frontWindow = function () { return { app: 'Notes', pid: FRONT_APP, title: '' }; };
     mac.pass(3); mac.call('open_app', { name: 'Notes' }); sentTogether(mac); r = mac.call('press_key', { keys: 'cmd+n' }); mac.want(/^Done: press cmd\+n/.test(r) && did(mac), 'when it is there: ' + r);
   });
+  function starting(mac, active, window) { // Notes isn't running yet: when it gets the keyboard, and when its window comes
+    mac.isOff = true; var t0 = mac.now; mac.inside.activePid = function () { return mac.now - t0 >= active ? 2 : FRONT_APP; };
+    mac.inside.frontWindow = function () { return mac.now - t0 >= window ? { app: 'Notes', pid: 2, title: '' } : { app: 'Terminal', pid: FRONT_APP, title: '' }; };
+  }
+  named('an app that has to start first: it waits for the window, and what was sent along is done', typing(null), function (mac) {
+    [[0.4, 1.2], [1.7, 2.1], [2.8, 4.5]].forEach(function (t) {
+      mac.pass(5); starting(mac, t[0], t[1]); var t0 = mac.now; mac.call('open_app', { name: 'Notes' }); mac.want(mac.now - t0 >= t[1], 'it went on before the window was there'); sentTogether(mac);
+      var r = mac.call('press_key', { keys: 'cmd+l' }); mac.want(/^Done: press cmd\+l/.test(r) && did(mac), t + ': ' + r);
+    });
+  });
+  named('if it never comes, it doesn\'t wait for ever, and nothing that was sent along is done', typing(null), function (mac) {
+    starting(mac, 99, 99); var t0 = mac.now; mac.call('open_app', { name: 'Notes' }); mac.want(mac.now - t0 > 5.5 && mac.now - t0 < 8, 'it took ' + (mac.now - t0)); sentTogether(mac);
+    var r = mac.call('press_key', { keys: 'cmd+n' }); mac.want(/^Nothing was done: you sent this together/.test(r) && !did(mac), r);
+  });
+  named('an app that has the keyboard but no window counts, and another one doesn\'t', typing(null), function (mac) {
+    mac.keysIn = 'Notes'; starting(mac, 0.5, 99); mac.call('open_app', { name: 'Notes' }); sentTogether(mac); var r = mac.call('press_key', { keys: 'cmd+n' }); mac.want(/^Done/.test(r) && did(mac), r);
+    mac.pass(5); mac.keysIn = 'Stocks'; starting(mac, 0.5, 99); mac.call('open_app', { name: 'Notes' }); sentTogether(mac); r = mac.call('press_key', { keys: 'cmd+n' }); mac.want(/^Nothing was done/.test(r) && !did(mac), r);
+  });
+  named('right after opening, the cursor may find its place, but only then, and only in that app', typing(null), function (mac) {
+    var n = 0, notes = function () { return { app: 'Notes', pid: 2, title: '' }; }; mac.ui.cursor = function () { return { role: 'AXGroup', name: 'part ' + n++, window: 'Notes', x: n * 50, y: 9 }; }; mac.inside.frontWindow = notes;
+    mac.call('open_app', { name: 'Notes' }); sentTogether(mac); var r = mac.call('press_key', { keys: 'escape' }); mac.want(/^Done/.test(r) && did(mac), 'right after it: ' + r);
+    sentTogether(mac); r = mac.call('press_key', { keys: 'down' }); mac.want(/keyboard is somewhere else/.test(r) && !did(mac), 'one step later: ' + r);
+    mac.pass(5); mac.call('open_app', { name: 'Notes' }); sentTogether(mac); r = mac.call('type_text', { text: 'hello' }); mac.want(/^Nothing was typed/.test(r) && !did(mac), 'text without a text field: ' + r);
+    mac.pass(5); mac.call('open_app', { name: 'Notes' }); mac.inside.frontWindow = function () { return { app: 'Mail', pid: 3, title: '' }; }; sentTogether(mac); r = mac.call('press_key', { keys: 'escape' }); mac.want(/another app, Mail, is in front/.test(r) && !did(mac), 'you have switched: ' + r);
+    mac.inside.frontWindow = notes; mac.pass(5); mac.call('open_app', { name: 'Notes' }); mac.pass(9); mac.inside.sentAt = 0; mac.events = []; r = mac.call('press_key', { keys: 'escape' }); mac.want(/keyboard is somewhere else/.test(r) && !did(mac), 'when the AI has seen the picture: ' + r);
+  });
   // Pasting with a stand-in for the clipboard helper: what it says, and how long it lends the clipboard
   function lent(mac, said, seconds) { var from = 0, told = []; mac.told = told;
     mac.inside.lend = function (text) { from = mac.now; told.push('lent ' + text); return { end: function () { told.push('end'); return ''; }, wait: function () { mac.pass(0.1); told.push('wait'); return said; },
@@ -1271,10 +1297,14 @@ function settleChecks() {
   waits('a quick app gets its picture sooner than 0.6 s', [[0, shows(A)], [0.1, shows(B)]], 'click', click, 0.2, 0.6);
   function front(app) { return function (mac) { mac.inside.frontWindow = function () { return { app: mac.now > 0.5 ? app : 'Finder', pid: 1, title: '' }; }; }; }
   waits('an app that is there already gets its picture at once', [[0, shows(B)]], 'open_app', { name: 'Notes' }, 0.5, 1, front('Notes'));
+  waits('also as the very first step of a task, without a picture from before', [[0, shows(B)]], 'open_app', { name: 'Notes' }, 0.5, 1, function (mac) { front('Notes')(mac); mac.inside.lastLook = null; });
   waits('if another app is in front, it waits as long as before', [[0, shows(A)], [0.3, shows(B)]], 'open_app', { name: 'Notes' }, 1.4, 1.9, front('Stocks'));
   waits('an app that is still drawing its window is given longer', [[0, shows(A)], [0.3, spins], [2, shows(B)]], 'open_app', { name: 'Notes' }, 1.9, 2.5, front('Notes'));
   waits('an app that is only just starting is given longer, as long as it is the active one', [[0, shows(A)], [2.2, shows(B)]], 'open_app', { name: 'Notes' }, 2.2, 2.9, function (mac) {
     mac.inside.frontWindow = function () { return { app: mac.now > 2.2 ? 'Notes' : 'Finder', pid: mac.now > 2.2 ? 2 : 1, title: '' }; }; mac.inside.activePid = function () { return mac.now > 0.4 ? 2 : 1; };
+  });
+  waits('one that wasn\'t running gets its picture when its window is there', [[0, shows(A)], [2.3, shows(B)]], 'open_app', { name: 'Notes' }, 2.3, 3, function (mac) {
+    mac.isOff = true; mac.inside.frontWindow = function () { return { app: mac.now > 2.3 ? 'Notes' : 'Finder', pid: mac.now > 2.3 ? 2 : 1, title: '' }; }; mac.inside.activePid = function () { return mac.now > 1.8 ? 2 : 1; };
   });
   waits('an app that has another name there counts once it has come to the front', [[0, shows(A)], [0.6, shows(B)]], 'open_app', { name: 'VS Code' }, 0.6, 1.3, function (mac) {
     mac.inside.frontWindow = function () { return mac.now > 0.6 ? { app: 'Codium', pid: 2, title: '' } : { app: 'Finder', pid: 1, title: '' }; };
