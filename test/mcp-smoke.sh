@@ -862,9 +862,18 @@ function wordChecks() {
     var r = mac.call('type_text', { text: 'example.com', press_return: true, wait_for: 'Search stocks' }); mac.want(/is there, after/.test(r), r);
     var n = pasted(mac); r = along(mac, 'type_text', FIND); mac.want(pasted(mac) === n && /locked/i.test(r), r);
   });
+  words('what it has typed itself isn\'t the result', function (mac) {
+    function squares(n) { return Array.apply(null, { length: n }).map(function (x, i) { return i; }); } mac.inside.changes = function (a, b) { return a === b ? [] : squares(b === 'page' || a === 'page' ? 900 : 60); };
+    mac.at(1, function () { mac.look = 'suggestions'; mac.words = 'giraffe'; }); shows(mac, 3, 'page', 'Giraffe\nFrom Wikipedia');
+    var r = mac.call('type_text', { text: 'giraffe', press_return: true, wait_for: 'Giraffe' }); mac.want(/is there, after/.test(r) && mac.now > 3 && mac.now < 4.6, r + ' at ' + mac.now);
+  });
+  words('but if only a small part changes, it doesn\'t wait for long', function (mac) {
+    mac.inside.changes = function (a, b) { return a === b ? [] : [1, 2, 3, 4, 5]; }; mac.at(1, function () { mac.look = 'list'; mac.words = 'giraffe'; });
+    var r = mac.call('type_text', { text: 'giraffe', press_return: true, wait_for: 'Giraffe' }); mac.want(/is there, after/.test(r) && mac.now > 4 && mac.now < 6.5, r + ' at ' + mac.now);
+  });
   words('which words count as the same', function (mac) {
     var has = mac.inside.hasWords, yes = [['FakeBrowser File', 'Fake Browser'], ['Search\nWikipedia', 'search wikipedia'], ['5earch Wikipedia', 'Search Wikipedia'], ['Otter - Wikipedia', 'Otter'], ['Caf\u00E9 menu', 'caf\u00E9'], ['Order #1234', 'order 1234']];
-    var no = [['Otters', 'Otter'], ['potter', 'otter'], ['Start', ''], ['Sign in', 'Sign up'], ['Send', 'Sent'], ['Search Google', 'Search Wikipedia'], ['', 'Otter']];
+    var no = [['Otters', 'Otter'], ['giraffes', 'Giraffe'], ['elephants', 'Elephant'], ['Researching Wikipedia', 'search wikipedia'], ['potter', 'otter'], ['Start', ''], ['Sign in', 'Sign up'], ['Send', 'Sent'], ['Search Google', 'Search Wikipedia'], ['', 'Otter']];
     yes.forEach(function (c) { mac.want(has(c[0], c[1]), 'missed: ' + c[1] + ' in ' + c[0]); }); no.forEach(function (c) { mac.want(!has(c[0], c[1]), 'wrong: ' + c[1] + ' in ' + c[0]); });
   });
 }
