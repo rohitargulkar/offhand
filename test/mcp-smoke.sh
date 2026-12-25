@@ -871,6 +871,10 @@ function wordChecks() {
     mac.inside.changes = function (a, b) { return a === b ? [] : [1, 2, 3, 4, 5]; }; mac.at(1, function () { mac.look = 'list'; mac.words = 'giraffe'; });
     var r = mac.call('type_text', { text: 'giraffe', press_return: true, wait_for: 'Giraffe' }); mac.want(/is there, after/.test(r) && mac.now > 4 && mac.now < 6.5, r + ' at ' + mac.now);
   });
+  words('opening an app: its name on the screen isn\'t the app', function (mac) {
+    mac.words = 'solve 5*8 by opening calculator'; mac.isOff = true; mac.inside.frontWindow = function () { return mac.now > 2 ? { app: 'Calculator', pid: 2, title: '' } : { app: 'Terminal', pid: FRONT_APP, title: '' }; }; shows(mac, 0.5, 'terminal', mac.words); shows(mac, 2, 'calculator', 'Calculator');
+    var r = mac.call('open_app', { name: 'Calculator', wait_for: 'Calculator' }); mac.want(/is there, after/.test(r) && mac.now > 2 && mac.now < 3.5, r + ' at ' + mac.now); mac.inside.sentAt = mac.clock.now(); r = mac.call('press_key', { keys: 'escape' }); mac.want(/^Done/.test(r), 'and it goes on: ' + r);
+  });
   words('which words count as the same', function (mac) {
     var has = mac.inside.hasWords, yes = [['FakeBrowser File', 'Fake Browser'], ['Search\nWikipedia', 'search wikipedia'], ['5earch Wikipedia', 'Search Wikipedia'], ['Otter - Wikipedia', 'Otter'], ['Caf\u00E9 menu', 'caf\u00E9'], ['Order #1234', 'order 1234']];
     var no = [['Otters', 'Otter'], ['giraffes', 'Giraffe'], ['elephants', 'Elephant'], ['Researching Wikipedia', 'search wikipedia'], ['potter', 'otter'], ['Start', ''], ['Sign in', 'Sign up'], ['Send', 'Sent'], ['Search Google', 'Search Wikipedia'], ['', 'Otter']];
@@ -1250,16 +1254,42 @@ function elementChecks() {
   named('right after opening, the cursor may find its place, but only then, and only in that app', typing(null), function (mac) {
     var n = 0, notes = function () { return { app: 'Notes', pid: 2, title: '' }; }; mac.ui.cursor = function () { return { role: 'AXGroup', name: 'part ' + n++, window: 'Notes', x: n * 50, y: 9 }; }; mac.inside.frontWindow = notes;
     mac.call('open_app', { name: 'Notes' }); sentTogether(mac); var r = mac.call('press_key', { keys: 'escape' }); mac.want(/^Done/.test(r) && did(mac), 'right after it: ' + r);
-    sentTogether(mac); r = mac.call('press_key', { keys: 'down' }); mac.want(/keyboard is somewhere else/.test(r) && !did(mac), 'one step later: ' + r);
+    sentTogether(mac); r = mac.call('press_key', { keys: 'down' }); mac.want(/^Done/.test(r) && did(mac), 'and the key after it: ' + r);
+    mac.pass(4); sentTogether(mac); r = mac.call('press_key', { keys: 'down' }); mac.want(/keyboard is somewhere else/.test(r) && !did(mac), 'but not some seconds later: ' + r);
     mac.pass(5); mac.call('open_app', { name: 'Notes' }); sentTogether(mac); r = mac.call('type_text', { text: 'hello' }); mac.want(/^Nothing was typed/.test(r) && !did(mac), 'text without a text field: ' + r);
     mac.pass(5); mac.call('open_app', { name: 'Notes' }); mac.inside.frontWindow = function () { return { app: 'Mail', pid: 3, title: '' }; }; sentTogether(mac); r = mac.call('press_key', { keys: 'escape' }); mac.want(/another app, Mail, is in front/.test(r) && !did(mac), 'you have switched: ' + r);
     mac.inside.frontWindow = notes; mac.pass(5); mac.call('open_app', { name: 'Notes' }); mac.pass(9); mac.inside.sentAt = 0; mac.events = []; r = mac.call('press_key', { keys: 'escape' }); mac.want(/^Done/.test(r) && did(mac), 'also when the AI has looked first: ' + r);
     mac.pass(9); mac.events = []; r = mac.call('press_key', { keys: 'down' }); mac.want(/keyboard is somewhere else/.test(r) && !did(mac), 'but not the step after that: ' + r);
   });
+  named('a short name isn\'t found inside another word', { list: [item('Subtract', 500, 500), item('X Factorial', 300, 500), item('All Clear', 400, 500), item('Comments (3)', 600, 500)], at: button('All Clear') }, function (mac) {
+    var r = mac.call('click_element', { name: 'AC' }); mac.want(/^ERROR There is nothing named "AC"/.test(r) && /There is: button "Subtract", button "X Factorial", button "All Clear"/.test(r) && !did(mac), r);
+    ['Sub', 'tract', 'omments'].forEach(function (n) { r = mac.call('click_element', { name: n }); mac.want(/^ERROR There is nothing/.test(r) && !did(mac), n + ': ' + r); });
+    ['Clear', 'all clear'].forEach(function (n) { mac.presses = []; r = mac.call('click_element', { name: n }); mac.want(/^Done/.test(r) && mac.presses[0].name === 'All Clear', n + ': ' + r); });
+    [['Subt', 'Subtract'], ['Comment', 'Comments (3)'], ['factorial', 'X Factorial']].forEach(function (n) { mac.presses = []; mac.ui.at = button(n[1]); r = mac.call('click_element', { name: n[0] }); mac.want(/^Done/.test(r) && mac.presses[0].name === n[1], n[0] + ': ' + r); });
+    mac.ui.list = [item('\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u3092\u958B\u304F', 500, 500)]; mac.ui.at = button(mac.ui.list[0].name); mac.presses = []; r = mac.call('click_element', { name: '\u958B\u304F' }); mac.want(/^Done/.test(r) && mac.presses.length === 1, 'without spaces between words: ' + r);
+  });
+  named('keys that would end Offhand itself are never pressed, and nobody is asked', Object.assign(typing(null), { app: 'Terminal' }), function (mac) {
+    mac.inside.CFG.ownApp = FRONT_APP; ['before', 'after'].forEach(function (when) {
+      ['cmd+q', 'cmd+w', 'cmd+shift+w', 'cmd+option+w', 'ctrl+c', 'ctrl+d', 'ctrl+z'].forEach(function (k) { mac.pass(3); var r = mac.call('press_key', { keys: k }); mac.want(/^ERROR Nothing was pressed: Terminal is in front, and Offhand itself runs in it/.test(r) && !did(mac) && !mac.dialogs.length, when + ' a look, ' + k + ': ' + r); });
+      mac.call('screenshot');
+    });
+    mac.pass(3); var r = mac.call('press_key', { keys: 'cmd+n' }); mac.want(/^Done/.test(r) && did(mac), 'others are: ' + r); mac.events = []; mac.inside.CFG.ownApp = 99; mac.pass(3); r = mac.call('press_key', { keys: 'cmd+q' }); mac.want(/^Done/.test(r) && did(mac), 'and in another app: ' + r);
+  });
+  named('the first key of a task needs a look if it closes something, or if Offhand\'s own window is in front', typing(null), function (mac) {
+    var LOOK = /^Nothing was done: you haven't looked at the screen in this task yet, and this would go to (\w+)/;
+    function first(app, own, tool, args) { var m = makeMac(); loadTools(m); pretend(m, Object.assign(typing({ role: 'AXTextField', name: 'x', window: 'w', x: 1, y: 1 }), { app: app })); m.inside.CFG.lookFirst = true; m.inside.CFG.ownApp = own ? FRONT_APP : 99; m.again = function () { m.pass(3); return m.call(tool, args); }; m.first = m.call(tool, args); return m; }
+    var m = first('Safari', false, 'press_key', { keys: 'cmd+q' }); mac.want(LOOK.test(m.first) && !did(m), 'cmd+q: ' + m.first); mac.want(/^Done/.test(m.again()) && did(m), 'after that, it is done');
+    m = first('Safari', false, 'press_key', { keys: 'cmd+t' }); mac.want(/^Done/.test(m.first), 'cmd+t in the user\'s app: ' + m.first); m = first('Safari', false, 'type_text', { text: 'hello' }); mac.want(/^Done/.test(m.first), 'text there: ' + m.first);
+    m = first('Terminal', true, 'press_key', { keys: 'cmd+t' }); mac.want(LOOK.test(m.first) && !did(m), 'cmd+t in its own window: ' + m.first); m = first('Terminal', true, 'type_text', { text: '7*8=', method: 'keys' }); mac.want(LOOK.test(m.first) && !did(m), 'text there: ' + m.first);
+    m = first('Terminal', true, 'press_key', { keys: 'cmd+space' }); mac.want(/^Done/.test(m.first) && did(m), 'Spotlight: ' + m.first);
+    m = first('Terminal', true, 'open_app', { name: 'Notes' }); m.inside.frontWindow = function () { return { app: 'Notes', pid: 2, title: '' }; }; m.inside.usersPid = function () { return 2; }; m.call('open_app', { name: 'Notes' }); m.inside.sentAt = m.clock.now(); m.events = []; var r = m.call('press_key', { keys: 'cmd+q' }); mac.want(/^Done/.test(r) && did(m), 'right after opening the app: ' + r);
+  });
   named('Calculator takes a sum without a text field, but no other text, and no other app does', typing(null), function (mac) {
     function go(app, tool, args) { mac.inside.frontWindow = function () { return { app: app, pid: 2, title: '' }; }; mac.pass(5); mac.typed = []; mac.call('press_key', { keys: 'cmd+t' }); sentTogether(mac); mac.typed = []; return mac.call(tool, args); }
     var sum = { text: '100*100=', method: 'keys' }, r = go('Calculator', 'type_text', sum); mac.want(/^Done/.test(r) && did(mac), 'type_text: ' + r); r = go('Calculator', 'do_steps', { steps: [{ text: '100*100=' }] }); mac.want(/^Done/.test(r) && did(mac), 'do_steps: ' + r);
     r = go('Calculator', 'type_text', { text: 'quit', method: 'keys' }); mac.want(/^Nothing was typed/.test(r) && !did(mac), 'letters: ' + r); r = go('Mail', 'type_text', sum); mac.want(/^Nothing was typed/.test(r) && !did(mac), 'another app: ' + r);
+    var n = 0; mac.ui.cursor = function () { return { role: 'AXGroup', name: 'part ' + n++, window: 'Calculator', x: n * 50, y: 9 }; }; mac.inside.frontWindow = function () { return { app: 'Calculator', pid: 2, title: '' }; }; mac.call('screenshot'); mac.pass(9); mac.events = []; mac.typed = [];
+    r = mac.call('type_text', sum); mac.want(/^Done/.test(r) && did(mac), 'much later, wherever the keyboard is there: ' + r); mac.pass(9); mac.events = []; r = mac.call('press_key', { keys: 'escape' }); mac.want(/^Done/.test(r) && did(mac), 'and a key: ' + r); mac.ui.cursor = null;
     r = go('Mail', 'do_steps', { steps: [{ text: '5' }] }); mac.want(/^Nothing was done/.test(r) && !did(mac), 'steps in another app: ' + r);
   });
   // Pasting with a stand-in for the clipboard helper: what it says, and how long it lends the clipboard

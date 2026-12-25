@@ -195,6 +195,7 @@ mcp_env_pairs() {   # NAME=VALUE lines for the tool server's environment
   print -r -- "OFFHAND_LISTENING_FILE=$STATE/listening"   # exists while you speak: the tools hold still
   print -r -- "OFFHAND_LOG=$RUN/actions.log"
   print -r -- "OFFHAND_ASKED_FILE=$RUN/asked"   # what you have said yourself needs no question, see own_words
+  [[ -n $OWN_APP ]] && print -r -- "OFFHAND_OWN_APP=$OWN_APP"   # keys that would end Offhand itself are never pressed there
   [[ -z $fake_screen ]] && print -r -- "OFFHAND_ELEMENTS=$LIB/elements"   # the names of buttons
   [[ -z $fake_screen || -n ${OFFHAND_TEST_APPS:-} ]] && print -r -- "OFFHAND_APP_RULES=$STATE/apps"   # which apps it may use, see lib/apps.zsh
   print -r -- "OFFHAND_STATE=$STATE"
@@ -232,6 +233,12 @@ server_args_json() {   # the tag at the end lets stop_tools find our own server
   print -rn -- "[\"-l\",\"JavaScript\",$(json_str "$LIB/mac-mcp.js"),\"--serve\",$(json_str "offhand-run-$$")]"
 }
 
+OWN_APP=""   # the process of the app that this window belongs to, such as Terminal
+own_app() {   # the last parent before macOS itself
+  local p=$$ up
+  while up=${$(ps -o ppid= -p $p 2>/dev/null)// /} && [[ $up == <2-> ]]; do p=$up; done
+  [[ $p != $$ ]] && print -r -- $p
+}
 own_words() {   # own_words TEXT [same]: your own words for this task, without the notes for the AI. "Delete this note" is the Yes to it.
   if [[ ${2:-} == same ]]; then print -r -- "$1" >> "$RUN/asked"; else rm -f "$RUN/asked-done"; print -r -- "$1" > "$RUN/asked"; fi
 }
@@ -1222,6 +1229,7 @@ main() {
   mkdir -p "$STATE" || exit 1
   cp "$LIB/prompt.md" "$STATE/AGENTS.md"   # Codex reads its instructions from here
   RUN=$(mktemp -d "$STATE/run.XXXXXX") || exit 1
+  OWN_APP=$(own_app)
   clean_up_after_crashes
   load_rules
   # All of this at the same time, so that you can start sooner. If a check fails, the helpers end with this.

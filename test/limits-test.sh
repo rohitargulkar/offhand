@@ -183,12 +183,13 @@ locks_part() (   # /lock, /unlock and /apps, and the same by voice
 own_words_part() (   # what you say yourself needs no question. So the tools get your own words, and only those of this task
   open_window own_words; words() { local f=("$D"/state/run.*/asked(N)); [[ -n $f ]] && print -r -- "$(<$f[1])"; }
   types "delete this note"; check "the tools get your own words" 6 '[[ "$(words)" == "delete this note" ]] && grep -q "OFFHAND_ASKED_FILE" "$D/args" && free'
+  check "and know which app Offhand itself runs in" 1 'grep -qE "\"OFFHAND_OWN_APP\":\"[0-9]{2,}\"" "$D/args"'
   print "delete 1" > "$(print "$D"/state/run.*(N))/asked-done"
   types "open safari and look at the news"; check "with the next task, those of the last one are gone" 6 '[[ "$(words)" == "open safari and look at the news" ]] && [[ -z "$(print "$D"/state/run.*/asked-done(N))" ]] && free'
   types "wait for it"; within 6 '[[ $(last_task) == *"wait for it" ]] && ! free'; says "And delete the old one."
   check "what you say during a task is added" 6 '[[ "$(words)" == "wait for it"$'"'\\n'"'"And delete the old one." ]]'; within 6 free
 )
-parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words) expected=99
+parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words) expected=100
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"
