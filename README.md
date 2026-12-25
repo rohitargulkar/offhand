@@ -1,4 +1,4 @@
-# Freefall (local)
+# Offhand (local)
 
 Your own version of ChatGPT Skydive. You tell it what to do, and an AI looks at your Mac's screen and uses the mouse and keyboard to do it.
 
@@ -6,10 +6,10 @@ It runs on AI accounts you already have, through each company's own command-line
 
 | Brain | Signs in with | Comes from |
 | --- | --- | --- |
-| **Claude** (default) | your claude.ai account, e.g. your Northeastern premium seat | the `claude` CLI (Claude Code) |
+| **Claude** (default) | your claude.ai account, e.g. a university premium seat | the `claude` CLI (Claude Code) |
 | **ChatGPT** (`--gpt`) | your ChatGPT account (Plus works) | the `codex` CLI built into the ChatGPT Mac app |
 
-There are no API keys and no per-use billing. Tasks count against your plan's normal usage limits. On the NEU seat, Northeastern's rules apply and the university can see usage.
+There are no API keys and no per-use billing. Tasks count against your plan's normal usage limits. Offhand also ignores any API keys set in your Terminal, because these tools would otherwise use them and send you a bill. If your seat comes from a university or an employer, their rules apply and they can see usage.
 
 Nothing to install: the screen and mouse tools are written in the JavaScript that ships with macOS (JXA).
 
@@ -17,11 +17,11 @@ Nothing to install: the screen and mouse tools are written in the JavaScript tha
 
 1. Open **Terminal** and go into this folder:
    ```bash
-   cd path/to/freefall
+   cd path/to/offhand
    ```
 2. Check your logins and permissions:
    ```bash
-   ./freefall --doctor
+   ./offhand --doctor
    ```
    **Terminal** needs two permissions, both in System Settings → Privacy & Security:
    - **System & App Protection Override**, so it can click and type: click **+** and add Terminal. On older macOS this list is called **Accessibility**; turn Terminal on there. (On newer macOS, the list named Accessibility only takes screen readers and similar tools, so Terminal can't go in it.)
@@ -38,49 +38,187 @@ Nothing to install: the screen and mouse tools are written in the JavaScript tha
    Then quit Terminal (⌘Q), reopen it, and run `--doctor` again until both show ✓.
    Note that this gives the same abilities to anything else you run in Terminal.
 3. If a login is missing, `--doctor` prints the command to fix it (`claude auth login`, or the ChatGPT app's `codex login`).
-4. Optional: to type just `freefall` from anywhere, run this from inside this folder:
+4. Optional: to type just `offhand` from anywhere, run this from inside this folder:
    ```bash
-   ln -sf "$PWD/freefall" ~/.local/bin/freefall
+   ln -sf "$PWD/offhand" ~/.local/bin/offhand
    ```
 
 ## Use
 
 ```bash
-./freefall                                   # interactive: one task per line
-./freefall "open Notes and make a note that says hello from Freefall"
-./freefall --gpt "find the weather in Boston in Safari"
-./freefall -m sonnet "..."                   # pick a model (faster Claude)
+./offhand                                   # interactive: type or say one task after another
+./offhand "open Notes and make a note that says hello from Offhand"
+./offhand --gpt "find the weather in Boston in Safari"
+./offhand -m sonnet "..."                   # pick a model
+./offhand --gpt -m sol --effort high "..."  # ChatGPT: terra, sol or astra; effort: low, medium, high, xhigh or max
 ```
 
-In interactive mode you can type a task or dictate it with macOS Dictation (press the 🎤 or Fn key twice). Follow-ups remember the conversation, so "now email that to me" works. These commands also work:
-`/gpt` and `/claude` switch brains, `/new` starts fresh, and `/quit` exits.
+Sonnet is faster, but less careful: in one test it clicked Continue on a checkout page without asking first. The default model asked.
+
+In interactive mode you can type a task or say it (see below). Follow-ups remember the conversation, so "now email that to me" works. These commands also work:
+`/hands-free` switches hands-free mode on or off, `/pause 3` sets its pause, `/voice` opens the listening box, `/gpt` and `/claude` switch brains, `/new` starts fresh, `/help` lists everything, and `/quit` exits.
 
 Keep the Terminal window small and to one side, because the AI sees everything on your main screen.
 
+### The button
+
+A small round button sits in the bottom right corner of the screen. Its emoji says what Offhand is doing:
+
+| | |
+| --- | --- |
+| 👋 | ready |
+| 👂 | listening; your words appear beside it as you speak |
+| 🤔 | thinking |
+| 🛠️ | working on your Mac |
+| ✍️ | answering you |
+| ❓ | it has a question for you |
+
+**Click it** to type a task, and press Return. While Offhand works, the same field has a red Stop button. **Drag it** to another place, and it stays there. **Right-click** for hands-free listening, a new conversation, and Quit.
+
+The AI can't see the button. If it has to click right there, the button steps aside for a moment. `--no-button` starts Offhand without it; a small sign at the top of the screen then shows when it is listening.
+
+### Model and effort
+
+Claude runs on Opus 5.6 and ChatGPT on GPT-6.1 Sol, both at medium effort. Each task shows what it runs on.
+
+- **Until you say otherwise:** type `/model sol` or `/effort high`, or say "use Sol" or "effort high". "Effort automatic" and "automatic model" hand the choice back. `/model` shows what is set.
+- **For one task:** "use high effort for this: sort my notes". Astra uses up a ChatGPT plan several times as fast, so by name it is always for one task only: "use Astra for this: ...".
+- **The AI itself** may ask for one step more or less per task, never more than high and never Astra. It can't change what you have set.
+- **Terra** (ChatGPT only): short, harmless tasks such as "search YouTube for jazz and play it" run on GPT-6.1 Terra, which uses about half as much. Simple rules decide, without another AI. If a step is risky, two steps fail, or it takes more than 12, Sol takes over with the whole conversation. `OFFHAND_TERRA=0 ./offhand --gpt` switches this off.
+
+### What it remembers
+
+Everything you say in a conversation goes along word for word when the AI, the model or the conversation changes. Old pictures don't.
+
+- **Rules:** sentences that begin with "Never", "Always", "From now on" or "Rule:" count until you take them back, also after a restart. Offhand says when it keeps one.
+- **After a restart:** "carry on" brings the last conversation back, for 24 hours. Nothing goes on by itself. (The file is deleted the next time Offhand starts after that.)
+- **Claude and ChatGPT:** `/gpt` and `/claude` take the conversation along, so the other company sees it, too. `/gpt fresh` starts without it.
+- **"What do you remember?"**, **"forget that rule"** and **"forget everything"** do what they say.
+
+It is kept in `~/.offhand/memory` and `rules`, readable only by you. Passwords, card numbers and codes are taken out first, but that can't be perfect, so better don't say any.
+
+### Talking to it
+
+Keep an Offhand window open in the background. Then talk to it from any app, in one of two ways.
+
+#### Hands-free: a conversation
+
+**Press Cmd+Comma once**, then just talk. When you pause for two seconds, Offhand takes that as the end and answers or acts. Talk again, and that is your next prompt in the same conversation. **Press Cmd+Comma again** to turn everything off: the microphone, and the task if one is running.
+
+The button in the corner shows what is going on, with your words as you say them.
+
+- **What you say during a task** becomes the next prompt, once the task is done. Just **"stop"** stops the task at once.
+- **The pause** can be longer or shorter: `./offhand --pause 3`, or `/pause 3` in the window. Offhand remembers it.
+- **Background noise**: speech below 5 of 15 bars of loudness is ignored. `/noise 3` lets quieter speech through, `/noise 8` needs louder speech, `/noise off` hears everything. "Stop" always counts. The bars are close to those of the input level in System Settings → Sound, but not exactly the same.
+- **While something is playing**, a prompt must begin with "Offhand", so that a video can't give it orders. The button tells you.
+- **Questions**, such as whether it may send something, have to be answered with a click or with the held keys below. A voice in the room can't say yes for you.
+- **The emergency stop** (see below) also switches the microphone off, even when no task is running.
+
+Only one Offhand window works at a time. If you give a task to a second one meanwhile, it says so and doesn't start. If hands-free mode couldn't make out what you said, the button says that, too.
+
+Offhand can't tell your voice from other people's, only a loud one from a quiet one, so switch this off when others are talking, and when you leave the Mac. Your speech is turned into text on this Mac, not on a server. The first time, Offhand needs a moment to get ready, and macOS asks whether Terminal may use the microphone. To begin listening as soon as Offhand starts, use `./offhand --hands-free`.
+
+Cmd+Comma can also start Offhand when no window is open. This adds a small login item called `offhand-shortcut`; `off` removes it again:
+
+```bash
+./offhand --shortcut on
+```
+
+#### Hold to talk: one thing at a time
+
+**Hold Cmd and the right Shift key**, talk, and let go. Letting go sends it, once the microphone is off. That usually takes a moment, but up to half a minute if Dictation is slow; the box then says "Switching the microphone off…". If Offhand can't be sure that it is off, it says so and doesn't send your words. If the orange dot stays at the top of the screen, press Esc or the Dictation key. A dark box appears at the bottom of the screen. Wait until it says **Listening**; your words appear as you speak. **Esc** or a click somewhere else cancels.
+
+This also works while Offhand is busy, but unlike in hands-free mode it interrupts: Offhand holds still while you speak, then drops what it was doing and does what you said. It still knows what you talked about before. If you cancel, it goes on with its task. If you only say "stop", "cancel" or "never mind", it stops. When it asks you something in a dialog, you can say the answer the same way.
+
+The box uses macOS Dictation, so Dictation must be on in System Settings → Keyboard. Typing `/voice` in the Offhand window opens the same box; there you can also fix the words by typing, and Return sends them.
+
+While an Offhand window is open, or while `--shortcut` is on, Cmd+Comma doesn't open Settings in your other apps. Use their menus instead. `--no-voice` starts Offhand without listening and without any keys.
+
+#### With the 🎤 key
+
+You can give the 🎤 key to Offhand. Then you hold just that key, talk, and let go. A short tap switches hands-free mode on or off. The key works while an Offhand window is open; it can't start Offhand (Cmd+Comma can, see `--shortcut`):
+
+```bash
+./offhand --mic-key on
+```
+
+After that, the key no longer opens Siri or normal Dictation, and without an Offhand window it does nothing. In other apps you can still dictate with Edit → Start Dictation. This puts the key back to normal:
+
+```bash
+./offhand --mic-key off
+```
+
+`on` makes macOS treat 🎤 as a right Control key, which MacBook keyboards don't have. This applies to the built-in keyboard only. It also adds a small login item called `offhand-mic-key`, because macOS forgets the change when it restarts. `off` removes both, and `./offhand --mic-key status` shows how things stand.
+
+Any other keyboard or button that sends right Control while you hold it should work the same way, without `--mic-key`.
+
+### Captions
+
+While a task runs, the AI's short notes appear in a bubble beside the round button, followed by the result. Long answers come in several parts, each with its number, such as (1/4), and go away after a few seconds. Without the button, and for a single `./offhand "task"`, they appear as captions at the bottom of the screen. Your own words aren't repeated there.
+
+- To turn them off, use `./offhand --no-captions`.
+- The AI's screenshots leave the captions out (checked on macOS 27.3), so they never cover what it needs to see. Screen recordings leave them out too. To record them, start Offhand with `OFFHAND_CAPTIONS_RECORDABLE=1`; the AI then sees them as well.
+
 ### Stopping it
 
-Any of these stops a task immediately:
-- **Slam the mouse into the top-left corner** of the screen. This always works.
-- Press **Ctrl+C** in the Freefall Terminal window.
+Any of these stops a task immediately. The first three also switch hands-free mode off:
+- **Slam the mouse into the top-left corner** of the screen. This always works, also in the middle of a drag. With several displays, each one has its own corner.
+- Press **Ctrl+C** in the Offhand Terminal window.
 - **Hold Esc** for about half a second. This may need Terminal to have Input Monitoring permission.
+- Say **"stop"**.
 - Click **Stop task** in a question dialog.
+
+Anything you had typed into the Offhand window during that task is dropped, so it can't start by itself. The next task still knows the conversation.
+
+### How much of your AI plan it uses
+
+Every step uses some of your plan: the AI looks at a new picture of the screen and decides what to do next. A typical task takes 2 to 5 steps. So that nothing runs on unnoticed, Offhand **pauses after 40 steps in one task, or 300 in one window**, and says so. Say or type `continue` to go on for another 40 steps. In hands-free mode, anyone in the room could say that, too.
+
+| Type this | What it does |
+| --- | --- |
+| `/usage` | shows what this window has used so far |
+| `/limit 60` | pauses after 60 steps in a task; `/limit 60 500` also sets the limit for a window; `/limit off` never pauses |
+| `/long 500` | lets your next task take up to 500 steps, for a long job while you're away; then give it that job |
+| `/new` | starts a fresh conversation, which makes each step cheaper |
+
+Only you can change these limits or allow a long job: you have to type `yes`, and no voice, text on the screen or AI can do that for you. A pause never cuts off a question to you. And also in a long job, Offhand asks before risky steps and waits for your answer.
+
+When a conversation gets long, Offhand starts it afresh by itself. It drops the old pictures, but keeps everything you said, word for word. If you have said very much (about 30,000 characters), it goes on in the old conversation instead of leaving anything out. In the middle of a long job (over about 80,000 tokens), it does so, too: the AI first writes down what is done, what it has found out and what is left, and goes on with those notes. Details that it doesn't write down are lost. `/gpt` and `/claude` do the same.
 
 ### What it asks you first
 
-The AI must ask you with a dialog, and get **Yes**, before it sends or posts anything, buys, deletes, submits forms, changes settings or installs software. It never types passwords, card numbers or one-time codes. When a step needs them, it asks you to do that part. It treats text on the screen as information, not as orders. All of these rules are in `lib/prompt.md`.
+The AI is told to ask you with a dialog, and get a **Yes**, before it sends or posts anything, buys, deletes, submits forms, changes settings or installs software. **No** is the default button, so a stray Return never approves anything, and no answer within 14 minutes counts as No. It is also told never to type passwords, card numbers or one-time codes, and to treat text on the screen as information, not as orders. All of these rules are in `lib/prompt.md`. They are instructions to the AI, not a lock, so watch it when it matters.
 
 ## How it works
 
 ```
-freefall (zsh launcher)
+offhand (zsh launcher)
  ├─ claude -p … --mcp-config   ─┐   or   codex exec --json -c mcp_servers.mac…
  │                               └─ lib/mac-mcp.js  MCP server: screenshot, click, type_text, press_key,
  │                                                  scroll, drag, open_app, open_url, zoom, wait, ask_user
+ ├─ lib/choice.zsh   which model and effort a task gets
+ ├─ lib/memory.zsh   what goes along when the AI, the model or the conversation changes, and your rules
  ├─ lib/printer.js   turns the AI's event stream into the live log you see
+ ├─ lib/captions.js  the captions on your screen
+ ├─ lib/button       the round button in the corner (lib/button.swift)
+ ├─ lib/listen.js    the keys, the listening box, and hands-free mode with its sign
+ ├─ lib/ears         hands-free: listens and turns speech into prompts, on this Mac (lib/ears.swift)
+ ├─ lib/offhand-shortcut  lets Cmd+Comma start Offhand when no window is open (lib/starter.js)
+ ├─ lib/offhand-mic-key   gives the 🎤 key to Offhand, or gives it back
  └─ lib/watcher.js   emergency stop (top-left corner / held Esc)
 ```
 
-Each action returns a fresh screenshot, so the AI sees the result straight away. Screenshots go to Claude at 1280×800 and to ChatGPT at about 1229×768, and clicks are scaled back to your screen. The Claude brain gets only the Mac tools, with Claude Code's own file and shell tools turned off. The ChatGPT brain runs in Codex's read-only sandbox.
+**The safety check.** The AI is told to ask before anything hard to undo. The tools also check by themselves: a click on a button such as "Send", "Delete" or "Pay", "Continue" on a checkout page, Return in a chat or in Terminal, a shortcut that deletes, or a switch in System Settings needs your Yes, whatever the AI thinks. A Yes to the AI's own question counts for one such step, within two minutes. Offhand never types into password or code fields, never types card numbers, and refuses some destructive Terminal commands completely. It goes by English words on the screen, so it can miss things: it is a second line of defence, not a guarantee.
+
+**The same place.** The AI thinks for some seconds about a picture. If a window has opened where it wants to click since then, or another app or field has the keyboard, Offhand does nothing and shows it a new picture. If the AI then wants the same again, it is done, because a video never holds still. It compares coarse squares, so it can miss a small change.
+
+**Several steps in one go.** To fill in a form, the AI can give up to 5 typing steps at once, such as text, Tab, text. It never presses Return there, never does anything that would need your Yes, and stops at the first step that isn't certain. This needs the names of the fields, see below.
+
+**Buttons by name.** `lib/elements.swift` asks macOS for the names of the buttons and fields in the app in front, so that the AI can press "Search" instead of aiming at a picture. It uses the same permission as clicking, and is compiled once with Apple's Command Line Tools. Without them, or in apps that don't tell their names, Offhand goes by the screenshots as before.
+
+**Instant commands.** "Scroll down", "again", "open Safari" and "open YouTube", and by voice also "next tab", "new tab", "zoom in" and "go back", work at once and without the AI. `OFFHAND_INSTANT=0 offhand` switches that off.
+
+Each action returns a fresh screenshot, so the AI sees the result straight away. Offhand takes it once the screen has reacted and holds still, not after a fixed time. Only waiting doesn't, if nothing on the screen has changed. Screenshots go to Claude at 1280×800 and to ChatGPT at about 1229×768, and clicks are scaled back to your screen. The Claude brain gets only the Mac tools, with Claude Code's own file and shell tools turned off. The ChatGPT brain runs in Codex's read-only sandbox, with its shell, web search, helper agents and your other Codex tools turned off.
 
 How it differs from the real Skydive: this version works screenshot by screenshot instead of from a live video stream, so it is slower. It uses only the main display, and keyboard shortcuts assume a US keyboard layout. Typing pastes through the clipboard and then restores whatever was there.
 
@@ -88,16 +226,42 @@ How it differs from the real Skydive: this version works screenshot by screensho
 
 - **"Screen capture failed"** or the AI says it sees only the desktop: Screen Recording isn't on for Terminal, or Terminal hasn't been reopened since you turned it on.
 - **Clicks and typing do nothing**: Terminal isn't in System & App Protection Override (Accessibility on older macOS). Add it, then quit and reopen Terminal.
+- **The shortcuts or the 🎤 key do nothing**: they only work while an Offhand window is open. `./offhand --mic-key status` shows whether 🎤 belongs to Offhand.
+- **Hands-free mode cuts you off, or takes too long**: set the pause, for example `./offhand --pause 3`.
+- **Hands-free mode doesn't start, or says that the microphone isn't allowed**: allow it for Terminal in System Settings → Privacy & Security → Microphone. If it can't work at all on your Mac, Cmd+Comma opens the listening box instead: talk, and press it again to send.
+- **Hands-free mode ignores you**: if the button says that sound is playing, begin with "Offhand", or pause the music.
+- **The box says the microphone didn't start**: turn on Dictation in System Settings → Keyboard. If it is on, a macOS update may be the cause, because Dictation finds the box through a macOS call that Apple doesn't document (`takeAppID` in `lib/listen.js`). You can still type into the box.
+- **"No connection to Claude"**: the internet is off, or something blocks it. Offhand keeps trying for a few minutes; say "stop" to give up.
 - **The ChatGPT brain says a tool call "requires approval"**: update the ChatGPT app. This needs Codex's `default_tools_approval_mode` setting.
-- **Codex isn't found**: set `FREEFALL_CODEX=/path/to/codex`. For Claude, set `FREEFALL_CLAUDE`.
-- Conversations are kept in `~/.freefall`. Claude and Codex also keep their usual session history.
+- **Codex isn't found**: set `OFFHAND_CODEX=/path/to/codex`. For Claude, set `OFFHAND_CLAUDE`.
+- **Where conversations are kept**: Offhand itself keeps only what is described under "What it remembers"; the rest of `~/.offhand` are logs and temporary files. Claude and Codex save each conversation on this Mac, including the screenshots: Claude in `~/.claude/projects`, in the folder whose name ends in `--offhand`, and Codex in `~/.codex/sessions`, with your other Codex sessions. To delete Claude's part, run `claude purge ~/.offhand`; it asks first.
 
 ## Testing without touching your screen
 
 ```bash
-./test/mcp-smoke.sh                                   # speaks MCP to the tool server, fake screen, dry run
+./test/elements-test.sh       # reading and pressing buttons by name, in an invisible window of its own (5 s)
+./test/mcp-smoke.sh          # the mouse, keyboard and screenshot tools, with stand-ins for the real ones (7 s)
+./test/voice-flow-test.sh    # spoken and typed tasks, stopping and leaving, with a stand-in for the AI (1½ minutes)
+./test/limits-test.sh         # limits, long jobs, fresh starts and stops, in a copy without the listener (40 s)
+./test/models-test.sh        # which model and effort a task gets, and handing over from Terra to Sol (1 minute)
+./test/memory-test.sh        # what goes along after a switch or a restart, rules, and what is taken out (1 minute)
+./test/refusal-test.sh        # a safety refusal stops a whole test, shown with dummy scripts (15 s)
+./test/listen-box-test.sh    # the listening box, its keys and hands-free mode, with stand-ins for the microphone (1½ minutes)
+./test/mic-key-test.sh       # the 🎤 key switch, without changing any key (6 s)
+./test/captions-test.sh     # how answers become captions, with a see-through window (35 s)
+./test/button-test.sh       # the round button in all its states, drawn into image files (15 s)
+./test/button-live-test.sh  # the real button for eleven seconds: typing, and whether it holds still; takes the keyboard for a moment
+./test/shortcut-test.sh     # starting Offhand with the shortcut, without taking any key (10 s)
+./test/ears-test.sh         # what hands-free mode hears, with sound files made on the spot (70 s)
+./test/wait-test.sh         # waiting until something on the screen changes, with a made-up screen (13 s)
+./test/stress-test.sh       # many prompts in a row, stops at every moment, crashes (2 minutes)
+```
+
+These use stand-ins, so they show nothing on the screen (`captions-test.sh` opens a window, but an invisible one) and don't move the mouse, press keys or use the microphone. The tests that start the listener first cut the real microphone, keyboard and shortcut calls out of their copy, and refuse to run if they can't. Watch the orange dot when you change that part. What only a person can check is in `docs/hand-tests.md` and `docs/hand-tests-new-version.md`. To see a real AI at work without letting it touch anything:
+
+```bash
 osascript -l JavaScript test/make-fake-screen.js /tmp/fake.png
-FREEFALL_AUTO_ANSWER=Yes ./freefall --dry-run --fake-screen /tmp/fake.png "click the Continue button"
+OFFHAND_AUTO_ANSWER=Yes ./offhand --dry-run --fake-screen /tmp/fake.png "click the Continue button"
 ```
 
 In dry-run mode, actions are logged instead of performed, and the AI sees a fake checkout page instead of your screen.
