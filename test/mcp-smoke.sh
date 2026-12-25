@@ -157,7 +157,7 @@ function makeMac() {
 }
 
 // Loads the file into this Mac. The result reaches inside it: these names can be read, and replaced.
-var INSIDE = ['changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText'];
+var INSIDE = ['activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText'];
 function load(mac, wait) {
   var inside = '\n;return {' + INSIDE.map(function (n) { return 'get ' + n + '() { return ' + n + '; }, set ' + n + '(value) { ' + n + ' = value; }'; }).join() + '};';
   return new Function('$', 'Application', 'delay', 'Date', 'Ref', read(file) + inside)(mac.bridge, mac.apps, wait || mac.pass, mac.clock, function () { return [0]; });
@@ -1009,6 +1009,28 @@ function settleChecks() {
   waits('an app that is there already gets its picture at once', [[0, shows(B)]], 'open_app', { name: 'Notes' }, 0.5, 1, front('Notes'));
   waits('if another app is in front, it waits as long as before', [[0, shows(A)], [0.3, shows(B)]], 'open_app', { name: 'Notes' }, 1.4, 1.9, front('Stocks'));
   waits('an app that is still drawing its window is given longer', [[0, shows(A)], [0.3, spins], [2, shows(B)]], 'open_app', { name: 'Notes' }, 1.9, 2.5, front('Notes'));
+  waits('an app that is only just starting is given longer, as long as it is the active one', [[0, shows(A)], [2.2, shows(B)]], 'open_app', { name: 'Notes' }, 2.2, 2.9, function (mac) {
+    mac.inside.frontWindow = function () { return { app: mac.now > 2.2 ? 'Notes' : 'Finder', pid: mac.now > 2.2 ? 2 : 1, title: '' }; }; mac.inside.activePid = function () { return mac.now > 0.4 ? 2 : 1; };
+  });
+  waits('an app that has another name there counts once it has come to the front', [[0, shows(A)], [0.6, shows(B)]], 'open_app', { name: 'VS Code' }, 0.6, 1.3, function (mac) {
+    mac.inside.frontWindow = function () { return mac.now > 0.6 ? { app: 'Codium', pid: 2, title: '' } : { app: 'Finder', pid: 1, title: '' }; };
+  });
+  tools('waiting: what is asked early is taken over once, and only by the same question', function (mac) {
+    var inside = load(mac), began = [], ended = [];
+    inside.launch = function (path, args) { began.push([path].concat(args).join(' ')); return began.length; };
+    inside.finish = function (run) { ended.push(run); return { code: 0, out: String(run), err: '' }; };
+    inside.soon('look', ['here', 5]);
+    mac.want(began.length === 1 && !ended.length, 'it runs at once, and nobody waits for it');
+    mac.want(inside.exec('look', ['there', 5]).out === '2', 'another question is asked anew');
+    mac.want(inside.exec('look', ['here', 5]).out === '1' && began.length === 2, 'the same one is taken over');
+    mac.want(inside.exec('look', ['here', 5]).out === '3', 'but only once: after that it is asked anew');
+    inside.soon('look', ['here', 5]); inside.dropEarly();
+    mac.want(ended.indexOf(4) >= 0 && inside.exec('look', ['here', 5]).out === '5', 'and what was thrown away is never used');
+  });
+  tools('waiting: how long you take to answer doesn\'t count as its time', function (mac) {
+    pretend(mac, { at: button('Send') }); mac.answer = function () { mac.pass(20); return { buttonReturned: 'Yes', textReturned: '', gaveUp: false }; };
+    var r = mac.call('click', { x: 500, y: 300 }); mac.want(/^Done/.test(r) && mac.now > 20 && mac.inside.laps.check < 3000, r + ' ' + JSON.stringify(mac.inside.laps));
+  });
   waits('a slow app is given longer', [[0, shows(A)], [0.8, shows(B)]], 'click', click, 0.85, 1.4);
   waits('if nothing happens, it doesn\'t wait for ever', [[0, shows(A)]], 'click', click, 0.6, 1.4);
   waits('nor if something keeps moving', [[0, shows(A)], [0.1, spins]], 'click', click, 1.4, 2.1);
