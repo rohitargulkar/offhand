@@ -7,7 +7,7 @@ function check(what, got, want) {
 }
 function load(p) { return $.NSString.stringWithContentsOfFileEncodingError($(p), $.NSUTF8StringEncoding, null).js; }
 function run(argv) {
-  var dir = argv[0], cap = new Function(load(dir + '/captions.js') + '\nreturn { split: split, readingTime: readingTime, numbered: numbered, marked: marked };')();
+  var dir = argv[0], cap = new Function(load(dir + '/captions.js') + '\nreturn { split: split, readingTime: readingTime, stay: stay, numbered: numbered, marked: marked };')();
   var pr = new Function(load(dir + '/printer.js') + '\nreturn { plain: plain, short: short };')();
   function vis(s) { return s.replace(/\u00A0/g, '~').replace(/\n/g, ' / '); }
   function plain(what, md, want) { check('plain: ' + what, vis(pr.plain(md)), want); }
@@ -107,6 +107,9 @@ function run(argv) {
   cuts('German quotation marks', '\u201E' + S1 + '\u201C \u201E' + S2 + '\u201C', '\u201E' + S1 + '\u201C | \u201E' + S2 + '\u201C');
   check('readingTime: short', cap.readingTime('Hi'), 2500);
   check('readingTime: 170 characters', cap.readingTime('x'.repeat(170)), 11000);
+  check('stay: 1.5 seconds less if another part follows', cap.stay('x'.repeat(170), false), 9500);
+  check('stay: the last part as long as ever', cap.stay('x'.repeat(170), true), 11000);
+  check('stay: a short part never less than 2.5 seconds', cap.stay('Hi', false), 2500);
   check('short() never halves an emoji', pr.short('x'.repeat(8) + '\u{1F389}\u{1F389}', 10), 'x'.repeat(8) + '\u2026');
 
   // Random texts against the rules. The emoji boundaries come from the browser engine, not from macOS as in captions.js.
