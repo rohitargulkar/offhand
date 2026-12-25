@@ -35,7 +35,7 @@ Automatic tests can't check these: they need your voice, your microphone and rea
 
 ## 5. Effort by voice
 
-1. Press **Cmd+Comma** and say "Effort high". The caption should say "Effort: high", and no task starts.
+1. Press **Cmd+Comma** and say "Effort high". The bubble should say "Effort: high", and no task starts.
 2. Say "Effort automatic" to go back.
 
 ## 6. ChatGPT: Terra and Sol (uses a little of your ChatGPT limit)
@@ -45,10 +45,10 @@ Automatic tests can't check these: they need your voice, your microphone and rea
 3. Type: `now make it bigger`. It should know that you mean the game.
 4. Type `/claude` to go back.
 
-## 7. Caption numbers
+## 7. Numbers in long answers
 
 1. Type: `Tell me about the history of parachutes in ten sentences`
-2. The captions should begin with (1/…), (2/…) and so on, with the same total from the first one.
+2. The parts should begin with (1/…), (2/…) and so on, with the same total from the first one.
 
 ## Going back to the old version
 

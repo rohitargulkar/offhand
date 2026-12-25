@@ -5,7 +5,7 @@
 // lib/ears compiles and starts this. Hands-free mode talks to it, one command or event per line:
 //   commands  pause SECONDS, level BARS (what is quieter counts as background noise), working on|off (only while a task runs is a stop word special), mute on|off, quit.
 //             The end of the input also means quit, so the microphone never stays on after Offhand is gone.
-//   events    ready, words, prompt, stop, dropped, sound, problem, closed; a tab comes before the text.
+//   events    ready, mic, words, prompt, stop, dropped, sound, problem, closed; a tab comes before the text.
 //
 // The way of a sound: one channel at 16 kHz (Blocks) -> does it stand out from the room? (Background) -> only
 // then Apple's speech recogniser hears it (Recogniser) -> a prompt, a stop word or nothing (Ears). In a quiet
@@ -165,14 +165,83 @@ func otherAppPlays() -> Bool {
   }
 }
 
+/// A microphone or loudspeaker, as macOS describes it.
+struct Device {
+  var id: AudioObjectID = 0, name = "", wireless = false, own = false, apple = false, hears = false, plays = false
+  var airPods: Bool { wireless && (apple || name.localizedCaseInsensitiveContains("AirPods")) }
+
+  init(_ id: AudioObjectID) {
+    self.id = id
+    var transport: UInt32 = 0
+    _ = Device.get(id, kAudioDevicePropertyTransportType, &transport)
+    wireless = [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].contains(transport)
+    own = transport == kAudioDeviceTransportTypeBuiltIn
+    name = Device.words(id, kAudioObjectPropertyName)
+    apple = Device.words(id, kAudioDevicePropertyModelUID).lowercased().hasSuffix(" 4c")        // the maker's number: Apple
+    hears = Device.streams(id, kAudioObjectPropertyScopeInput); plays = Device.streams(id, kAudioObjectPropertyScopeOutput)
+  }
+  /// For tests: "7 Rohit's AirPods|wireless hears".
+  init(_ line: Substring) {
+    let half = line.split(separator: "|"), space = half[0].firstIndex(of: " ")!
+    id = AudioObjectID(half[0][..<space])!; name = String(half[0][half[0].index(after: space)...])
+    let has = half[1].split(separator: " ")
+    wireless = has.contains("wireless"); own = has.contains("own"); apple = has.contains("apple"); hears = has.contains("hears"); plays = has.contains("plays")
+  }
+
+  static func get<T>(_ id: AudioObjectID, _ what: AudioObjectPropertySelector, _ value: inout T) -> Bool {
+    var address = AudioObjectPropertyAddress(mSelector: what, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+    var size = UInt32(MemoryLayout<T>.size)
+    return AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr
+  }
+  static func words(_ id: AudioObjectID, _ what: AudioObjectPropertySelector) -> String {
+    var text: Unmanaged<CFString>?
+    return get(id, what, &text) ? (text?.takeRetainedValue() as String?) ?? "" : ""
+  }
+  static func streams(_ id: AudioObjectID, _ scope: AudioObjectPropertyScope) -> Bool {
+    var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: scope, mElement: kAudioObjectPropertyElementMain), size: UInt32 = 0
+    return AudioObjectGetPropertyDataSize(id, &address, 0, nil, &size) == noErr && size > 0
+  }
+  static func usual(_ what: AudioObjectPropertySelector) -> AudioObjectID { var id: AudioObjectID = 0; _ = get(AudioObjectID(kAudioObjectSystemObject), what, &id); return id }
+  static func all() -> [Device] {
+    var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain), size: UInt32 = 0
+    guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr else { return [] }
+    var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+    guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &ids) == noErr else { return [] }
+    return ids.prefix(Int(size) / MemoryLayout<AudioObjectID>.size).map { Device($0) }
+  }
+}
+
+/// Which microphone to use. As soon as the one in headphones is on, they switch from music to a call: that takes seconds, and
+/// music then sounds like a telephone. So with headphones, it's the Mac's own. AirPods are the exception: with them you can walk
+/// around, and they pick up mostly the one who wears them.
+struct Choice {
+  var microphone: Device?, speaker: Device?          // nil: what macOS uses anyway
+  var headset = false, name = ""
+
+  init(_ all: [Device] = Device.all(), input: AudioObjectID = Device.usual(kAudioHardwarePropertyDefaultInputDevice), output: AudioObjectID = Device.usual(kAudioHardwarePropertyDefaultOutputDevice)) {
+    let usual = all.first { $0.id == input }, out = all.first { $0.id == output }
+    name = usual?.name ?? "the usual microphone"
+    // Worn AirPods are the loudspeaker, too. Their microphone is a device of its own, with the same name.
+    if let pods = usual?.airPods == true ? usual : out?.airPods == true ? all.first(where: { $0.hears && $0.airPods && $0.name == out!.name }) : nil {
+      headset = true; name = pods.name
+      if pods.id != input { microphone = pods }
+    } else if usual?.wireless == true || usual?.own == true && out?.wireless == true {      // then leave the headphones alone completely
+      if let own = all.first(where: { $0.own && $0.hears }) {
+        microphone = own; speaker = all.first { $0.own && $0.plays }; name = own.name
+      } else { headset = true }                      // a Mac without one, or with its lid closed
+    }
+  }
+}
+
 /// The microphone, with macOS's echo cancellation if possible. All of it happens on one queue, because these calls
 /// can take a while, and a restart must never overlap with closing.
 final class Microphone {
   private let queue = DispatchQueue(label: "microphone")
   private let hear: (AVAudioPCMBuffer) -> Void
   private var engine: AVAudioEngine?, watch: DispatchSourceTimer?, change: NSObjectProtocol?
-  private var echoCancelling = true, closed = false
-  private var silentFor = 0, restarts = 0        // in seconds; since the last sound data
+  private var closed = false, attempt = 0         // since the last sound data: 0 is the best way, and each one after it is simpler
+  private var choice = Choice(), echoCancelling = true
+  private var began = DispatchTime.now(), lastSound: DispatchTime?
   private var changes = 0
   private let lock = NSLock()
   private var gotSound = false
@@ -187,23 +256,29 @@ final class Microphone {
       AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue) { [weak self] _, _ in self?.deviceChanged() }
     }
     let timer = DispatchSource.makeTimerSource(queue: queue)
-    timer.schedule(deadline: .now() + 1, repeating: 1)
+    timer.schedule(deadline: .now() + 0.25, repeating: 0.25)
     timer.setEventHandler { [weak self] in self?.check() }
     timer.resume(); watch = timer
   }
 
   func close() { queue.sync { closed = true; watch?.cancel(); stop() } }
 
+  /// In your ears, a loudspeaker makes no echo, and echo cancellation gets in the way when headphones switch to a call.
   private func start() {
     guard !closed else { return }
-    let engine = AVAudioEngine()
+    choice = Choice(); began = .now(); lastSound = nil
+    if attempt >= 2 { choice.microphone = nil; choice.speaker = nil }        // then whatever macOS itself uses
+    echoCancelling = attempt == 0 && !choice.headset
+    let engine = AVAudioEngine(), headset = choice.headset
     self.engine = engine
     do {
       let input = engine.inputNode
       if echoCancelling {
         try input.setVoiceProcessingEnabled(true)
         input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
-      }
+        // With echo cancellation, 1 is the microphone, and 0 the loudspeaker whose sound it takes away.
+        if let own = choice.microphone { try use(own, 1, input); if let speaker = choice.speaker { try use(speaker, 0, input) } }
+      } else if let own = choice.microphone { try use(own, 0, input) }
       let format = input.outputFormat(forBus: 0)
       guard format.sampleRate > 0, format.channelCount > 0 else { throw NSError(domain: "no input", code: 0) }
       input.installTap(onBus: 0, bufferSize: AVAudioFrameCount(format.sampleRate / 20), format: nil) { [weak self] sound, _ in
@@ -211,14 +286,26 @@ final class Microphone {
         self.lock.lock(); self.gotSound = true; self.lock.unlock()
         self.hear(sound)
       }
-      // macOS stops the engine when the device changes its format; then it needs a fresh start.
+      // macOS stops the engine when the device changes its format; then it needs a fresh start. Headphones that switch to a call
+      // do that more than once: wait until they have settled.
       change = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
-        self?.queue.async { if self?.engine === engine, !engine.isRunning { self?.restart() } }
+        guard let self else { return }
+        self.queue.asyncAfter(deadline: .now() + (headset ? 0.5 : 0)) { if self.engine === engine, !engine.isRunning { self.restart() } }
       }
       engine.prepare()
       try engine.start()
     } catch { stop() }        // check() tries again
   }
+
+  private func use(_ device: Device, _ element: AudioUnitElement, _ input: AVAudioInputNode) throws {
+    var id = device.id
+    guard let unit = input.audioUnit else { throw NSError(domain: "no input", code: 0) }
+    let result = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, element, &id, UInt32(MemoryLayout<AudioObjectID>.size))
+    guard result == noErr else { throw NSError(domain: "this device doesn't work", code: Int(result)) }
+  }
+
+  /// For the log: which one it is, and how it started.
+  var described: String { queue.sync { choice.name + (echoCancelling ? ", with" : ", without") + " echo cancellation" + (attempt > 0 ? ", attempt \(attempt + 1)" : "") } }
 
   private func stop() {
     if let change { NotificationCenter.default.removeObserver(change) }
@@ -236,20 +323,20 @@ final class Microphone {
     let latest = changes
     queue.asyncAfter(deadline: .now() + 0.4) { [weak self] in
       guard let self, latest == self.changes else { return }
-      self.echoCancelling = true; self.silentFor = 0; self.restarts = 0
+      self.attempt = 0
       self.restart()
     }
   }
 
-  /// Once a second: does sound still arrive? If not for 3 seconds, start again, without echo cancellation if need be.
+  /// Four times a second: does sound arrive? If not, start again in a simpler way. A Mac's own microphone needs less than a second,
+  /// headphones may need a few.
   private func check() {
     lock.lock(); let sound = gotSound; gotSound = false; lock.unlock()
-    if sound { silentFor = 0; restarts = 0; return }
-    silentFor += 1
-    guard silentFor >= 3 || engine == nil else { return }
-    if restarts >= 3 { DispatchQueue.global().async { fail("No sound comes from the microphone. Check System Settings → Sound → Input, then switch hands-free mode on again.") }; return }
-    restarts += 1; silentFor = 0
-    if restarts > 1 { echoCancelling = false }
+    if sound { lastSound = .now(); attempt = 0; return }
+    let quiet = Double(DispatchTime.now().uptimeNanoseconds - (lastSound ?? began).uptimeNanoseconds) / 1e9
+    guard engine == nil || quiet >= (lastSound != nil ? 3 : choice.headset ? 5 : 1.75) else { return }
+    if attempt >= 4 { DispatchQueue.global().async { fail("No sound comes from the microphone. Check System Settings → Sound → Input, then switch hands-free mode on again.") }; return }
+    attempt += 1
     restart()
   }
 }
@@ -606,10 +693,14 @@ enum Input { case sound([Int16]), other(Bool), command(String) }
 
 @main struct Main {
   static func main() async {
-    var files: [String] = [], pause = 2.0, level = 0.0, args = Array(CommandLine.arguments.dropFirst())
+    var files: [String] = [], pause = 1.5, level = 0.0, args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
       switch args.removeFirst() {
       case "--check": await check()
+      case "--which":                                 // only looks which microphone it would be, and doesn't switch it on
+        let c: Choice
+        if args.count >= 3 { c = Choice(args[2...].map { Device(Substring($0)) }, input: AudioObjectID(args[0])!, output: AudioObjectID(args[1])!) } else { c = Choice() }
+        print("\(c.name)\(c.headset ? ", as a headset" : "")\(c.microphone == nil ? "" : ", chosen by Offhand")"); exit(0)
       case "--file" where !args.isEmpty: files.append(args.removeFirst())
       case "--pause" where !args.isEmpty: pause = min(max(Double(args.removeFirst()) ?? 2, 0.5), 10)
       case "--level" where !args.isEmpty: level = min(max(Double(args.removeFirst()) ?? 0, 0), 15)
@@ -642,7 +733,10 @@ enum Input { case sound([Int16]), other(Bool), command(String) }
       let blocks = Blocks()
       var ready = false
       microphone = Microphone { sound in
-        if !ready { ready = true; events.send("ready") }        // only now does it really hear
+        if !ready {                                              // only now does it really hear
+          ready = true; events.send("ready")
+          DispatchQueue.global().async { if let microphone { events.send("mic", microphone.described) } }
+        }
         for block in blocks.add(sound) { input.yield(.sound(block)) }
       }
       microphone!.open()

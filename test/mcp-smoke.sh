@@ -890,6 +890,31 @@ function elementChecks() {
     var r = mac.call('list_elements'); mac.want(/^button "Search" at \(960, 578\)$/m.test(r) && /field "Email" = "a@example.com"/.test(r) && /field "Password" \(password\)/.test(r) && !/Elsewhere/.test(r), r);
     r = mac.call('list_elements', { find: 'edit' }); mac.want(r.split('\n').length === 2, r);
   });
+  var FIELD = item('Search', 400, 60, { role: 'AXTextField' });
+  function typing(cursor) { return { list: LIST.concat([FIELD]), at: button('Search', { chain: [{ role: 'AXTextField', name: 'Search' }] }), cursor: cursor }; }
+  named('a field and its text in one go: it takes the field, not the button of that name', typing({ role: 'AXTextField', name: 'Search', window: 'Shop', x: 400, y: 60 }), function (mac) {
+    var r = mac.call('type_text', { field: 'Search', text: 'otters' }); mac.want(mac.presses.length === 1 && mac.asked.some(function (a) { return /^press \S+ AXTextField Search/.test(a); }) && /^Done: type "otters"/.test(r) && /\+Cmd \+v/.test(mac.story()), r + ' ' + mac.story());
+  });
+  named('it types nothing if the keyboard isn\'t in a text field after that', typing({ role: 'AXButton', name: 'Search', window: 'Shop', x: 400, y: 60 }), function (mac) {
+    var r = mac.call('type_text', { field: 'Search', text: 'otters', press_return: true }); mac.want(mac.presses.length === 1 && !mac.events.length && /the text was not typed/.test(r), r + ' ' + mac.story());
+  });
+  named('nor if there is no such field, or two', typing(null), function (mac) {
+    var r = mac.call('type_text', { field: 'Subject', text: 'x' }); mac.want(/^ERROR There is nothing named "Subject"/.test(r) && !did(mac), r);
+    mac.ui.list = [FIELD, item('Search', 400, 500, { role: 'AXTextField' })]; r = mac.call('type_text', { field: 'Search', text: 'x' }); mac.want(/^ERROR Several/.test(r) && !did(mac), r);
+  });
+  function sentTogether(mac) { mac.inside.sentAt = mac.clock.now(); mac.events = []; }
+  named('text sent together with the step before it needs a text field', typing(null), function (mac) {
+    mac.call('press_key', { keys: 'cmd+n' }); sentTogether(mac);
+    var r = mac.call('type_text', { text: 'hello' }); mac.want(/^Nothing was typed, because you sent this together/.test(r) && !did(mac), 'macOS says nothing: ' + r);
+    mac.pass(3); r = mac.call('type_text', { text: 'hello' }); mac.want(/^Done: type/.test(r), 'by itself: ' + r);
+    mac.ui.cursor = { role: 'AXTextArea', name: 'Note', window: 'Notes', x: 1, y: 1 }; mac.call('press_key', { keys: 'cmd+n' }); sentTogether(mac);
+    r = mac.call('type_text', { text: 'hello' }); mac.want(/^Done: type/.test(r) && did(mac), 'in a text field: ' + r);
+  });
+  named('if an app didn\'t come to the front, what was sent together with it isn\'t done', typing(null), function (mac) {
+    mac.call('open_app', { name: 'Notes' }); sentTogether(mac); var r = mac.call('press_key', { keys: 'cmd+n' }); mac.want(/^Nothing was done: you sent this together/.test(r) && !did(mac), r);
+    mac.inside.frontWindow = function () { return { app: 'Notes', pid: FRONT_APP, title: '' }; };
+    mac.pass(3); mac.call('open_app', { name: 'Notes' }); sentTogether(mac); r = mac.call('press_key', { keys: 'cmd+n' }); mac.want(/^Done: press cmd\+n/.test(r) && did(mac), 'when it is there: ' + r);
+  });
   named('in dry-run mode nothing is pressed', { list: LIST, at: button('Search') }, function (mac) {
     mac.inside.CFG.dryRun = true; var r = mac.call('click_element', { name: 'Search' }); mac.want(/^Done/.test(r) && !did(mac), r);
   });
@@ -913,6 +938,10 @@ function settleChecks() {
   function spins() { return turn++ % 2 ? B : C; }
   var click = { x: 960, y: 578 };
   waits('a quick app gets its picture sooner than 0.6 s', [[0, shows(A)], [0.1, shows(B)]], 'click', click, 0.2, 0.6);
+  function front(app) { return function (mac) { mac.inside.frontWindow = function () { return { app: mac.now > 0.5 ? app : 'Finder', pid: 1, title: '' }; }; }; }
+  waits('an app that is there already gets its picture at once', [[0, shows(B)]], 'open_app', { name: 'Notes' }, 0.5, 1, front('Notes'));
+  waits('if another app is in front, it waits as long as before', [[0, shows(A)], [0.3, shows(B)]], 'open_app', { name: 'Notes' }, 1.4, 1.9, front('Stocks'));
+  waits('an app that is still drawing its window is given longer', [[0, shows(A)], [0.3, spins], [2, shows(B)]], 'open_app', { name: 'Notes' }, 1.9, 2.5, front('Notes'));
   waits('a slow app is given longer', [[0, shows(A)], [0.8, shows(B)]], 'click', click, 0.85, 1.4);
   waits('if nothing happens, it doesn\'t wait for ever', [[0, shows(A)]], 'click', click, 0.6, 1.4);
   waits('nor if something keeps moving', [[0, shows(A)], [0.1, spins]], 'click', click, 1.4, 2.1);
@@ -1172,7 +1201,7 @@ EOF
 
 # ---------------------------------------------------------------- helpers for the other parts
 
-limited=(perl -e 'alarm shift; exec @ARGV' 25)   # ends a program after 25 seconds, if it hasn't ended by then
+limited=(perl -e 'alarm shift; exec @ARGV' 60)   # ends a program after 60 seconds, if it hasn't ended by then. (The longest part needs 10, and more on a busy Mac.)
 mac=($limited osascript -l JavaScript "$WORK/mac.js")
 server=($limited osascript -l JavaScript "$SERVER" --serve smoke)
 

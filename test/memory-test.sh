@@ -19,7 +19,7 @@ runs_on() { [[ $(arg $([[ -n $GPT ]] && print -- -m || print -- --model)) == $1 
 OPUS=claude-opus-5-6 TERRA=gpt-6.1-terra SOL=gpt-6.1-sol ASTRA=gpt-6.3-astra
 task() { local end=${1##* }; : > "$D/args"; types "$1"; within 8 '[[ -s $D/args && $(last_task) == *"$end" ]] && free'; }   # and wait until it is done
 same() { [[ "$2" == "$3" ]] && print -r -- "ok    $1" || print -r -- "FAIL  $1: got \"$2\""; }
-again() { exec 3>&-; within 6 'gone $WINDOW'; rm -f "$D/in"; mkfifo "$D/in"; : > "$D/tasks"; : > "$D/captions"; "${command[@]}" < "$D/in" > "$D/out" 2>&1 & WINDOW=$!; exec 3> "$D/in"; started; }
+again() { exec 3>&-; within 6 'gone $WINDOW'; rm -f "$D/in"; mkfifo "$D/in"; : > "$D/tasks"; : > "$D/bubble"; "${command[@]}" < "$D/in" > "$D/out" 2>&1 & WINDOW=$!; exec 3> "$D/in"; started; }
 got() { [[ "$(<"$D/tasks")" == *"$1"* ]]; }
 
 words_part() (   # rules, secrets and words that point back, without starting anything
@@ -103,8 +103,8 @@ restart_part() (
   task "carry on"; check "after a crash, it says that the last action is uncertain" 1 'got "User: wait for the invoice" && got "The last action may or may not have happened."'
   again; exec 3>&-; within 6 'gone $WINDOW'; at=$(( EPOCHSECONDS - 86500 )); sed -i '' "1s/^[0-9]*/$at/" "$D/state/memory"; again
   check "after 24 hours, the conversation is gone, your rules aren't" 1 '[[ ! -e $D/state/memory && -s $D/state/rules ]] && ! shows "Last time"'
-  task "wait, no: just open the notes"; first=$D; D2=$T/second; mkdir "$D2"; : > "$D2/tasks"; : > "$D2/captions"; mkfifo "$D2/in"
-  D=$D2 CAPTION_LOG=$D2/captions "${command[@]}" < "$D2/in" > "$D2/out" 2>&1 & second=$!; exec 4> "$D2/in"; within 8 'grep -qF /quit "$D2/out"'
+  task "wait, no: just open the notes"; first=$D; D2=$T/second; mkdir "$D2"; : > "$D2/tasks"; : > "$D2/bubble"; mkfifo "$D2/in"
+  D=$D2 BUBBLE_LOG=$D2/bubble "${command[@]}" < "$D2/in" > "$D2/out" 2>&1 & second=$!; exec 4> "$D2/in"; within 8 'grep -qF /quit "$D2/out"'
   within 8 free; print "now make it bigger" >&4; within 8 '[[ -s $D2/tasks ]]'; check "a second window doesn't take over the conversation of the first, which is still open" 1 '! grep -q "notes" "$D2/tasks" && ! grep -q "Last time" "$D2/out"'
   exec 4>&-; within 6 '! kill -0 $second 2>/dev/null'
   : > "$D/tasks"; "${command[@]}" "one task" > "$D/out" 2>&1 < /dev/null; check "offhand \"task\" follows your rules, too" 1 'got "- Never delete anything." && got "one task"'
@@ -123,7 +123,7 @@ wait
 for part in $parts; do print -r -- "[$part]"; cat "$T/$part.result"; done
 if grep -q '^FAIL' "$T"/*.result; then
   print "FAIL"
-  for log in "$T"/*/{out,tasks,captions}; do [[ -s $log ]] && { print -r -- "--- ${log#$T/}"; tail -n 25 "$log"; }; done
+  for log in "$T"/*/{out,tasks,bubble}; do [[ -s $log ]] && { print -r -- "--- ${log#$T/}"; tail -n 25 "$log"; }; done
   exit 1
 fi
 passed=$(cat "$T"/*.result | grep -c '^ok')

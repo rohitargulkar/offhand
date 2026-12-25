@@ -8,7 +8,7 @@
 // It has no power and no state of its own: it reads the small files in RUN_DIR that the launcher, the listener and the printer
 // write, and a click writes the same files as the shortcuts do. If it crashes, everything else goes on.
 //   reads   busy, STOP, phase (thinking, working, typing, asking), sign (the listener's line), said (Offhand's words, one
-//           caption after another, from captions.js)
+//           piece after another, from bubble.js)
 //   writes  voice-task (a task), halted and STOP (stop), listen.request (hands-free), button (its process and place), ../listening
 import AppKit
 import SwiftUI
@@ -264,7 +264,7 @@ final class Stage: NSHostingView<Corner> {
     panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false
     panel.level = .statusBar; panel.hidesOnDeactivate = false; panel.isReleasedWhenClosed = false
     panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
-    panel.sharingType = ProcessInfo.processInfo.environment["OFFHAND_CAPTIONS_RECORDABLE"] == "1" ? .readOnly : .none   // not in the AI's pictures
+    panel.sharingType = ProcessInfo.processInfo.environment["OFFHAND_BUTTON_RECORDABLE"] == "1" ? .readOnly : .none   // not in the AI's pictures
     panel.contentView = stage
     model.press = { [unowned self] in press() }
     model.submit = { [unowned self] in submit() }
@@ -315,7 +315,8 @@ final class Stage: NSHostingView<Corner> {
 
   func look() {
     ticks += 1; aim()
-    if ticks % 10 == 0 && (kill(launcher, 0) != 0 || !FileManager.default.fileExists(atPath: files.dir)) { close(); exit(0) }
+    let over = kill(launcher, 0) != 0 && !files.has("bye")          // "bye": a single task is done, and its last words stay for a moment
+    if ticks % 10 == 0 && (over || ticks > 36000 && files.has("bye") || !FileManager.default.fileExists(atPath: files.dir)) { close(); exit(0) }
     // The AI wants to click right here: out of the way for a moment.
     if files.has("aside") { files.remove("aside"); asideUntil = Date().addingTimeInterval(1.5); close(); panel.orderOut(nil); tellPlace() }
     else if !panel.isVisible && Date() > asideUntil { panel.orderFrontRegardless(); tellPlace() }
@@ -442,7 +443,7 @@ final class Stage: NSHostingView<Corner> {
     after(1.6) { keeper.submit() }
     after(2.1) { print("sent: \(keeper.files.text("voice-task")), closed: \(!keeper.model.open), keyboard back: \(!keeper.panel.isKeyWindow), tools go on: \(!keeper.files.has("../listening")), front stays: \(front() == before)"); exit(0) }
     #endif
-    // Not app.run(): that would put this in front of the app you're in. The captions and the listening box do it the same way.
+    // Not app.run(): that would put this in front of the app you're in. The listening box does it the same way.
     while true {
       if let event = app.nextEvent(matching: .any, until: Date().addingTimeInterval(0.1), inMode: .default, dequeue: true) { app.sendEvent(event) }
       app.updateWindows()

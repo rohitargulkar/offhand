@@ -30,7 +30,7 @@ brain=${OFFHAND_BRAIN:-claude}   # claude | gpt
 source "$LIB/choice.zsh" && source "$LIB/memory.zsh" || exit 1
 dry_run=0
 fake_screen=""
-case ${(L)${OFFHAND_CAPTIONS:-1}} in 0|off|no|false) captions=0 ;; *) captions=1 ;; esac
+case ${(L)${OFFHAND_BUBBLE:-1}} in 0|off|no|false) bubble=0 ;; *) bubble=1 ;; esac
 case ${(L)${OFFHAND_BUTTON:-1}} in 0|off|no|false) button=0 ;; *) button=1 ;; esac
 case ${(L)${OFFHAND_VOICE:-1}} in 0|off|no|false) voice=0 ;; *) voice=1 ;; esac
 interactive=0
@@ -64,7 +64,7 @@ Offhand (local): an AI that sees your screen and uses your mouse and keyboard.
   offhand --claude "task"    use Claude (your claude.ai login), the default
   offhand -m MODEL "task"    choose a model: sonnet or opus; with --gpt: terra, sol or astra
   offhand --effort high      how hard the AI thinks: low, medium (the usual), high, xhigh or max
-  offhand --no-captions      don't show the AI's words as captions on the screen
+  offhand --no-bubble      don't show the AI's words beside the round button, only in this window
   offhand --no-button        don't show the round button in the corner of the screen
   offhand --hands-free       start listening right away: just talk, and pause when you're done
   offhand --pause 3          hands-free: how many seconds of silence end what you say (now $(pause_length))
@@ -85,7 +85,7 @@ In interactive mode you can also talk, in any app, even while a task is running:
 Just "stop", "cancel" or "never mind" stops the task.
 Some simple commands work at once, without the AI: "scroll down", "again", "open Safari", "open YouTube", and by voice also "next tab",
 "new tab", "zoom in" and "go back".
-/usage shows what this window has used of your plan so far. After 40 steps in one task, or 300 in one
+/usage shows what this window has used of your plan so far, and /speed how long each kind of action takes. After 40 steps in one task, or 300 in one
 window, Offhand pauses and asks. /limit 60 changes that, /limit off never pauses. For one long job, e.g.
 overnight: /long 500, then the job. Only you can allow that, by typing yes.
 /model sol and /effort high set the model and the effort until you say "automatic"; /model shows them. By voice:
@@ -193,6 +193,7 @@ mcp_env_pairs() {   # NAME=VALUE lines for the tool server's environment
   print -r -- "OFFHAND_LOG=$RUN/actions.log"
   [[ -z $fake_screen ]] && print -r -- "OFFHAND_ELEMENTS=$LIB/elements"   # the names of buttons
   print -r -- "OFFHAND_STATE=$STATE"
+  print -r -- "OFFHAND_TIMES=$STATE/times"   # for /speed
   print -r -- "OFFHAND_LOOK_FIRST=1"
   [[ -n $LISTENER ]] || print -r -- "OFFHAND_NO_VOICE=1"   # a question then doesn't suggest to speak the answer
   print -r -- "OFFHAND_MAX_W=$1"
@@ -231,10 +232,9 @@ give_task() {   # as the AI's standard input. As an argument, every program on t
 MAY_CHANGE=0 RAISED=0 LOWERED=0   # may the AI ask for another effort now? did it, in this task?
 hands_over() { [[ $NOW_MODEL == $TERRA && $MODEL_BY != you && $brain == gpt ]] && (( ! RAISED )); }   # does Terra leave hard and risky steps to Sol?
 
-start_claude() {
-  local task=$1 resume=$2
-  print -r -- "{\"mcpServers\":{\"mac\":{\"type\":\"stdio\",\"command\":\"/usr/bin/osascript\",\"args\":$(server_args_json),\"env\":$(env_json 1280 800)}}}" > "$RUN/mcp.json"
-  local -a args=(
+claude_setup() {   # claude_setup RESUME: sets CLAUDE_ARGS and TOOLS_JSON, for the model and effort of the moment
+  TOOLS_JSON="{\"mcpServers\":{\"mac\":{\"type\":\"stdio\",\"command\":\"/usr/bin/osascript\",\"args\":$(server_args_json),\"env\":$(env_json 1280 800)}}}"
+  CLAUDE_ARGS=(
     --print
     --system-prompt "$(<"$LIB/prompt.md")"
     --mcp-config "$RUN/mcp.json" --strict-mcp-config
@@ -244,11 +244,65 @@ start_claude() {
     --restricted --disable-slash-commands
     --output-format stream-json --verbose --include-partial-messages   # those only tell the button that it is writing
   )
-  args+=(--model "$NOW_MODEL" --effort "$NOW_EFFORT")
-  [[ -n $resume ]] && args+=(--resume "$resume")
-  give_task "$task"
+  CLAUDE_ARGS+=(--model "$NOW_MODEL" --effort "$NOW_EFFORT")
+  [[ -n $1 ]] && CLAUDE_ARGS+=(--resume "$1")
+  return 0
+}
+start_claude() {
+  claude_setup "$2"
+  print -r -- "$TOOLS_JSON" > "$RUN/mcp.json"
+  give_task "$1"
   cd "$STATE" || return 1
-  MCP_TOOL_TIMEOUT=900000 exec "$CLAUDE_BIN" "${args[@]}"
+  MCP_TOOL_TIMEOUT=900000 exec "$CLAUDE_BIN" "${CLAUDE_ARGS[@]}"
+}
+
+# ---- Claude, ready before you have finished speaking. Starting its program, its tools and the conversation takes a moment, so
+# that happens as soon as you begin to speak or to type. It then waits, which uses nothing of your plan, and gets the task the
+# moment it is there. If the task needs another model or another conversation than expected, it is started as usual.
+WARM_PID="" WARM_DIR="" WARM_FOR="" WARM_AT=0
+you_are_speaking() {   # or typing into the round button
+  local line=""
+  [[ -e $STATE/listening ]] && return 0
+  [[ -s $RUN/sign ]] && read -r line < "$RUN/sign" 2>/dev/null
+  [[ $line == *“* && $line != *"begin with “"* ]]
+}
+warm_up() {
+  [[ $brain == claude && -z $WARM_PID && ${OFFHAND_WARM:-1} != 0 ]] || return 0
+  local NOW_MODEL=${SET_MODEL:-$(usual_model)} MODEL_BY=rules EFFORT_BY=rules RAISED=0 LOWERED=0 MAY_CHANGE=1 NOW_EFFORT resume=""
+  NOW_EFFORT=${SET_EFFORT:-$(usual_effort "$NOW_MODEL")}
+  [[ -n $SET_MODEL ]] && MODEL_BY=you ; [[ -n $SET_EFFORT ]] && EFFORT_BY=you
+  [[ -n $SESSION_ID && $SESSION_BRAIN == $brain ]] && ! [[ -n $TALK && -z $NOTE && ${#TALK} -lt 30000 && $SIZE -gt $FRESH_ABOVE ]] && resume=$SESSION_ID   # see start_afresh
+  claude_setup "$resume"
+  WARM_DIR=$(mktemp -d "$RUN/warm.XXXXXX") || { WARM_DIR=""; return 0; }
+  CLAUDE_ARGS[(r)$RUN/mcp.json]=$WARM_DIR/mcp.json
+  print -r -- "$TOOLS_JSON" > "$WARM_DIR/mcp.json"
+  WARM_FOR="$TOOLS_JSON ${(j: :)${(@)CLAUDE_ARGS:#$WARM_DIR/mcp.json}}" WARM_AT=$SECONDS
+  local dir=$WARM_DIR me=$$
+  # In front of it, something that waits for the task, and behind it, something that holds its words back until the task runs.
+  # Both leave when the folder is gone.
+  { cd "$STATE" && MCP_TOOL_TIMEOUT=900000 exec "$CLAUDE_BIN" "${CLAUDE_ARGS[@]}" --input-format stream-json } \
+    < <(while [[ ! -e $dir/task && -d $dir ]] && kill -0 $me 2>/dev/null; do zselect -t 2; done; cat "$dir/task" 2>/dev/null) \
+    > >(IFS= read -r first || exit 0; while [[ ! -e $dir/task && -d $dir ]]; do zselect -t 2; done; [[ -d $dir ]] && { print -r -- "$first"; exec cat } > "$RUN/events") \
+    2>> "$RUN/brain.log" &
+  WARM_PID=$!
+}
+cool_down() {   # it isn't needed after all
+  [[ -n $WARM_PID ]] || return 0
+  [[ -n $RUN && $WARM_DIR == "$RUN"/warm.* ]] && rm -rf -- "$WARM_DIR"
+  kill -TERM $WARM_PID 2>/dev/null
+  WARM_PID="" WARM_DIR=""
+}
+use_warm() {   # use_warm TASK RESUME: gives it the task, if it is there and exactly what is needed now
+  [[ -n $WARM_PID ]] || return 1
+  claude_setup "$2"
+  if [[ $brain != claude || "$TOOLS_JSON ${(j: :)${(@)CLAUDE_ARGS:#$RUN/mcp.json}}" != "$WARM_FOR" ]] || ! kill -0 $WARM_PID 2>/dev/null; then cool_down; return 1; fi
+  print -r -- '{"type":"user","message":{"role":"user","content":'"$(json_text "$1")"'}}' > "$WARM_DIR/new" && mv -f "$WARM_DIR/new" "$WARM_DIR/task" || { cool_down; return 1; }
+  BRAIN_PID=$WARM_PID WARM_PID=""
+}
+json_text() {   # like json_str, but for text with line breaks and the like
+  local s=$1 c
+  s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\t'/\\t}; s=${s//$'\r'/\\n}
+  print -rn -- "\"${s//[[:cntrl:]]/ }\""
 }
 
 start_gpt() {
@@ -300,17 +354,17 @@ stop_tools() {   # ends our tool server, in case the AI has left it behind
   return 0
 }
 
-# ---------------------------------------------------------------- on-screen captions
+# ---------------------------------------------------------------- the words in the bubble beside the round button
 
-caption() {   # caption MODE TEXT: show TEXT on screen; MODE is live (stays up), end (fades) or hide
-  (( captions )) && [[ -n $RUN && -d $RUN ]] || return 0
-  print -r -- "$1"$'\n'"$2" > "$RUN/caption.tmp" && mv -f "$RUN/caption.tmp" "$RUN/caption"
+bubble() {   # bubble MODE TEXT: show TEXT there; MODE is live (stays up), end (fades) or hide
+  (( bubble )) && [[ -n $RUN && -d $RUN ]] || return 0
+  print -r -- "$1"$'\n'"$2" > "$RUN/bubble.tmp" && mv -f "$RUN/bubble.tmp" "$RUN/bubble"
 }
 
-start_captions() {   # one caption window for the whole session; it outlives Ctrl+C to show "Stopped"
-  (( captions )) || return 0
-  ( trap '' INT HUP; exec /usr/bin/osascript -l JavaScript "$LIB/captions.js" "$RUN/caption" $$ ) \
-    < /dev/null > /dev/null 2>> "$STATE/captions.log" &
+start_bubble() {   # hands the words to the button, a bit at a time; it outlives Ctrl+C to show "Stopped"
+  (( bubble )) || return 0
+  ( trap '' INT HUP; exec /usr/bin/osascript -l JavaScript "$LIB/bubble.js" "$RUN/bubble" $$ ) \
+    < /dev/null > /dev/null 2>> "$STATE/bubble.log" &
 }
 
 # ---------------------------------------------------------------- speaking a task (interactive mode)
@@ -318,16 +372,26 @@ start_captions() {   # one caption window for the whole session; it outlives Ctr
 start_button() {   # the round button in the corner. It only reads and writes the small files in RUN, so everything works without it, too.
   (( button )) && [[ -z $fake_screen ]] || return 0   # never in a test
   ( trap '' INT HUP; exec "$LIB/button" "$RUN" $$ ) < /dev/null > /dev/null 2>> "$STATE/button.log" &
+  BUTTON_PID=$! BUTTON_SINCE=$SECONDS
+}
+BUTTON_PID="" BUTTON_SINCE=0 BUTTON_CRASHES=0
+check_button() {   # start it again if it has crashed: everything Offhand says appears there
+  [[ -n $BUTTON_PID ]] && ! kill -0 $BUTTON_PID 2>/dev/null || return 0
+  BUTTON_PID=""; (( SECONDS - BUTTON_SINCE > 60 )) && BUTTON_CRASHES=0
+  if (( ++BUTTON_CRASHES <= 3 )); then start_button
+  else say "${c_yellow}The round button doesn't work in this window.${c_off} What Offhand says still appears here. The log is $STATE/button.log"; fi
 }
 
 start_listener() {   # waits for the shortcut or the 🎤 key and shows the listening box; ends when Offhand does
   (( voice )) || return 0
+  [[ -z $LISTENER_SINCE || $LISTENER_SINCE == 0 ]] && { OFFHAND_STATE=$STATE "$LIB/ears" --prepare < /dev/null > /dev/null 2>&1 &! }   # compiled before you need it
   ( trap '' INT HUP; exec /usr/bin/osascript -l JavaScript "$LIB/listen.js" "$RUN" $$ "$STATE/listener" ) \
     < /dev/null > /dev/null 2>> "$STATE/listen.log" &
   LISTENER=$! LISTENER_SINCE=$SECONDS
 }
 
 check_listener() {   # start it again if it has crashed: without it, the keys and the emergency stop for hands-free are gone
+  check_button
   [[ -n $LISTENER ]] && ! kill -0 $LISTENER 2>/dev/null || return 0
   LISTENER=""
   (( SECONDS - LISTENER_SINCE > 60 )) && LISTENER_CRASHES=0
@@ -346,7 +410,7 @@ open_listener() {   # /voice: open the listening box without a shortcut
   say "The listening box didn't open. Its log is $STATE/listen.log"
 }
 
-pause_length() { local p; [[ -s $STATE/pause ]] && read -r p < "$STATE/pause"; print -r -- "${p:-2} seconds"; }
+pause_length() { local p; [[ -s $STATE/pause ]] && read -r p < "$STATE/pause"; print -r -- "${p:-1.5} seconds"; }
 
 set_pause() {   # hands-free: how long a silence ends what you say. Open windows notice the new value by themselves.
   local p=${1//,/.}
@@ -483,6 +547,14 @@ bare_word() {   # "Never mind." -> nevermind. Dictation adds capitals and a full
   local w=${(L)${1//[[:space:]]/}}
   print -rn -- "${w%[.!?]}"
 }
+show_speed() {   # /speed: how long the actions take, from the file that lib/mac-mcp.js keeps
+  [[ -s $STATE/times ]] || { say "There is nothing to show yet. Give a task on the Mac first."; return 0; }
+  tail -n 400 "$STATE/times" > "$STATE/times.tmp" && mv -f "$STATE/times.tmp" "$STATE/times"
+  say "${c_bold}How long actions take, in seconds${c_off} ${c_dim}(the last $(wc -l < "$STATE/times" | tr -d ' '))${c_off}"
+  awk '{ n[$2]++; c[$2] += $3; a[$2] += $4; s[$2] += $5; p[$2] += $6 }
+    END { printf "%-15s %5s %7s %8s %7s %8s %8s\n", "", "times", "all", "checking", "doing", "waiting", "picture"
+      for (t in n) printf "%-15s %5d %7.1f %8.1f %7.1f %8.1f %8.1f\n", t, n[t], (c[t] + a[t] + s[t] + p[t]) / n[t] / 1000, c[t] / n[t] / 1000, a[t] / n[t] / 1000, s[t] / n[t] / 1000, p[t] / n[t] / 1000 }' "$STATE/times" | { read -r head; print -r -- "                $head"; sort -k3 -rn }
+}
 means_stop() { [[ $(bare_word "$1") == (stop|cancel|nevermind) ]]; }
 
 keep_yes() {   # keep_yes WORDS: if they are a plain yes to the question in the dialog, the next tool server must know: it starts anew
@@ -513,7 +585,11 @@ next_task() {   # waits for a typed line or a spoken task; sets REPLY and SPOKEN
     [[ -e $RUN/busy ]] && rm -f "$RUN/busy"   # it was no task after all, such as "effort high"
     release_work
     zselect -t 5 -r 0           # wait up to 0.05 s for a typed line (a half-typed one stays in the terminal)
-    (( $? == 1 )) && { check_listener; continue; }   # nothing yet
+    if (( $? == 1 )); then   # nothing yet
+      check_listener
+      if you_are_speaking; then warm_up; WARM_AT=$SECONDS; elif [[ -n $WARM_PID ]] && (( SECONDS - WARM_AT > 45 )); then cool_down; fi
+      continue
+    fi
     read -r REPLY || [[ -n $REPLY && ! -t 0 ]] || return 1   # the last line that is piped in may have no line end
     PICKED=$EPOCHREALTIME
     return 0
@@ -554,7 +630,7 @@ claim_work() {   # fails if another Offhand window is working
 release_work() { [[ -n $CLAIM ]] && zsystem flock -u $CLAIM 2>/dev/null; CLAIM=""; return 0; }
 others_work() {
   say "${c_yellow}⏳ Another Offhand window is working on a task.${c_off} Stop it there or let it finish, then give this one again."
-  caption end "⏳ Another Offhand window is working. Say this again when it's done."
+  bubble end "⏳ Another Offhand window is working. Say this again when it's done."
 }
 
 paused() { [[ -s $RUN/STOP && "$(<"$RUN/STOP")" == "paused after "* ]]; }
@@ -565,9 +641,9 @@ run_task() {
   rm -f "$RUN/session"
   print -r -- "$(date -u +%Y-%m-%dT%H:%M:%SZ) ${2:-TASK}" >> "$RUN/actions.log"   # MORE: the same task goes on
   [[ -p $RUN/events ]] || mkfifo "$RUN/events" || return 1
-  (( captions )) && capfile=$RUN/caption
+  (( bubble )) && capfile=$RUN/bubble
   local goes=$GOES_ON ; [[ ${2:-} == MORE ]] && goes=goes-on   # the pointer in the corner then counts at once
-  caption live "👋 On it… $(now_label)"   # the AI's first words, which replace this, take a few seconds
+  bubble live "👋 On it… $(now_label)"   # the AI's first words, which replace this, take a few seconds
 
   say "${c_dim}⚙️  $(now_label) ($([[ $MODEL_BY == "$EFFORT_BY" ]] && by_whom $MODEL_BY || print -r -- "model: $(by_whom $MODEL_BY), effort: $(by_whom $EFFORT_BY)"))${c_off}"
 
@@ -580,14 +656,15 @@ run_task() {
   local over="" back="" ; hands_over && over=1 ; (( LONG )) && [[ $EFFORT_BY == AI ]] && (( RAISED )) && back=20
   OFFHAND_REQUEST_FILE=$RUN/request OFFHAND_HANDOVER=$over OFFHAND_BACK_AFTER=$back \
   OFFHAND_FRESH_DURING=$fresh OFFHAND_SIZE=${resume:+$SIZE} \
-  OFFHAND_USAGE_FILE=$RUN/usage OFFHAND_STEPS=$(steps_left) OFFHAND_CAPTION_FILE=$capfile /usr/bin/osascript -l JavaScript "$LIB/printer.js" "$RUN/session" "$RUN/STOP" $printer_style < "$RUN/events" &
+  OFFHAND_USAGE_FILE=$RUN/usage OFFHAND_STEPS=$(steps_left) OFFHAND_BUBBLE_FILE=$capfile /usr/bin/osascript -l JavaScript "$LIB/printer.js" "$RUN/session" "$RUN/STOP" $printer_style < "$RUN/events" &
   printer=$!
   if [[ $brain == gpt ]]; then
     start_gpt "$task" "$resume" > "$RUN/events" 2>> "$RUN/brain.log" < /dev/null &
-  else
+    BRAIN_PID=$!
+  elif ! use_warm "$task" "$resume"; then
     start_claude "$task" "$resume" > "$RUN/events" 2>> "$RUN/brain.log" < /dev/null &
+    BRAIN_PID=$!
   fi
-  BRAIN_PID=$!
 
   while kill -0 $BRAIN_PID 2>/dev/null; do
     if [[ ! -e $RUN/STOP && -s $RUN/voice-task ]]; then   # you said something during the task
@@ -607,11 +684,11 @@ run_task() {
     zselect -t 5   # 0.05 s
   done
   if (( interrupted )); then
-    caption hide   # quietly: what you said comes next
+    bubble hide   # quietly: what you said comes next
   elif paused || freshening; then : # said below
   elif [[ -e $RUN/STOP ]]; then
     say "${c_red}■ Stopping: $(<"$RUN/STOP")${c_off}"
-    caption live "■ Stopping: $(<"$RUN/STOP")"
+    bubble live "■ Stopping: $(<"$RUN/STOP")"
   fi
   [[ -e $RUN/STOP ]] && stop_brain
   wait $BRAIN_PID 2>/dev/null
@@ -645,27 +722,27 @@ run_task() {
     say "${c_yellow}⏸ Paused to save your AI usage.${c_off} $why"
     if (( interactive )); then
       say "   Say or type \"continue\" to go on, or give another task. /limit changes when it pauses."
-      caption end "⏸ Paused to save your AI usage. $why Say “continue” to go on."
+      bubble end "⏸ Paused to save your AI usage. $why Say “continue” to go on."
     else
       say "   Run offhand without a task to be able to go on after a pause; /limit there changes when it pauses."
-      caption end "⏸ Paused to save your AI usage. $why"
+      bubble end "⏸ Paused to save your AI usage. $why"
     fi
     return 131
   fi
   if [[ -e $RUN/STOP ]]; then
     NOTE="(I had stopped you. The stop is over now, and this is my next message.$missed) "
     say "${c_yellow}Stopped.${c_off} Nothing else happens until you give another task."
-    caption end "■ Stopped: $(<"$RUN/STOP")"
+    bubble end "■ Stopped: $(<"$RUN/STOP")"
     return 130
   fi
   if (( rc != 0 )) && [[ ! -e $RUN/explained ]]; then
     say "${c_red}The $(brain_label) CLI exited with an error (code $rc).${c_off} Last lines of its log:"
     tail -n 12 "$RUN/brain.log" 2>/dev/null | sed 's/^/    /'
-    caption end "✖ $(brain_label) hit an error. The details are in the Offhand window."
+    bubble end "✖ $(brain_label) hit an error. The details are in the Offhand window."
   fi
   # The AI's last words fade by themselves, unless it ended without a result or the printer crashed.
-  if (( captions )) && [[ -s $RUN/caption ]] && read -r mode < "$RUN/caption" && [[ $mode == live ]]; then
-    caption end "$(sed 1d "$RUN/caption")"
+  if (( bubble )) && [[ -s $RUN/bubble ]] && read -r mode < "$RUN/bubble" && [[ $mode == (live|first) ]]; then
+    bubble end "$(sed 1d "$RUN/bubble")"
   fi
   return $rc
 }
@@ -683,7 +760,7 @@ write_notes() {   # write_notes SINCE: sets NOTES, empty if that didn't work; re
   local since=$1 began=$EPOCHREALTIME watcher printer stopped=0
   NOTES="" WHY=""; rm -f "$RUN/notes-usage" "$RUN/notes-answer"
   say "${c_dim}♻️  The conversation has got long. Offhand takes notes and goes on in a fresh one, which uses less of your plan.${c_off}"
-  caption live "♻️ Taking notes, then going on…"
+  bubble live "♻️ Taking notes, then going on…"
   /usr/bin/osascript -l JavaScript "$LIB/watcher.js" "$RUN/STOP" $$ "$RUN/halted" goes-on < /dev/null &
   watcher=$!
   OFFHAND_USAGE_FILE=$RUN/notes-usage /usr/bin/osascript -l JavaScript "$LIB/printer.js" "$RUN/notes-session" --plain < "$RUN/events" > /dev/null &
@@ -710,7 +787,7 @@ write_notes() {   # write_notes SINCE: sets NOTES, empty if that didn't work; re
     print -r -- "$WHY" > "$RUN/STOP"
     NOTE="(I had stopped you. The stop is over now, and this is my next message.) "
     say "${c_red}■ Stopping: $WHY${c_off}"; say "${c_yellow}Stopped.${c_off} Nothing else happens until you give another task."
-    caption end "■ Stopped: $WHY"
+    bubble end "■ Stopped: $WHY"
     return 130
   fi
   (( rc == 0 )) && [[ -s $RUN/notes-answer ]] && NOTES=$(head -c 12000 "$RUN/notes-answer")
@@ -737,7 +814,7 @@ change_ai() {   # after a request (see lib/mac-mcp.js): sets NOW_MODEL and NOW_E
   else CHANGED=effort NEXT_MODEL=$NOW_MODEL; [[ $way == back ]] && EFFORT_BY=rules || EFFORT_BY=AI; fi
   NEXT_EFFORT=${next#* } WHY_CHANGED=$reason
   local text="Switching to $(model_name "$NEXT_MODEL") · $NEXT_EFFORT${reason:+: $reason}"
-  say "${c_dim}🔁 $text${c_off}"; caption live "🔁 $text"
+  say "${c_dim}🔁 $text${c_off}"; bubble live "🔁 $text"
 }
 
 work() {   # work LINE NOTE: runs the task to its end, with fresh starts and other models or efforts in between, if needed
@@ -764,7 +841,7 @@ work() {   # work LINE NOTE: runs the task to its end, with fresh starts and oth
     [[ $way == notes ]] && { write_notes $since || { ended=130; break; }; }
     rm -f "$RUN/STOP"   # "busy" is there all the time, so whoever stops now writes STOP again, or has written "halted"
     halted_since $since && { print -r -- "$WHY" > "$RUN/STOP"; NOTE="(I had stopped you. The stop is over now, and this is my next message.) "
-      say "${c_yellow}Stopped.${c_off} Nothing else happens until you give another task."; caption end "■ Stopped: $WHY"; ended=130; break; }
+      say "${c_yellow}Stopped.${c_off} Nothing else happens until you give another task."; bubble end "■ Stopped: $WHY"; ended=130; break; }
     if [[ $way == go-on ]]; then   # in the same conversation, so nothing gets lost
       since=$EPOCHREALTIME
       if [[ $CHANGED == model ]]; then
@@ -894,10 +971,10 @@ switch_brain() {
 }
 
 apply_setting() {   # after setting_words
-  if (( SAYS_ASK )); then show_choice; caption end "🧠 $(model_name "${NOW_MODEL:-${SET_MODEL:-$(usual_model)}}") · ${NOW_EFFORT:-${SET_EFFORT:-medium}}"; return 0; fi
-  if [[ -n $SAYS_MODEL ]]; then set_model "$SAYS_MODEL" $SAYS_ONCE || { caption end "✖ That model doesn't run on $(brain_label)."; return 1; }; fi
+  if (( SAYS_ASK )); then show_choice; bubble end "🧠 $(model_name "${NOW_MODEL:-${SET_MODEL:-$(usual_model)}}") · ${NOW_EFFORT:-${SET_EFFORT:-medium}}"; return 0; fi
+  if [[ -n $SAYS_MODEL ]]; then set_model "$SAYS_MODEL" $SAYS_ONCE || { bubble end "✖ That model doesn't run on $(brain_label)."; return 1; }; fi
   if [[ -n $SAYS_EFFORT ]]; then set_effort "$SAYS_EFFORT" $SAYS_ONCE; fi
-  caption end "🧠 ${SAYS_MODEL:+$([[ $SAYS_MODEL == auto ]] && print 'Model: automatic' || model_name "$(model_id "$SAYS_MODEL")")}${SAYS_EFFORT:+${SAYS_MODEL:+ · }Effort: ${${SAYS_EFFORT/#%auto/automatic}/#%xhigh/extra high}}$( (( SAYS_ONCE )) && print ', for one task')"
+  bubble end "🧠 ${SAYS_MODEL:+$([[ $SAYS_MODEL == auto ]] && print 'Model: automatic' || model_name "$(model_id "$SAYS_MODEL")")}${SAYS_EFFORT:+${SAYS_MODEL:+ · }Effort: ${${SAYS_EFFORT/#%auto/automatic}/#%xhigh/extra high}}$( (( SAYS_ONCE )) && print ', for one task')"
 }
 
 print_prompt() { print -n -- "${c_cyan}👋 ${c_off}"; }
@@ -925,6 +1002,7 @@ repl() {
       /claude) switch_brain claude; continue ;;
       /gptfresh|/claudefresh) switch_brain ${${word#/}%fresh} fresh; continue ;;
       /usage) show_usage; continue ;;
+      /speed) show_speed; continue ;;
       /model*) (( SPOKEN )) || set_model "${line#*[mM]odel}"; continue ;;
       /effort*) (( SPOKEN )) || set_effort "${line#*[eE]ffort}"; continue ;;
       /limit*) (( SPOKEN )) || set_limit "${line#*limit}"; continue ;;
@@ -966,20 +1044,20 @@ repl() {
       NOTE=${NOTE/#"(This is my spoken answer to the question you just asked in the dialog. The dialog is closed now.)"/"(I had stopped you. The stop is over now, and this is my next message.)"}
       SAID="" GOES_ON="" LONG=0 NOTE=${NOTE/#"(I interrupted you to say this."/"(I had stopped you. The stop is over now, and this is my next message."}
       say "${c_yellow}Stopped before it began${c_off} (${WHY:-stop}). Nothing happens until you give another task."
-      caption end "■ Stopped: ${WHY:-stop}"
+      bubble end "■ Stopped: ${WHY:-stop}"
       rm -f "$RUN/busy"
       continue
     fi
     if [[ -z $GOES_ON ]] && (( ${OFFHAND_INSTANT:-1} )) && instant "$line"; then   # not in the middle of a task: there the AI goes on with it
       run_instant
       case $? in
-        0) say "${c_green}⚡ $DONE.${c_off}"; caption end "⚡ $DONE."
+        0) say "${c_green}⚡ $DONE.${c_off}"; bubble end "⚡ $DONE."
            [[ $TOOL == scroll ]] && LAST_SCROLL=$ARGS LAST_SCROLL_AT=$EPOCHREALTIME
            QUICK+="\"$line\" " TALK+="${TALK:+$'\n'}User: $line"$'\n'"(Offhand did this at once, without you.)"
            rm -f "$RUN/busy"; continue ;;
-        130) say "${c_yellow}Stopped.${c_off} Nothing else happens until you give another task."; caption end "■ Stopped"
+        130) say "${c_yellow}Stopped.${c_off} Nothing else happens until you give another task."; bubble end "■ Stopped"
            drop_typed; rm -f "$RUN/busy"; continue ;;
-        2) say "${c_yellow}That took too long, and may or may not have worked.${c_off} Say it again if not."; caption end "That took too long. Say it again if it didn't work."
+        2) say "${c_yellow}That took too long, and may or may not have worked.${c_off} Say it again if not."; bubble end "That took too long. Say it again if it didn't work."
            rm -f "$RUN/busy"; continue ;;
       esac   # otherwise the AI finds a way
     fi
@@ -1025,10 +1103,14 @@ cleanup() {
   [[ -n $RUN ]] || return 0
   trap '' HUP INT TERM   # a closing window may send more than one signal; finish this all the same
   [[ -n $BRAIN_PID ]] && print -r -- "Offhand was closed" > "$RUN/STOP"   # the tools and the printer stop at once
+  cool_down
   stop_brain
   stop_tools
-  (( interactive )) && caption hide   # a long answer would go on for a while; after a single task it may
-  (( captions )) && sleep 0.3   # let the caption window pick up the last caption before its folder goes
+  (( interactive )) && bubble hide   # a long answer would go on for a while; after a single task it may
+  (( bubble )) && sleep 0.3   # let the last words get to the button before the folder goes
+  if (( ! interactive && bubble )) && [[ -s $RUN/button && -s $RUN/bubble ]]; then   # after a single task, they stay until you have read them; lib/bubble.js then removes the folder
+    : > "$RUN/bye"; return 0
+  fi
   [[ -d $RUN ]] && rm -rf "$RUN"
   return 0
 }
@@ -1080,7 +1162,7 @@ main() {
       --effort) [[ -n ${2:-} ]] || { say "--effort needs a value"; exit 2; }; want_effort=$2; shift ;;
       --doctor) doctor; exit $? ;;
       --dry-run) dry_run=1 ;;
-      --no-captions) captions=0 ;;
+      --no-bubble) bubble=0 ;;
       --no-button) button=0 ;;
       --no-voice) voice=0 ;;
       --hands-free) hands_free=1 ;;
@@ -1115,8 +1197,9 @@ main() {
   local permissions=""
   [[ -z $fake_screen ]] && { check_permissions > "$RUN/permissions" & permissions=$!; }
   [[ -z $fake_screen ]] && { OFFHAND_STATE=$STATE "$LIB/elements" --prepare < /dev/null > /dev/null 2>&1 &! }   # the first time, it is compiled
-  start_captions
-  [[ -z $task ]] && { start_button; start_listener; }
+  start_bubble
+  start_button
+  [[ -z $task ]] && start_listener
   check_brain || exit 1
   if [[ -n $permissions ]] && ! wait $permissions; then
     cat "$RUN/permissions"

@@ -14,7 +14,7 @@ run.*/
 *.log
 listener
 
-# Screenshots, recordings, audio, captions
+# Screenshots, recordings, audio
 *.png
 *.jpg
 *.jpeg

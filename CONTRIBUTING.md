@@ -2,7 +2,7 @@
 
 Several agents work on this repo at once. To keep them from stepping on each other:
 
-1. **One branch per agent or task.** Name it after the work: `voice/mic-key-fix`, `captions/wrap-long-lines`.
+1. **One branch per agent or task.** Name it after the work: `voice/mic-key-fix`, `button/wrap-long-lines`.
 2. **One git worktree per branch.** Each agent works in its own folder, never in the main clone:
    ```bash
    git worktree add ../offhand-<task> -b <area>/<task> origin/main
