@@ -71,11 +71,23 @@ A small round button sits in the bottom right corner of the screen. Its emoji sa
 | 🤔 | thinking |
 | 🛠️ | working on your Mac |
 | ✍️ | answering you |
+| 👉 | showing you something |
+| ⏸️ | waiting, because you are using the mouse or keyboard |
 | ❓ | it has a question for you |
 
 **Click it** to type a task, and press Return. While Offhand works, the same field has a red Stop button. **Drag it** to another place, and it stays there. **Right-click** for hands-free listening, a new conversation, and Quit.
 
 The AI can't see the button. If it has to click right there, the button steps aside for a moment. `--no-button` starts Offhand without it; a small sign at the top of the screen then shows when it is listening.
+
+### Let it show you
+
+Ask "Where do I turn on dark mode?", and Offhand draws a circle or an arrow on your screen instead of doing it for you. Ask "Teach me how to make a chart", and it shows one step at a time: it points, waits until you have done it, and then shows the next one. Your clicks go through the drawing. Say "do it for me" at any time.
+
+This needs the round button, whose program draws it. The AI can't see the drawings in its own pictures.
+
+### Using the Mac together
+
+When you move the mouse, click, scroll or type while Offhand works, it stops between two steps and waits until you have been quiet for 1.5 seconds. If the screen looks different then, it looks again before it does anything. `OFFHAND_SHARE=0 offhand` switches that off.
 
 ### Model and effort
 

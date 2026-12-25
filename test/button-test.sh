@@ -54,6 +54,17 @@ print 1 > "$R/busy"; print 'the user said something new' > "$R/STOP"; draw 16-go
 
 state heard; print -rn -- 'The answer' > "$R/said"; print -r -- '🎤 “open the calculator and add twelve”' > "$R/sign"; draw 22-both; check "your own words come before an answer" 'cmp -s "$images/22-both-light.png" "$images/03-words-light.png"'
 state onit; phase thinking; print -rn -- '👋 On it… Sol · medium' > "$R/said"; draw 23-onit; check "\"On it\" adds nothing to the emoji" 'cmp -s "$images/23-onit-light.png" "$images/04-thinking-light.png"'
+state 24-hold; phase working; print "the user is using the mouse or keyboard" > "$R/hold"; draw 24-hold
+state 25-showing; phase showing; draw 25-showing
+sketch() {   # sketch NAME JSON: a circle or an arrow over a made-up window
+  state $1; print -r -- "$2" > "$R/mark"; "$T/button" --sketch "$images/$1.png" "$R"; "$T/button" --sketch "$images/$1-night.png" "$R" dark
+  check "$1: drawn in light and dark" '[[ -s $images/'$1'.png && -s $images/'$1'-night.png ]] && ! cmp -s "$images/'$1'.png" "$images/'$1'-night.png"'
+}
+sketch m1-circle '{"id":"1","shape":"circle","x":140,"y":121,"w":110,"h":26,"text":"Click Appearance","wait":true}'
+sketch m2-arrow '{"id":"2","shape":"arrow","x":478,"y":88,"w":18,"h":18,"text":"This small button switches dark mode on","wait":true}'
+sketch m3-low '{"id":"3","shape":"circle","x":300,"y":385,"w":120,"h":30,"text":"Near the bottom, the words go above it","wait":true}'
+sketch m4-corner '{"id":"4","shape":"arrow","x":580,"y":20,"w":16,"h":16,"text":"In a corner, the words stay on the screen","wait":true}'
+state none; print "no mark" > "$R/mark"; "$T/button" --sketch "$images/m5.png" "$R"; check "a file that isn't a mark draws nothing, and doesn't crash" '[[ -s $images/m5.png ]]'
 R=$T/clicks; mkdir "$R"
 "$T/button" --do talk "$R"; check "Listen Hands-Free asks the listener to switch" '[[ "$(<"$R/listen.request")" == talk ]]'
 said=$("$T/button" --do send "open Notes" "$R"); check "a typed task goes to Offhand" '[[ $said == sent && "$(<"$R/voice-task")" == "open Notes" ]]'
@@ -63,4 +74,4 @@ check "and leaves nothing behind that would stop the next one" '[[ ! -e $R/STOP 
 print 1 > "$R/busy"; "$T/button" --do stop "$R"; check "Stop stops a running task" '[[ "$(<"$R/STOP")" == "you clicked Stop" ]]'
 "$T/button" "$R" $$ > "$T/said"; code=$?; check "this build refuses to show the button" '(( code == 3 ))'
 
-if (( failed == 0 && passed == 35 )); then print "PASS: $passed checks"; else print "FAIL: $passed ok, $failed failed, 35 expected"; exit 1; fi
+if (( failed == 0 && passed == 42 )); then print "PASS: $passed checks"; else print "FAIL: $passed ok, $failed failed, 42 expected"; exit 1; fi

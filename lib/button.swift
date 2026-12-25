@@ -8,8 +8,8 @@
 // It has no power and no state of its own: it reads the small files in RUN_DIR that the launcher, the listener and the printer
 // write, and a click writes the same files as the shortcuts do. If it crashes, everything else goes on.
 //   reads   busy, STOP, phase (thinking, working, typing, asking), sign (the listener's line), said (Offhand's words, one
-//           caption after another, from captions.js)
-//   writes  voice-task (a task), halted and STOP (stop), listen.request (hands-free), button (its process and place), ../listening
+//           caption after another, from captions.js), hold, mark (a circle or an arrow to show you)
+//   writes  voice-task (a task), halted and STOP (stop), listen.request (hands-free), button (its process and place), marked (where you clicked), ../listening
 import AppKit
 import SwiftUI
 
@@ -37,7 +37,7 @@ struct Files {
 }
 
 enum Mood: String {
-  case idle = "👋", listening = "👂", thinking = "🤔", working = "🛠️", typing = "✍️", asking = "❓", paused = "⏸️", stopping = "🛑", trouble = "⚠️"
+  case idle = "👋", listening = "👂", thinking = "🤔", working = "🛠️", typing = "✍️", showing = "👉", asking = "❓", paused = "⏸️", stopping = "🛑", trouble = "⚠️"
   var name: String {
     switch self {
     case .idle: "Offhand is ready"
@@ -45,6 +45,7 @@ enum Mood: String {
     case .thinking: "Thinking"
     case .working: "Working"
     case .typing: "Answering"
+    case .showing: "Showing you"
     case .asking: "Offhand has a question for you"
     case .paused: "Paused"
     case .stopping: "Stopping"
@@ -66,7 +67,7 @@ struct Status: Equatable {
 
     if busy {
       if !stop.isEmpty && !["the user said", "getting a fresh start", "paused"].contains(where: { stop.hasPrefix($0) }) { mood = .stopping }
-      else { mood = ["working": .working, "typing": .typing, "asking": .asking][phase] ?? .thinking }
+      else { mood = ["working": .working, "typing": .typing, "showing": .showing, "asking": .asking][phase] ?? .thinking }
     } else if stop.hasPrefix("paused") { mood = .paused }
     else if !said.isEmpty && !said.hasPrefix("■") { mood = .typing }   // its answer is still running
     else if listening { mood = .listening }
@@ -81,8 +82,17 @@ struct Status: Equatable {
     else if sign.hasPrefix("🎤 Listening") || sign.hasPrefix("💭") || sign.hasPrefix("🖱") { line = "" }
     else if let space = sign.firstIndex(of: " ") { line = String(sign[space...]).trimmingCharacters(in: .whitespaces) }
     if mood == .asking { line = "Please answer the question." }
+    else if busy && files.has("hold") { mood = .paused; line = "Go ahead, I’ll wait." }     // you are using the mouse or the keyboard
     else if line.isEmpty { line = said }             // your own words come first
   }
+}
+
+/// Something to show you on the screen: a circle or an arrow, with a few words. The AI's tools write it (lib/mac-mcp.js).
+struct Mark: Codable, Equatable {
+  var id: String, shape: String, x: Double, y: Double, w: Double, h: Double, text: String, wait: Bool    // the middle, in points from the top left corner
+  static func read(_ files: Files) -> Mark? { try? JSONDecoder().decode(Mark.self, from: Data(files.text("mark").utf8)) }
+  /// The drawing goes around the thing, with a little air.
+  var ring: CGRect { CGRect(x: x - w / 2 - 7, y: y - h / 2 - 7, width: w + 14, height: h + 14) }
 }
 
 // MARK: - How it looks
@@ -192,6 +202,113 @@ struct Corner: View {
   }
 }
 
+// MARK: - Showing you something
+
+final class Sketch: ObservableObject {
+  @Published var mark: Mark?
+  @Published var drawn = 0.0                         // 0 to 1: the line is drawn, like by hand
+}
+
+/// Draws the mark over the whole screen.
+struct Drawing: View {
+  @ObservedObject var sketch: Sketch
+  static let color = Color(red: 1, green: 0.42, blue: 0.12)       // seen well on light and on dark
+
+  var body: some View {
+    GeometryReader { screen in
+      if let m = sketch.mark {
+        let place = Drawing.label(m, in: screen.size)
+        ZStack(alignment: .topLeading) {
+          Color.clear
+          if m.shape == "arrow" {
+            line(Drawing.arrow(m, from: place)); line(Drawing.head(m, from: place), after: 0.75)
+          } else {
+            line(Path(roundedRect: m.ring, cornerRadius: min(m.ring.height, m.ring.width) / 2.4, style: .continuous))
+          }
+          if !m.text.isEmpty {
+            Text(m.text).font(.system(size: 14, weight: .medium)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+              .frame(width: Drawing.width(m.text), alignment: .leading)
+              .padding(.horizontal, 13).padding(.vertical, 8)
+              .modifier(Surface(shape: RoundedRectangle(cornerRadius: 16)))
+              .offset(x: place.minX, y: place.minY).opacity(sketch.drawn)
+          }
+        }
+      }
+    }
+  }
+  func line(_ path: Path, after: Double = 0) -> some View {
+    let part = after == 0 ? sketch.drawn : max(0, (sketch.drawn - after) / (1 - after))
+    return ZStack(alignment: .topLeading) {
+      path.trim(from: 0, to: part).stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 6.5, lineCap: .round, lineJoin: .round))
+      path.trim(from: 0, to: part).stroke(Drawing.color, style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
+    }.shadow(color: .black.opacity(0.2), radius: 3, y: 1)
+  }
+
+  static func width(_ text: String) -> Double { min(240, ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 14, weight: .medium)]).width) + 2) }
+  /// Where the words go: below the mark if there is room, otherwise above it, and always whole on the screen.
+  static func label(_ m: Mark, in screen: CGSize) -> CGRect {
+    let w = width(m.text) + 26, h = ceil((m.text as NSString).boundingRect(with: CGSize(width: width(m.text), height: 1000), options: .usesLineFragmentOrigin, attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .medium)]).height) + 16
+    let gap = m.shape == "arrow" ? 54.0 : 10.0, below = m.ring.maxY + gap + h < screen.height - 90        // not over the Dock
+    var x = m.shape == "arrow" ? (m.x + 40 + w < screen.width ? m.x + 30 : m.x - 30 - w) : m.x - w / 2
+    x = min(max(x, 10), screen.width - w - 10)
+    return CGRect(x: x, y: below ? m.ring.maxY + gap : max(34, m.ring.minY - gap - h), width: w, height: h)
+  }
+  /// From the words to the edge of the thing, in a gentle curve.
+  static func ends(_ m: Mark, from label: CGRect) -> (CGPoint, CGPoint, CGPoint) {
+    let below = label.minY > m.y, start = CGPoint(x: min(max(m.x, label.minX + 20), label.maxX - 20), y: below ? label.minY - 5 : label.maxY + 5)
+    let end = CGPoint(x: m.x, y: below ? m.y + m.h / 2 + 5 : m.y - m.h / 2 - 5)
+    return (start, CGPoint(x: end.x + (start.x - end.x) * 0.05, y: (start.y * 2 + end.y) / 3), end)
+  }
+  static func arrow(_ m: Mark, from label: CGRect) -> Path {
+    let (start, bend, end) = ends(m, from: label)
+    return Path { $0.move(to: start); $0.addQuadCurve(to: end, control: bend) }
+  }
+  static func head(_ m: Mark, from label: CGRect) -> Path {
+    let (_, bend, end) = ends(m, from: label), angle = atan2(end.y - bend.y, end.x - bend.x)
+    func wing(_ turn: Double) -> CGPoint { CGPoint(x: end.x - 13 * cos(angle + turn), y: end.y - 13 * sin(angle + turn)) }
+    return Path { $0.move(to: wing(0.55)); $0.addLine(to: end); $0.addLine(to: wing(-0.55)) }
+  }
+}
+
+#if !RENDER_ONLY
+/// The see-through window for it. It lets every click through, and tells the AI's tools whether you have clicked the right place.
+@MainActor final class Guide {
+  let files: Files, sketch = Sketch(), panel: NSPanel
+  var until = Date.distantFuture, seen = ""
+  init(_ files: Files) {
+    self.files = files
+    panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+    panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false; panel.ignoresMouseEvents = true
+    panel.level = .statusBar; panel.hidesOnDeactivate = false; panel.isReleasedWhenClosed = false
+    panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+    panel.sharingType = ProcessInfo.processInfo.environment["OFFHAND_CAPTIONS_RECORDABLE"] == "1" ? .readOnly : .none
+    panel.contentView = NSHostingView(rootView: Drawing(sketch: sketch))
+    NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { _ in MainActor.assumeIsolated { self.clicked(NSEvent.mouseLocation) } }
+  }
+  func look() {
+    if let m = Mark.read(files) {
+      if m.id != seen { seen = m.id; show(m) }
+      if !m.wait && Date() > until { files.remove("mark") }
+    } else if sketch.mark != nil { hide() }
+  }
+  func show(_ m: Mark) {
+    guard let screen = NSScreen.screens.first else { return }
+    if panel.frame != screen.frame { panel.setFrame(screen.frame, display: true) }
+    until = Date().addingTimeInterval(30)
+    sketch.drawn = 0; sketch.mark = m; panel.orderFrontRegardless()
+    if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { sketch.drawn = 1 }
+    else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { withAnimation(.easeInOut(duration: 0.45)) { self.sketch.drawn = 1 } } }
+  }
+  func hide() { sketch.mark = nil; panel.orderOut(nil) }
+  func clicked(_ p: NSPoint) {
+    guard let m = sketch.mark, let screen = NSScreen.screens.first else { return }
+    let inside = m.ring.contains(CGPoint(x: p.x, y: screen.frame.maxY - p.y))
+    files.write("marked", files.text("marked") + "\n\(m.id) \(inside ? "in" : "out") \(Int(Date().timeIntervalSince1970 * 1000))\n")
+    if inside { hide(); if !m.wait { files.remove("mark") } }
+  }
+}
+#endif
+
 #if JITTER
 @MainActor enum Spot { static var button: CGRect? }
 #endif
@@ -250,13 +367,13 @@ final class Stage: NSHostingView<Corner> {
 }
 
 @MainActor final class Keeper: NSObject, NSWindowDelegate {
-  let files: Files, launcher: pid_t, model = Model(), panel: Panel, stage: Stage
+  let files: Files, launcher: pid_t, model = Model(), panel: Panel, stage: Stage, guide: Guide
   var anchor = NSPoint.zero                          // the bottom right corner of the round button
   var waiting: [String] = [], since = Date.distantPast, asideUntil = Date.distantPast, told = "", ticks = 0, focus = false
   let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
   init(_ files: Files, _ launcher: pid_t) {
-    self.files = files; self.launcher = launcher
+    self.files = files; self.launcher = launcher; guide = Guide(files)
     panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     stage = Stage(rootView: Corner(model: model))
     super.init()
@@ -314,7 +431,7 @@ final class Stage: NSHostingView<Corner> {
   }
 
   func look() {
-    ticks += 1; aim()
+    ticks += 1; aim(); guide.look()
     if ticks % 10 == 0 && (kill(launcher, 0) != 0 || !FileManager.default.fileExists(atPath: files.dir)) { close(); exit(0) }
     // The AI wants to click right here: out of the way for a moment.
     if files.has("aside") { files.remove("aside"); asideUntil = Date().addingTimeInterval(1.5); close(); panel.orderOut(nil); tellPlace() }
@@ -398,6 +515,7 @@ final class Stage: NSHostingView<Corner> {
       return
     }
     if arguments.first == "--render" { app.setActivationPolicy(.prohibited); render(arguments); return }
+    if arguments.first == "--sketch" { app.setActivationPolicy(.prohibited); sketch(arguments); return }
     #if RENDER_ONLY
     print("This build can't show the button."); exit(3)
     #else
@@ -450,13 +568,19 @@ final class Stage: NSHostingView<Corner> {
     #endif
   }
 
-  /// Draws it on a piece of a quiet desktop.
-  @MainActor static func render(_ arguments: [String]) {
-    let model = Model(), dark = arguments.contains("dark")
-    model.status = Status(Files(dir: arguments[2])); model.open = arguments.contains("open"); model.right = arguments.contains("right"); model.top = arguments.contains("top")
-    if arguments.count > 3, let words = arguments.dropFirst(3).last, !["dark", "open", "right", "top"].contains(words) { model.draft = words }
-    let scene = Corner(model: model).frame(width: 400, height: 132, alignment: Alignment(horizontal: model.right ? .leading : .trailing, vertical: model.top ? .top : .bottom))
-      .background(LinearGradient(colors: dark ? [Color(red: 0.16, green: 0.18, blue: 0.27), Color(red: 0.09, green: 0.10, blue: 0.15)] : [Color(red: 0.80, green: 0.86, blue: 0.94), Color(red: 0.90, green: 0.89, blue: 0.95)], startPoint: .topLeading, endPoint: .bottomTrailing))
+  /// Draws a mark over a made-up window, for tests:  button --sketch FILE.png RUN_DIR [dark]
+  @MainActor static func sketch(_ arguments: [String]) {
+    let dark = arguments.contains("dark"), s = Sketch(); s.mark = Mark.read(Files(dir: arguments[2])); s.drawn = 1
+    let scene = ZStack(alignment: .topLeading) {
+      dark ? Color(white: 0.10) : Color(red: 0.86, green: 0.89, blue: 0.94)
+      RoundedRectangle(cornerRadius: 12).fill(dark ? Color(white: 0.17) : .white).frame(width: 470, height: 300).offset(x: 65, y: 34)
+      ForEach(0..<4) { i in RoundedRectangle(cornerRadius: 6).fill(Color.gray.opacity(0.28)).frame(width: 110, height: 26).offset(x: 85, y: 64 + Double(i) * 44) }
+      RoundedRectangle(cornerRadius: 6).fill(Color.gray.opacity(0.16)).frame(width: 290, height: 210).offset(x: 225, y: 64)
+      Drawing(sketch: s)
+    }.frame(width: 600, height: 420)
+    picture(scene, dark, to: arguments[1])
+  }
+  @MainActor static func picture<V: View>(_ scene: V, _ dark: Bool, to file: String) {
     let view = NSHostingView(rootView: scene)
     let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize), styleMask: [.borderless], backing: .buffered, defer: true)   // never shown
     window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -464,6 +588,16 @@ final class Stage: NSHostingView<Corner> {
     RunLoop.main.run(until: Date().addingTimeInterval(0.2))
     guard let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(1) }
     view.cacheDisplay(in: view.bounds, to: picture)
-    try? picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: arguments[1]))
+    try? picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
+  }
+
+  /// Draws it on a piece of a quiet desktop.
+  @MainActor static func render(_ arguments: [String]) {
+    let model = Model(), dark = arguments.contains("dark")
+    model.status = Status(Files(dir: arguments[2])); model.open = arguments.contains("open"); model.right = arguments.contains("right"); model.top = arguments.contains("top")
+    if arguments.count > 3, let words = arguments.dropFirst(3).last, !["dark", "open", "right", "top"].contains(words) { model.draft = words }
+    let scene = Corner(model: model).frame(width: 400, height: 132, alignment: Alignment(horizontal: model.right ? .leading : .trailing, vertical: model.top ? .top : .bottom))
+      .background(LinearGradient(colors: dark ? [Color(red: 0.16, green: 0.18, blue: 0.27), Color(red: 0.09, green: 0.10, blue: 0.15)] : [Color(red: 0.80, green: 0.86, blue: 0.94), Color(red: 0.90, green: 0.89, blue: 0.95)], startPoint: .topLeading, endPoint: .bottomTrailing))
+    picture(scene, dark, to: arguments[1])
   }
 }

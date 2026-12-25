@@ -194,6 +194,7 @@ mcp_env_pairs() {   # NAME=VALUE lines for the tool server's environment
   [[ -z $fake_screen ]] && print -r -- "OFFHAND_ELEMENTS=$LIB/elements"   # the names of buttons
   print -r -- "OFFHAND_STATE=$STATE"
   print -r -- "OFFHAND_LOOK_FIRST=1"
+  [[ -n ${OFFHAND_SHARE:-} ]] && print -r -- "OFFHAND_SHARE=$OFFHAND_SHARE"
   [[ -n $LISTENER ]] || print -r -- "OFFHAND_NO_VOICE=1"   # a question then doesn't suggest to speak the answer
   print -r -- "OFFHAND_MAX_W=$1"
   print -r -- "OFFHAND_MAX_H=$2"
@@ -573,7 +574,7 @@ run_task() {
 
   /usr/bin/osascript -l JavaScript "$LIB/watcher.js" "$RUN/STOP" $$ "$RUN/halted" $goes < /dev/null &
   watcher=$!
-  rm -f "$RUN/usage" "$RUN/answer" "$RUN/explained" "$RUN/phase"
+  rm -f "$RUN/usage" "$RUN/answer" "$RUN/explained" "$RUN/phase" "$RUN/mark" "$RUN/marked" "$RUN/hold"
   [[ $task == "(This is my spoken answer"* ]] || rm -f "$RUN/said-yes"   # that yes was only for the question
   local fresh=$FRESH_DURING ; (( ${#TALK} < 30000 && ! STAY )) || fresh=""   # as in start_afresh
   MAY_CHANGE=1; rm -f "$RUN/request"

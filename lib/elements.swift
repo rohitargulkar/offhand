@@ -131,7 +131,7 @@ func everything(_ app: Node) -> (found: [Found], window: Node?, cut: Bool) {
   return (out, all.first, false)
 }
 func describe(_ f: Found) -> [String: Any] {
-  var d: [String: Any] = ["role": f.role, "name": f.name, "x": f.frame.midX, "y": f.frame.midY, "enabled": f.node.enabled]
+  var d: [String: Any] = ["role": f.role, "name": f.name, "x": f.frame.midX, "y": f.frame.midY, "w": f.frame.width, "h": f.frame.height, "enabled": f.node.enabled]
   if f.node.secure { d["secure"] = true }
   else if textRoles.contains(f.role) || f.role == "AXCheckBox" || f.role == "AXRadioButton" || f.role == "AXPopUpButton" {
     let v = f.node.text(kAXValueAttribute); if !v.isEmpty { d["value"] = String(v.prefix(60)) }
