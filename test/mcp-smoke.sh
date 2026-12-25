@@ -804,7 +804,7 @@ function wordChecks() {
     mac.pass(2); r = mac.call('type_text', FIND); mac.want(pasted(mac) === n + 1, 'later, when the AI has looked: ' + r);
   });
   words('words that were there before only count once the screen has changed', function (mac) {
-    mac.words = 'Search Wikipedia'; shows(mac, 6, 'page', 'Search Wikipedia results'); var r = mac.call('type_text', GO); mac.want(/is there/.test(r) && mac.now > 6, r + ' at ' + mac.now);
+    mac.words = 'Search Wikipedia'; shows(mac, 4, 'page', 'Search Wikipedia results'); var r = mac.call('type_text', GO); mac.want(/is there/.test(r) && mac.now > 4, r + ' at ' + mac.now);
   });
   words('a page that is still moving isn\'t ready yet, but a video beside it doesn\'t hold it up for long', function (mac) {
     for (var i = 0; i < 100; i++) shows(mac, 2 + i / 10, 'film' + i, 'Search Wikipedia'); var r = mac.call('type_text', GO); mac.want(/is there/.test(r) && mac.now > 3.4 && mac.now < 5.5, r + ' at ' + mac.now);
@@ -881,6 +881,22 @@ function wordChecks() {
     var r = mac.call('open_url', { url: 'https://en.wikipedia.org/wiki/Sea_otter#Diet', wait_for: 'Sea otter' }); mac.want(/is there, after/.test(r) && mac.now > 2.5 && mac.now < 4.5, r + ' at ' + mac.now);
     mac.pass(5); ['100%_free', '%FF%FE', '%E0%A4%A'].forEach(function (u) { mac.ran = []; mac.call('open_url', { url: 'https://example.com/' + u }); mac.want(mac.ran.some(function (x) { return x.line.indexOf(u) > 0; }), 'an address with odd signs: ' + u); });
   });
+  function inApp(mac, app) { mac.inside.frontWindow = function () { return { app: app, pid: FRONT_APP, title: '' }; }; }
+  words('outside a browser it is clear sooner: what it has typed itself, and words that were there already', function (mac) {
+    inApp(mac, 'Calendar'); mac.at(0.5, function () { mac.look = 'event'; mac.words = 'Dentist'; }); var r = mac.call('type_text', { text: 'Dentist', press_return: true, wait_for: 'Dentist' }); mac.want(/is there, after/.test(r) && mac.now > 1.2 && mac.now < 2.8, 'typed: ' + r + ' at ' + mac.now);
+    mac.pass(9); inApp(mac, 'Finder'); mac.words = 'Documents'; var t = mac.now; r = mac.call('press_key', { keys: 'cmd+shift+o', wait_for: 'Documents' }); mac.want(/is there, after/.test(r) && mac.now - t > 1.2 && mac.now - t < 2.8, 'there already: ' + r + ' after ' + (mac.now - t)); r = along(mac, 'press_key', { keys: 'cmd+shift+n' }); mac.want(/^Done/.test(r), 'and it goes on: ' + r);
+  });
+  words('in a browser it gives up once nothing moves any more, and nothing that was sent along is done', function (mac) {
+    var LOST = { text: 'wikipedia.org', press_return: true, wait_for: 'Checkout total' }; // no field or button has this name
+    mac.words = 'Search Wikipedia'; var r = mac.call('press_key', { keys: 'cmd+r', wait_for: 'Search Wikipedia' }); mac.want(/didn't appear within [56]s/.test(r) && mac.now < 7, 'nothing has happened: ' + r + ' at ' + mac.now); var n = pasted(mac); r = along(mac, 'type_text', FIND); mac.want(pasted(mac) === n && /Nothing was done/.test(r), r);
+    mac.pass(9); mac.words = 'Start page'; mac.look = 'start'; var t = mac.now; shows(mac, t + 1.5, 'page', 'Another page'); r = mac.call('type_text', LOST); mac.want(/didn't appear within [678]s/.test(r) && mac.now - t > 6 && mac.now - t < 9.5, 'another page has come: ' + r + ' after ' + (mac.now - t));
+    mac.pass(9); mac.words = 'Start page'; mac.look = 'start'; t = mac.now; for (var i = 0; i < 200; i++) shows(mac, t + 1 + i / 10, 'spinner' + i, 'Loading'); r = mac.call('type_text', LOST); mac.want(/didn't appear within 1[56]s/.test(r), 'still loading: ' + r);
+  });
+  words('opening a page from another app: words in that app\'s window don\'t count', function (mac) {
+    inApp(mac, 'Terminal'); mac.words = 'open wikipedia'; mac.at(2.5, function () { inApp(mac, 'Safari'); mac.look = 'page'; mac.words = 'Wikipedia'; }); var r = mac.call('open_url', { url: 'wikipedia.org', wait_for: 'Wikipedia' });
+    mac.want(/^Done: open https:\/\/wikipedia\.org/.test(r) && /is there, after/.test(r) && mac.now > 2.5, r + ' at ' + mac.now); r = mac.call('open_url', { url: 'file:///etc/hosts' }); mac.want(/^ERROR open_url only opens/.test(r), 'no other kind of address: ' + r);
+  });
+  words('signs that need Shift can be pressed', function (mac) { inApp(mac, 'Calculator'); mac.events = []; var r = mac.call('press_key', { keys: '*' }); mac.want(/^Done/.test(r) && mac.events.some(function (e) { return e.name === '+Shift'; }), r + mac.story()); r = mac.call('press_key', { keys: 'cmd+?' }); mac.want(/^Done/.test(r), r); });
   words('which words count as the same', function (mac) {
     var has = mac.inside.hasWords, yes = [['FakeBrowser File', 'Fake Browser'], ['Search\nWikipedia', 'search wikipedia'], ['5earch Wikipedia', 'Search Wikipedia'], ['Otter - Wikipedia', 'Otter'], ['Caf\u00E9 menu', 'caf\u00E9'], ['Order #1234', 'order 1234']];
     var no = [['Otters', 'Otter'], ['giraffes', 'Giraffe'], ['elephants', 'Elephant'], ['Researching Wikipedia', 'search wikipedia'], ['potter', 'otter'], ['Start', ''], ['Sign in', 'Sign up'], ['Send', 'Sent'], ['Search Google', 'Search Wikipedia'], ['', 'Otter']];
