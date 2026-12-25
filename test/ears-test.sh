@@ -41,7 +41,7 @@ hear() {
   for f; do files+=(--file $f.wav); done
   { eval "$commands"; sleep $seconds; } | OFFHAND_EARS_SPEED=$speed "$ears" $files 2> $name.err | /usr/bin/perl stamp.pl > $name.out
 }
-events() { grep -vE '^[0-9.]+ (preparing|ready|words|closed)' $1.out | cut -d' ' -f2- | tr '\t\n' ':/'; }      # like "stop:Stop./prompt:Yes./"
+events() { grep -vE '^[0-9.]+ (preparing|ready|words|loud|closed)' $1.out | cut -d' ' -f2- | tr '\t\n' ':/'; }      # like "stop:Stop./prompt:Yes./"
 at() { grep -m1 "^[0-9.]* $2" $1.out | cut -d' ' -f1; }                                                      # when an event came
 check() { if eval "$2"; then print -r -- "ok    $1"; else print -r -- "FAIL  $1   ${3:+[$(eval "$3")]}"; fail=1; fi; }
 is() { local got=$(events $2); check "$1" '[[ $got == ${~want} ]]' 'print -r -- "$got"'; }
@@ -168,11 +168,11 @@ mac="1 MacBook Air Microphone|own hears" speaker="2 MacBook Air Speakers|own pla
 pods="5 Ann's Pods|wireless apple hears" music="6 Ann's Pods|wireless apple plays" usb="7 USB Microphone|hears"
 which() { local want=$2; got=$("$ears" --which "${@[3,-1]}"); check "$1" '[[ $got == "$want" ]]' 'print -r -- "$got"'; }
 which "without headphones: the usual one" "MacBook Air Microphone" 1 2 "$mac" "$speaker"
-which "with headphones: the Mac's own, so that they keep playing music as before" "MacBook Air Microphone, chosen by Offhand" 3 4 "$mac" "$speaker" "$sony" "$sound"
-which "also if they are only the loudspeaker" "MacBook Air Microphone, chosen by Offhand" 1 4 "$mac" "$speaker" "$sony" "$sound"
-which "with AirPods: theirs" "Ann's Pods, as a headset" 5 6 "$mac" "$speaker" "$pods" "$music"
-which "also if macOS would use the Mac's own" "Ann's Pods, as a headset, chosen by Offhand" 1 6 "$mac" "$speaker" "$pods" "$music"
-which "with the lid closed: the one in the headphones" "WH-CH730N, as a headset" 3 4 "$sony" "$sound"
+which "with headphones: the Mac's own, so that they keep playing music as before" "MacBook Air Microphone, read directly" 3 4 "$mac" "$speaker" "$sony" "$sound"
+which "also if they are only the loudspeaker" "MacBook Air Microphone, read directly" 1 4 "$mac" "$speaker" "$sony" "$sound"
+which "with AirPods: theirs" "Ann's Pods, as a headset, read directly" 5 6 "$mac" "$speaker" "$pods" "$music"
+which "also if macOS would use the Mac's own" "Ann's Pods, as a headset, read directly" 1 6 "$mac" "$speaker" "$pods" "$music"
+which "with the lid closed: the one in the headphones" "WH-CH730N, as a headset, read directly" 3 4 "$sony" "$sound"
 which "a microphone of its own on the desk stays the one" "USB Microphone" 7 4 "$mac" "$speaker" "$usb" "$sound"
 
 (( fail )) && { print FAIL; exit 1; } || print PASS

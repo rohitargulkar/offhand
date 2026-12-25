@@ -37,7 +37,7 @@ Automatic tests can't check these, because they need your real microphone, your 
 ## Going back to the version before this one
 
 ```bash
-ln -sfn ~/offhand/offhand ~/.local/bin/offhand
+ln -sfn ~/offhand-before/offhand ~/.local/bin/offhand
 ```
 
 Then quit Offhand and start it again.
