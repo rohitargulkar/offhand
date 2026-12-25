@@ -154,7 +154,7 @@ Any other keyboard or button that sends right Control while you hold it should w
 
 ### Captions
 
-While a task runs, the AI's short notes appear as captions at the bottom of your screen, followed by the result. Long answers come in several parts, like movie subtitles, each with its number, such as (1/4), and go away after a few seconds. Your own words aren't repeated there.
+While a task runs, the AI's short notes appear in a bubble beside the round button, followed by the result. Long answers come in several parts, each with its number, such as (1/4), and go away after a few seconds. Without the button, and for a single `./freefall "task"`, they appear as captions at the bottom of the screen. Your own words aren't repeated there.
 
 - To turn them off, use `./freefall --no-captions`.
 - The AI's screenshots leave the captions out (checked on macOS 27.3), so they never cover what it needs to see. Screen recordings leave them out too. To record them, start Freefall with `FREEFALL_CAPTIONS_RECORDABLE=1`; the AI then sees them as well.

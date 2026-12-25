@@ -16,4 +16,11 @@ wanted="show 🪂 On it…"$'\n'"show (1/3) $one"$'\n'"show (1/3) ✅ $one"$'\n'
 took=$(awk -F '\t' -v one="show (1/3) $one" -v two="show (2/3) $two" '$3 == one { t = $1 } $3 == two { printf "%d", ($1 - t) * 1000 }' "$T/log")
 [[ $shown == "$wanted" ]] || { print -r -- "FAIL  it showed:"$'\n'"$shown"; exit 1; }
 (( took >= 3200 && took < 4200 )) || { print "FAIL  the first caption was up for $took ms, not about 3300"; exit 1; }
+# With the round button there, it only hands the captions over, and shows none by itself.
+kill $window 2>/dev/null; mkdir "$T/run2"; print $launcher > "$T/run2/button"; seen=""
+osascript -l JavaScript "$T/captions.js" "$T/run2/caption" $launcher 2> "$T/log2" & window=$!
+sleep 0.9; print -r -- "live"$'\n'"$one $two" > "$T/run2/x" && mv -f "$T/run2/x" "$T/run2/caption"; sleep 0.6; seen+="$(<"$T/run2/said")|"
+print -r -- "hide" > "$T/run2/x" && mv -f "$T/run2/x" "$T/run2/caption"; sleep 0.5; [[ -e $T/run2/said ]] && seen+="still there"
+[[ $seen == "(1/2) $one|" ]] || { print -r -- "FAIL  the button got: $seen"; exit 1; }
+grep -q $'\tscreen\tshow' "$T/log2" && { print "FAIL  it also showed them by itself"; exit 1; }
 print PASS

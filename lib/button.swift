@@ -7,7 +7,8 @@
 //
 // It has no power and no state of its own: it reads the small files in RUN_DIR that the launcher, the listener and the printer
 // write, and a click writes the same files as the shortcuts do. If it crashes, everything else goes on.
-//   reads   busy, STOP, phase (thinking, working, typing, asking), sign (the listener's line), caption
+//   reads   busy, STOP, phase (thinking, working, typing, asking), sign (the listener's line), said (Freefall's words, one
+//           caption after another, from captions.js)
 //   writes  voice-task (a task), halted and STOP (stop), listen.request (hands-free), button (its process and place), ../listening
 import AppKit
 import SwiftUI
@@ -20,10 +21,6 @@ struct Files {
   func text(_ name: String) -> String { ((try? String(contentsOfFile: dir + "/" + name, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
   func write(_ name: String, _ text: String) { try? text.write(toFile: dir + "/" + name, atomically: true, encoding: .utf8) }
   func remove(_ name: String) { try? FileManager.default.removeItem(atPath: dir + "/" + name) }
-  func age(_ name: String) -> Double {
-    let date = (try? FileManager.default.attributesOfItem(atPath: dir + "/" + name))?[.modificationDate] as? Date
-    return date.map { -$0.timeIntervalSinceNow } ?? .infinity
-  }
 
   /// Like every stop: first the time, then a look for a running task. The launcher does it the other way round.
   func stop() {
@@ -57,19 +54,21 @@ enum Mood: String {
 }
 
 struct Status: Equatable {
-  var mood = Mood.idle, line = "", spoken = false, busy = false, listening = false
+  var mood = Mood.idle, line = "", spoken = false, busy = false, listening = false, model = ""
   init() {}
   init(_ files: Files) {
     let sign = files.text("sign"), stop = files.text("STOP"), phase = files.text("phase")
     busy = files.has("busy")
     listening = !sign.isEmpty && !["🔇", "⚠️", "■"].contains { sign.hasPrefix($0) }
-    let caption = files.text("caption"), answer = caption.hasPrefix("end\n") ? caption.dropFirst(4) : ""
+    var said = files.text("said")
+    if said.hasPrefix("🪂 On it…") { model = said.dropFirst(8).trimmingCharacters(in: .whitespaces); said = "" }   // the emoji says it already
+    for mark in ["✅ ", "🪂 "] { said = said.replacingOccurrences(of: mark, with: "") }
 
     if busy {
       if !stop.isEmpty && !["the user said", "getting a fresh start", "paused"].contains(where: { stop.hasPrefix($0) }) { mood = .stopping }
       else { mood = ["working": .working, "typing": .typing, "asking": .asking][phase] ?? .thinking }
     } else if stop.hasPrefix("paused") { mood = .paused }
-    else if !answer.isEmpty && !answer.hasPrefix("■") && files.age("caption") < max(6, Double(answer.count) / 15) { mood = .typing } // its captions are still running
+    else if !said.isEmpty && !said.hasPrefix("■") { mood = .typing }   // its answer is still running
     else if listening { mood = .listening }
     if let mark = ["⚠️", "■", "🔇"].first(where: { sign.hasPrefix($0) }) { if mark == "⚠️" { mood = .trouble } }
 
@@ -82,6 +81,7 @@ struct Status: Equatable {
     else if sign.hasPrefix("🎤 Listening") || sign.hasPrefix("💭") || sign.hasPrefix("🖱") { line = "" }
     else if let space = sign.firstIndex(of: " ") { line = String(sign[space...]).trimmingCharacters(in: .whitespaces) }
     if mood == .asking { line = "Please answer the question." }
+    else if line.isEmpty { line = said }             // your own words come first
   }
 }
 
@@ -94,6 +94,8 @@ struct Status: Equatable {
   @Published var draft = ""
   @Published var over = false
   @Published var breath = false
+  @Published var right = false                       // the button is near the left edge: the text goes to its right
+  @Published var top = false                         // and near the top edge: the text grows downwards
   var press: () -> Void = {}, submit: () -> Void = {}, stop: () -> Void = {}
 }
 
@@ -117,12 +119,17 @@ struct Corner: View {
   var status: Status { model.status }
 
   var body: some View {
-    HStack(spacing: 8) {
-      if model.open { field } else if !status.line.isEmpty { line }
-      button
+    HStack(alignment: model.top ? .top : .bottom, spacing: 8) {
+      if model.right { button; text } else { text; button }
     }
     .padding(Look.room)
     .fixedSize()
+  }
+
+  /// One line is level with the middle of the button; more lines grow away from the edge of the screen.
+  @ViewBuilder var text: some View {
+    if model.open { field.padding(model.top ? .top : .bottom, 5) }
+    else if !status.line.isEmpty { line.padding(model.top ? .top : .bottom, 6) }
   }
 
   var button: some View {
@@ -134,7 +141,7 @@ struct Corner: View {
       .scaleEffect(model.over ? 1.05 : 1)
       .contentShape(Circle())
       .onHover { model.over = $0 }
-      .help(status.mood.name)
+      .help(status.mood.name + (status.model.isEmpty ? "" : " · " + status.model))
       .accessibilityElement().accessibilityLabel("Freefall: \(status.mood.name)").accessibilityAddTraits(.isButton)
       .accessibilityAction { model.press() }
   }
@@ -142,7 +149,7 @@ struct Corner: View {
   var line: some View {
     // Your own words: the end of them is what matters. A message is always shown whole, on two lines if need be.
     Text(status.line).font(.system(size: 13)).foregroundStyle(.primary)
-      .lineLimit(status.spoken ? 1 : 3).truncationMode(status.spoken ? .head : .tail)
+      .lineLimit(status.spoken ? 1 : 7).truncationMode(status.spoken ? .head : .tail)
       .fixedSize(horizontal: false, vertical: true)
       .frame(width: min(Look.longest - 26, ceil((status.line as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width) + 2), alignment: .leading)
       .padding(.horizontal, 13).padding(.vertical, 8)
@@ -193,8 +200,8 @@ final class Stage: NSHostingView<Corner> {
   var from: NSPoint?, moved = false
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   func onButton(_ event: NSEvent) -> Bool {
-    let p = convert(event.locationInWindow, from: nil)
-    return hypot(p.x - (bounds.maxX - Look.room - Look.size / 2), p.y - bounds.midY) <= Look.size / 2
+    let p = event.locationInWindow, edge = Look.room + Look.size / 2, m = rootView.model     // counted from the bottom left corner
+    return hypot(p.x - (m.right ? edge : bounds.width - edge), p.y - (m.top ? bounds.height - edge : edge)) <= Look.size / 2
   }
   override func hitTest(_ point: NSPoint) -> NSView? {
     if let event = NSApp.currentEvent, [.leftMouseDown, .rightMouseDown].contains(event.type), onButton(event) { return self }
@@ -258,7 +265,12 @@ final class Stage: NSHostingView<Corner> {
   func move(by d: NSSize) { anchor = place(NSPoint(x: screen.maxX - anchor.x - d.width, y: anchor.y + d.height - screen.minY)); fit() }
   func keepPlace() { files.write("../button-place", "\(Int(screen.maxX - anchor.x)) \(Int(anchor.y - screen.minY))\n") }
   func fit() {
-    let s = stage.fittingSize, frame = NSRect(x: anchor.x + Look.room - s.width, y: anchor.y + Look.size / 2 - s.height / 2, width: s.width, height: s.height)
+    let right = anchor.x - Look.size - 8 - Look.longest < screen.minX, top = anchor.y + 150 > screen.maxY
+    if model.right != right { model.right = right }
+    if model.top != top { model.top = top }
+    let s = stage.fittingSize
+    let frame = NSRect(x: right ? anchor.x - Look.size - Look.room : anchor.x + Look.room - s.width,
+                       y: top ? anchor.y + Look.size + Look.room - s.height : anchor.y - Look.room, width: s.width, height: s.height)
     if panel.frame != frame { panel.setFrame(frame, display: true) }
     tellPlace()
   }
@@ -390,9 +402,9 @@ final class Stage: NSHostingView<Corner> {
   /// Draws it on a piece of a quiet desktop.
   @MainActor static func render(_ arguments: [String]) {
     let model = Model(), dark = arguments.contains("dark")
-    model.status = Status(Files(dir: arguments[2])); model.open = arguments.contains("open")
-    if arguments.count > 3, let words = arguments.dropFirst(3).last, !["dark", "open"].contains(words) { model.draft = words }
-    let scene = Corner(model: model).padding(6).frame(width: 400, height: 92, alignment: .bottomTrailing)
+    model.status = Status(Files(dir: arguments[2])); model.open = arguments.contains("open"); model.right = arguments.contains("right"); model.top = arguments.contains("top")
+    if arguments.count > 3, let words = arguments.dropFirst(3).last, !["dark", "open", "right", "top"].contains(words) { model.draft = words }
+    let scene = Corner(model: model).padding(6).frame(width: 400, height: 132, alignment: Alignment(horizontal: model.right ? .leading : .trailing, vertical: model.top ? .top : .bottom))
       .background(LinearGradient(colors: dark ? [Color(red: 0.16, green: 0.18, blue: 0.27), Color(red: 0.09, green: 0.10, blue: 0.15)] : [Color(red: 0.80, green: 0.86, blue: 0.94), Color(red: 0.90, green: 0.89, blue: 0.95)], startPoint: .topLeading, endPoint: .bottomTrailing))
     let view = NSHostingView(rootView: scene)
     let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize), styleMask: [.borderless], backing: .buffered, defer: true)   // never shown
