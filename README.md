@@ -115,11 +115,12 @@ Keep an Offhand window open in the background. Then talk to it from any app, in 
 
 #### Hands-free: a conversation
 
-**Press Cmd+Comma once**, then just talk. When you pause for two seconds, Offhand takes that as the end and answers or acts. Talk again, and that is your next prompt in the same conversation. **Press Cmd+Comma again** to turn everything off: the microphone, and the task if one is running.
+**Press Cmd+Comma once**, then just talk. When you pause for one and a half seconds, Offhand takes that as the end and answers or acts. Talk again, and that is your next prompt in the same conversation. **Press Cmd+Comma again** to turn everything off: the microphone, and the task if one is running.
 
 The button in the corner shows what is going on, with your words as you say them.
 
 - **What you say during a task** becomes the next prompt, once the task is done. Just **"stop"** stops the task at once.
+- **Your microphone:** with headphones on, Offhand uses the Mac's own microphone, so that music keeps its full quality and listening starts at once. AirPods are the exception: there it uses theirs, so that you can walk around. Music then sounds worse until you switch it off.
 - **The pause** can be longer or shorter: `./offhand --pause 3`, or `/pause 3` in the window. Offhand remembers it.
 - **Background noise**: speech below 5 of 15 bars of loudness is ignored. `/noise 3` lets quieter speech through, `/noise 8` needs louder speech, `/noise off` hears everything. "Stop" always counts. The bars are close to those of the input level in System Settings → Sound, but not exactly the same.
 - **While something is playing**, a prompt must begin with "Offhand", so that a video can't give it orders. The button tells you.
@@ -138,11 +139,11 @@ Cmd+Comma can also start Offhand when no window is open. This adds a small login
 
 #### Hold to talk: one thing at a time
 
-**Hold Cmd and the right Shift key**, talk, and let go. Letting go sends it, once the microphone is off. That usually takes a moment, but up to half a minute if Dictation is slow; the box then says "Switching the microphone off…". If Offhand can't be sure that it is off, it says so and doesn't send your words. If the orange dot stays at the top of the screen, press Esc or the Dictation key. A dark box appears at the bottom of the screen. Wait until it says **Listening**; your words appear as you speak. **Esc** or a click somewhere else cancels.
+**Hold Cmd and the right Shift key**, talk, and let go. Letting go sends it, once the microphone is off. That usually takes a moment, but up to half a minute if Dictation is slow; the box then says "Switching the microphone off…". If Offhand can't be sure that it is off, it says so and doesn't send your words. If the orange dot stays at the top of the screen, press Esc or the Dictation key. Wait until the round button shows 👂; your words appear beside it as you speak. **Esc** or a click somewhere else cancels.
 
 This also works while Offhand is busy, but unlike in hands-free mode it interrupts: Offhand holds still while you speak, then drops what it was doing and does what you said. It still knows what you talked about before. If you cancel, it goes on with its task. If you only say "stop", "cancel" or "never mind", it stops. When it asks you something in a dialog, you can say the answer the same way.
 
-The box uses macOS Dictation, so Dictation must be on in System Settings → Keyboard. Typing `/voice` in the Offhand window opens the same box; there you can also fix the words by typing, and Return sends them.
+This uses macOS Dictation, so Dictation must be on in System Settings → Keyboard. It listens with the microphone that is set there; with headphones on, choose the Mac's own there too, or music will sound like a telephone while you talk. Typing `/voice` in the Offhand window opens a box in which you can also fix the words by typing, and Return sends them. Without the round button, or with `OFFHAND_BOX=1`, that box also appears while you hold the keys.
 
 While an Offhand window is open, or while `--shortcut` is on, Cmd+Comma doesn't open Settings in your other apps. Use their menus instead. `--no-voice` starts Offhand without listening and without any keys.
 
@@ -164,12 +165,12 @@ After that, the key no longer opens Siri or normal Dictation, and without an Off
 
 Any other keyboard or button that sends right Control while you hold it should work the same way, without `--mic-key`.
 
-### Captions
+### What it says
 
-While a task runs, the AI's short notes appear in a bubble beside the round button, followed by the result. Long answers come in several parts, each with its number, such as (1/4), and go away after a few seconds. Without the button, and for a single `./offhand "task"`, they appear as captions at the bottom of the screen. Your own words aren't repeated there.
+Everything Offhand says appears in a bubble beside the round button: the AI's short notes while a task runs, and then the result. An answer begins to appear while the AI is still writing it. Long ones come in several parts, each with its number, such as (1/4), and go away after a few seconds. Nothing appears anywhere else on the screen.
 
-- To turn them off, use `./offhand --no-captions`.
-- The AI's screenshots leave the captions out (checked on macOS 27.3), so they never cover what it needs to see. Screen recordings leave them out too. To record them, start Offhand with `OFFHAND_CAPTIONS_RECORDABLE=1`; the AI then sees them as well.
+- To keep the words in the Terminal window only, use `./offhand --no-bubble`.
+- The AI's screenshots leave the button and its bubble out (checked on macOS 27.3), so they never cover what it needs to see. Screen recordings leave them out too. To record them, start Offhand with `OFFHAND_BUTTON_RECORDABLE=1`; the AI then sees them as well.
 
 ### Stopping it
 
@@ -211,7 +212,7 @@ offhand (zsh launcher)
  ├─ lib/choice.zsh   which model and effort a task gets
  ├─ lib/memory.zsh   what goes along when the AI, the model or the conversation changes, and your rules
  ├─ lib/printer.js   turns the AI's event stream into the live log you see
- ├─ lib/captions.js  the captions on your screen
+ ├─ lib/bubble.js  cuts what the AI says into pieces for the bubble beside the button
  ├─ lib/button       the round button in the corner (lib/button.swift)
  ├─ lib/listen.js    the keys, the listening box, and hands-free mode with its sign
  ├─ lib/ears         hands-free: listens and turns speech into prompts, on this Mac (lib/ears.swift)
@@ -221,6 +222,8 @@ offhand (zsh launcher)
 ```
 
 **The safety check.** The AI is told to ask before anything hard to undo. The tools also check by themselves: a click on a button such as "Send", "Delete" or "Pay", "Continue" on a checkout page, Return in a chat or in Terminal, a shortcut that deletes, or a switch in System Settings needs your Yes, whatever the AI thinks. A Yes to the AI's own question counts for one such step, within two minutes. Offhand never types into password or code fields, never types card numbers, and refuses some destructive Terminal commands completely. It goes by English words on the screen, so it can miss things: it is a second line of defence, not a guarantee.
+
+**Speed.** As soon as you begin to speak, or to type into the round button, Claude's program starts and waits for your words. After an action, Offhand looks at the screen until it holds still, and the last look is also the picture for the AI. The AI may send two steps together if the second is certain; if the first doesn't work, the second isn't done. `/speed` shows how long each kind of action takes, from the file `~/.offhand/times`, which says nothing about what you did.
 
 **The same place.** The AI thinks for some seconds about a picture. If a window has opened where it wants to click since then, or another app or field has the keyboard, Offhand does nothing and shows it a new picture. If the AI then wants the same again, it is done, because a video never holds still. It compares coarse squares, so it can miss a small change.
 
@@ -260,7 +263,7 @@ How it differs from the real Skydive: this version works screenshot by screensho
 ./test/refusal-test.sh        # a safety refusal stops a whole test, shown with dummy scripts (15 s)
 ./test/listen-box-test.sh    # the listening box, its keys and hands-free mode, with stand-ins for the microphone (1½ minutes)
 ./test/mic-key-test.sh       # the 🎤 key switch, without changing any key (6 s)
-./test/captions-test.sh     # how answers become captions, with a see-through window (35 s)
+./test/bubble-test.sh     # how answers become short pieces for the bubble (45 s)
 ./test/button-test.sh       # the round button in all its states, drawn into image files (15 s)
 ./test/button-live-test.sh  # the real button for eleven seconds: typing, and whether it holds still; takes the keyboard for a moment
 ./test/shortcut-test.sh     # starting Offhand with the shortcut, without taking any key (10 s)
@@ -269,7 +272,7 @@ How it differs from the real Skydive: this version works screenshot by screensho
 ./test/stress-test.sh       # many prompts in a row, stops at every moment, crashes (2 minutes)
 ```
 
-These use stand-ins, so they show nothing on the screen (`captions-test.sh` opens a window, but an invisible one) and don't move the mouse, press keys or use the microphone. The tests that start the listener first cut the real microphone, keyboard and shortcut calls out of their copy, and refuse to run if they can't. Watch the orange dot when you change that part. What only a person can check is in `docs/hand-tests.md` and `docs/hand-tests-new-version.md`. To see a real AI at work without letting it touch anything:
+These use stand-ins, so they show nothing on the screen and don't move the mouse, press keys or use the microphone. The tests that start the listener first cut the real microphone, keyboard and shortcut calls out of their copy, and refuse to run if they can't. Watch the orange dot when you change that part. What only a person can check is in `docs/hand-tests.md` and `docs/hand-tests-new-version.md`. To see a real AI at work without letting it touch anything:
 
 ```bash
 osascript -l JavaScript test/make-fake-screen.js /tmp/fake.png

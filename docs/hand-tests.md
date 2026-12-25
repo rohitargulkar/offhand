@@ -21,12 +21,12 @@ The most important ones come first. If you run out of time, stop after test 4.
 ## 2. Hold, talk, let go
 
 - **Do:** Hold **Cmd + right Shift**. Wait for **Listening**, say "What is seven times eight?", and let go.
-- **Should happen:** Your words appear as you speak. After you let go, the answer comes as a caption, and the orange dot goes away.
+- **Should happen:** Your words appear as you speak. After you let go, the answer appears beside the round button, and the orange dot goes away.
 - **If not:** If the box says the microphone didn't start, turn on Dictation in System Settings → Keyboard and try once more. If the words are wrong or missing, note what you said and what it wrote.
 
 ## 3. Hands-free on and off
 
-- **Do:** Press **Cmd+Comma** once. When the sign at the top says **Listening**, say "What is the capital of France?" and stay quiet for 2 seconds. After the answer, press **Cmd+Comma** again.
+- **Do:** Press **Cmd+Comma** once. When the round button shows 👂, say "What is the capital of France?" and stay quiet for 2 seconds. After the answer, press **Cmd+Comma** again.
 - **Should happen:** It answers without another key press. After the second press, the sign says the microphone is off, and the orange dot goes away.
 - **If not:** The first time, getting ready takes a moment, and macOS may ask about the microphone: allow it. If it doesn't switch off, move the mouse quickly into the top-left corner.
 

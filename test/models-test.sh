@@ -41,7 +41,7 @@ words_part() (   # what counts as a setting, without starting anything
 claude_part() (   # Claude: always Opus 5.6 at medium, unless you say otherwise
   open_window claude
   task "first"; check "Claude runs on Opus 5.6 at medium effort" 1 'runs_on $OPUS medium && shows "Opus 5.6 · medium (automatic)"'
-  check "the caption says so, too" 1 'captions | grep -q "On it… Opus 5.6 · medium"'
+  check "the bubble says so, too" 1 'bubble | grep -q "On it… Opus 5.6 · medium"'
   types "/effort high"; task "second"; check "/effort high counts from the next task on, in the same conversation" 1 'runs_on $OPUS high && grep -qx -- --resume "$D/args"'
   task "third"; check "and stays" 1 'runs_on $OPUS high'
   task "use low effort for this: fourth"; check "for one task, your words with it win" 1 'runs_on $OPUS low'
@@ -121,7 +121,7 @@ handover_part() (
   does "open risky page"; check "before a risky step, Terra hands over to Sol, in the same conversation" 1 '[[ "$(run_nr 1)" == "run $TERRA medium new"* && "$(run_nr 2)" == "run $SOL medium resume"* ]] && (( $(runs) == 2 ))'
   check "nothing risky was done, and Terra got nothing more done after that" 1 'grep -q "^$TERRA click Send -> .*Offhand now changes" "$D/calls" && grep -q "^$TERRA click After -> Nothing was done" "$D/calls" && ! grep -q "DRY .*After" "$RUN/actions.log"'
   check "Sol gets the log, and hears that a Yes doesn't count and nothing is to be repeated" 1 'grep -q "Don'\''t repeat what is already done" "$D/tasks" && grep -q "DRY click.*Menu" "$D/tasks" && grep -q "ask again" "$D/tasks"'
-  check "you see it" 1 'shows "🔁 Switching to Sol · medium: this step needs more care" && captions | grep -q "Switching to Sol"'
+  check "you see it" 1 'shows "🔁 Switching to Sol · medium: this step needs more care" && bubble | grep -q "Switching to Sol"'
   types "/new"; does "open stuck page"; check "two failed steps: Sol takes over" 1 '[[ "$(run_nr 2)" == "run $SOL medium resume"* ]] && shows "two steps didn'\''t work" || shows "two steps didn’t work"'
   types "/new"; does "open endless page"; check "twelve steps: Sol takes over" 1 '[[ "$(run_nr 2)" == "run $SOL medium resume"* ]] && (( $(grep -c "^$TERRA scroll -> Done" "$D/calls") == 12 ))'
   types "/new"; : > "$D/quiet-end"; does "open risky page"; rm -f "$D/quiet-end"; check "even if Terra ends by itself at that moment" 1 '(( $(runs) == 2 )) && [[ "$(run_nr 2)" == "run $SOL medium resume"* ]]'
@@ -161,7 +161,7 @@ wait
 for part in $parts; do print -r -- "[$part]"; cat "$T/$part.result"; done
 if grep -q '^FAIL' "$T"/*.result; then
   print "FAIL"
-  for log in "$T"/*/{out,tasks,captions}; do [[ -s $log ]] && { print -r -- "--- ${log#$T/}"; tail -n 25 "$log"; }; done
+  for log in "$T"/*/{out,tasks,bubble}; do [[ -s $log ]] && { print -r -- "--- ${log#$T/}"; tail -n 25 "$log"; }; done
   exit 1
 fi
 passed=$(cat "$T"/*.result | grep -c '^ok')

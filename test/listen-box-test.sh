@@ -176,7 +176,7 @@ on() { rm -f "$D/told"; do_ "$1" 0.2; do_ release; within 3 'told "^start"'; sle
 off() { check "$1" '(( $(seen "the microphone is off") == '$2' ))'; }   # has it gone off, this many times by now?
 hands_free_part() (
   ears=$T/ears; box hands_free
-  do_ press; check "Cmd+Comma switches hands-free conversation on, without the box" '(( $(seen "hands-free: listening") == 1 && $(seen opened) == 0 )) && told "^start --pause 2 --level 5$" && (( $(seen "sign: .*Listening") == 1 ))'
+  do_ press; check "Cmd+Comma switches hands-free conversation on, without the box" '(( $(seen "hands-free: listening") == 1 && $(seen opened) == 0 )) && told "^start --pause 1.5 --level 5$" && (( $(seen "sign: .*Listening") == 1 ))'
   do_ release; hears words "open the calc"; check "the sign shows the words as you speak" '(( $(seen "sign: .*“open the calc”") == 1 )) && [[ ! -e $R/voice-task ]]'
   hears prompt "Open the calculator."; check "a pause sends them, and the AI's tools aren't held up" '[[ "$(<"$R/voice-task")" == "Open the calculator." && ! -e $D/listening ]]'
   rm -f "$R/voice-task"; print $launcher > "$R/busy"; check "during a task the sign says that the AI is thinking" 'told "^working on$" && (( $(seen "sign: .*Thinking") >= 1 ))'
@@ -324,6 +324,15 @@ fresh_part() (   # a long job gets a fresh start: that is no stop, but a real on
   leave fresh
 )
 
+beside_part() (   # with the round button there, that shows your words, and the box stays hidden
+  box beside; print "$launcher 1 2 3 4" > "$R/button"
+  do_ hold 0.3; do_ "say open the calendar" 0.3
+  check "while you hold the keys, your words are what the button shows" '(( $(seen "sign: .*“open the calendar”") >= 1 )) && [[ "$(<"$R/sign")" == *"“open the calendar”"* ]]'
+  do_ "let go"; check "and they are sent as before" '[[ "$(<"$R/voice-task")" == "open the calendar" && ! -e $R/sign ]]'
+  rm -f "$R/voice-task"; do_ hold 0.5; do_ "let go"; check "its notes are in the button, too, and not in the box" '(( $(seen "sign: .*catch anything") == 1 && $(seen "note: ") == 0 ))'
+  leave beside
+)
+
 in_use_part() (   # another app, such as a call, uses the microphone when hands-free mode ends
   ears=$T/ears; box in_use; do_ press; do_ release; within 3 '(( $(seen "hands-free: listening") == 1 ))'; sleep 0.6
   : > "$D/mic-used"; do_ press; do_ release
@@ -331,7 +340,7 @@ in_use_part() (   # another app, such as a call, uses the microphone when hands-
   leave in_use
 )
 
-parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off hands_free_stop press task two_windows unclear in_use fresh) expected=141
+parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off hands_free_stop press task two_windows unclear in_use fresh beside) expected=145
 slow_parts=(late_0 late_2 late_5 late_10 no_answer stuck)   # one after the other, these would take minutes
 for part in $wanted; do (( ${parts[(Ie)$part]} || ${slow_parts[(Ie)$part]} )) || { print -u2 "listen-box-test: there is no part $part. There are: $parts $slow_parts"; exit 2; }; done
 (( $#wanted )) && { parts=(${parts:*wanted}) slow_parts=(${slow_parts:*wanted}) expected=0; }

@@ -168,18 +168,18 @@ do_memory() {   # after memory_words. Sets TOOK_BACK to a note for the AI, if it
       [[ -n $TALK ]] && say "From this conversation, I know everything you said: $#mine messages. After you close Offhand, it stays on this Mac for 24 hours." ||
         say "There is nothing from this conversation yet.${BEFORE:+ I still have the last one, from $(ago $BEFORE_AT): \"carry on\" brings it back.}"
       say "${c_dim}\"forget that rule\", \"forget the rule about ...\" and \"forget everything\" delete it.${c_off}"
-      caption end "🧠 $#RULES rules. The details are in the Offhand window." ;;
+      bubble end "🧠 $#RULES rules. The details are in the Offhand window." ;;
     rule)
       if [[ -n $ABOUT ]]; then for (( i = $#RULES; i; i-- )); do [[ ${(L)RULES[i]} == *"$ABOUT"* ]] && { hit=$i; break; }; done
       else hit=$#RULES; fi
-      (( hit )) || { say "I have no such rule. /memory shows them."; caption end "I have no such rule."; return 0; }
+      (( hit )) || { say "I have no such rule. /memory shows them."; bubble end "I have no such rule."; return 0; }
       rule=$RULES[hit]; RULES[hit]=(); save_rules
-      say "Forgotten: $rule"; caption end "🧠 Forgotten: $rule"
+      say "Forgotten: $rule"; bubble end "🧠 Forgotten: $rule"
       TALK+="${TALK:+$'\n'}User: $1"$'\n'"(This rule no longer counts: \"$rule\")"
       TOOK_BACK="(I have taken back this rule, so it no longer counts: \"$rule\") "; save_memory ;;
     rules)
       (( $#RULES )) || { say "You have given me no rules."; return 0; }
-      RULES=(); save_rules; say "All your rules are forgotten."; caption end "🧠 All your rules are forgotten."
+      RULES=(); save_rules; say "All your rules are forgotten."; bubble end "🧠 All your rules are forgotten."
       TALK+="${TALK:+$'\n'}User: $1"$'\n'"(None of the rules from before this count any more.)"
       TOOK_BACK="(I have taken back all my rules.) "; save_memory ;;
     all)
@@ -187,6 +187,6 @@ do_memory() {   # after memory_words. Sets TOOK_BACK to a note for the AI, if it
       SESSION_ID="" NOTE="" SIZE=0 PAUSED=0 AFRESH=0 QUICK="" SESSION_MODEL=""
       say "Forgotten: this conversation, the last one, and all your rules."
       say "${c_dim}Claude's and ChatGPT's own programs still keep their copies on this Mac, with the pictures: in ~/.claude/projects and ~/.codex/sessions.${c_off}"
-      caption end "🧠 Everything is forgotten, your rules too." ;;
+      bubble end "🧠 Everything is forgotten, your rules too." ;;
   esac
 }

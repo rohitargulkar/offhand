@@ -1,12 +1,13 @@
 #!/bin/zsh
 # Starts Offhand's ears (lib/ears.swift), which listen in hands-free mode. Compiles them first if they're new or changed.
 #   ears [--pause SECONDS] [--file AUDIO]...  |  ears --check        (commands and events: see lib/ears.swift)
+#   ears --prepare        only compiles them, so that the first start is quick, too
 emulate -R zsh
 source=${0:A:h}/ears.swift state=${OFFHAND_STATE:-$HOME/.offhand}
 tools=${OFFHAND_EARS_TOOLS:-/Library/Developer/CommandLineTools}      # tests point this at an empty folder
 problem() { print -r -- $'problem\t'"$1"; print closed; exit 1; }
 # In a test, only recordings: never the real microphone.
-[[ -n $OFFHAND_LISTEN_TEST && ${@[(I)--file]} == 0 && $1 != --check ]] && problem "REFUSED: a test wanted to use the real microphone."
+[[ -n $OFFHAND_LISTEN_TEST && ${@[(I)--file]} == 0 && $1 != (--check|--which|--prepare) ]] && problem "REFUSED: a test wanted to use the real microphone."
 
 # The program's name contains a checksum of its source, so an old one is never used after a change.
 program=$state/ears-$(/usr/bin/cksum < "$source" | /usr/bin/tr ' ' '-')
@@ -25,4 +26,5 @@ if [[ ! -x $program ]]; then
   mv -f "$new/ears" "$program" && rm -f -- ${old:#$program}
   rm -rf "$new"; trap - EXIT INT TERM HUP
 fi
+[[ $1 == --prepare ]] && exit 0
 exec "$program" "$@"
