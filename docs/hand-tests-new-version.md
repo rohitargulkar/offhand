@@ -2,7 +2,7 @@
 
 Automatic tests can't check these: they need your voice, your microphone and real apps. Do them in this order, and stop at the first one that goes really wrong.
 
-**Before you start:** close every open Offhand window with `/quit`. Open a new Terminal window, type `offhand` and press Return. Type `/model`: it should show **Opus 5.6** and **medium**. (If it says "There is no command /model", the old version is still running.)
+**Before you start:** close every open Offhand window with `/quit`. Open a new Terminal window, type `offhand` and press Return. Type `/model`: it should show **Sonnet 5.6** and **low**. (If it says "There is no command /model", the old version is still running.)
 
 **If something goes wrong at any time:** push the mouse into the top-left corner.
 

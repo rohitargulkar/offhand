@@ -41,6 +41,13 @@ If a line says FAIL, show it to Claude, and skip the rest.
 
 After a few normal tasks, type `/speed`. "checking" and "doing" should be lower than before for clicks and typing.
 
+## 7. Sonnet instead of Opus
+
+1. Type `/model`. It should say **Sonnet 5.6** and **low**.
+2. Do a few of your usual tasks, best on real websites: the pretend Mac on which Sonnet was tested is tidier than those.
+3. If it gets stuck, it should say "🔁 Switching to Opus 5.6" by itself, and go on.
+4. Is something worse than before? Type `/model opus` and give the same task again. Then tell Claude which task it was.
+
 ## If something is worse than before
 
 This brings the old version back. Quit Offhand and start it again afterwards:

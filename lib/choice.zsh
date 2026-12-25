@@ -4,10 +4,12 @@
 #   1. what you say with the task ("use Astra for this: ..."), for that task only
 #   2. what you have set: /model, /effort, "effort high", -m, --effort. It stays until you say "automatic".
 #   3. the simple rules further down (ChatGPT only), without asking an AI
-#   4. the usual: Claude Opus 5.6 or GPT-6.1 Sol, both at medium effort
-# The AI may ask for one step more or less effort (see `ladder`), but never changes what you have set.
+#   4. the usual: Claude Sonnet 5.6 at low effort, or GPT-6.1 Sol at medium. On a pretend Mac, Sonnet got as much right as Opus,
+#      in about a fifth less time, and more effort didn't help it (918 runs, 25 December 2026).
+# The AI may ask for one step more or less (see `ladder`), but never changes what you have set. From Sonnet, a step more is Opus,
+# which also takes over by itself when Sonnet is stuck (see `gets_help` in ../offhand).
 
-OPUS=claude-opus-5-6 TERRA=gpt-6.1-terra SOL=gpt-6.1-sol ASTRA=gpt-6.3-astra
+SONNET=claude-sonnet-5-6 OPUS=claude-opus-5-6 HAIKU=claude-haiku-5-5 TERRA=gpt-6.1-terra SOL=gpt-6.1-sol ASTRA=gpt-6.3-astra
 TERRA_ON=${OFFHAND_TERRA:-1}      # may the rules pick Terra? (0: no.) You always can, by name.
 SET_MODEL="" SET_EFFORT=""         # what you have set for this window; empty is automatic
 ONCE_MODEL="" ONCE_EFFORT=""       # what you said for the next or current task only
@@ -18,6 +20,8 @@ SESSION_MODEL=""                   # what the conversation so far ran on
 model_id() {   # model_id NAME: the full name for a short one. Anything else goes to the AI's program as it is.
   case ${(L)1} in
     opus) print -r -- $OPUS ;;
+    sonnet) print -r -- $SONNET ;;
+    haiku) print -r -- $HAIKU ;;
     terra) print -r -- $TERRA ;;
     sol) print -r -- $SOL ;;
     astra) print -r -- $ASTRA ;;
@@ -27,6 +31,8 @@ model_id() {   # model_id NAME: the full name for a short one. Anything else goe
 model_name() {   # the short name, for you
   case $1 in
     claude-opus-5-6|opus) print -r -- "Opus 5.6" ;;
+    claude-sonnet-5-6|sonnet) print -r -- "Sonnet 5.6" ;;
+    claude-haiku-5-5|haiku) print -r -- "Haiku 5.5" ;;
     gpt-*-terra) print -r -- Terra ;;
     gpt-*-sol) print -r -- Sol ;;
     gpt-*-astra) print -r -- Astra ;;
@@ -50,8 +56,8 @@ model_fits() {   # model_fits NAME BRAIN: a ChatGPT model can't run on Claude, n
     *) return 0 ;;
   esac
 }
-usual_model() { [[ $brain == gpt ]] && print -r -- $SOL || print -r -- $OPUS; }
-usual_effort() { [[ $1 == *astra* ]] && print -r -- low || print -r -- medium; }
+usual_model() { [[ $brain == gpt ]] && print -r -- $SOL || print -r -- $SONNET; }
+usual_effort() { [[ $1 == *(astra|sonnet|haiku)* ]] && print -r -- low || print -r -- medium; }
 
 # ---------------------------------------------------------------- what you say about it
 
@@ -141,6 +147,7 @@ show_choice() {   # for /model, /effort and "which model are you using?"
   local m=${SET_MODEL:-$(usual_model)} e
   e=${SET_EFFORT:-$(usual_effort "$m")}
   say "Model: $(model_name "$m") ($(by_whom ${SET_MODEL:+you})) · effort: $e ($(by_whom ${SET_EFFORT:+you}))"
+  [[ $brain == claude && -z $SET_MODEL ]] && say "${c_dim}If it gets stuck, Opus 5.6 takes over that task. \"Use Opus for this: ...\" begins with Opus.${c_off}"
   [[ $brain == gpt && -z $SET_MODEL ]] && (( TERRA_ON )) && say "${c_dim}Short, harmless tasks run on Terra, everything else on Sol. Astra only if you ask for it by name.${c_off}"
   [[ -n $NOW_MODEL ]] && say "${c_dim}The last task ran on $(now_label): model $(by_whom $MODEL_BY), effort $(by_whom $EFFORT_BY).${c_off}"
   return 0
@@ -177,7 +184,8 @@ simple_task() {
 # all you said (see carry in memory.zsh).
 TASK_MODEL="" TASK_EFFORT="" HOW=resume
 choose() {
-  local line=$1 same=${2:-} before=$SESSION_MODEL was=$NOW_EFFORT was_by=$EFFORT_BY
+  local line=$1 same=${2:-} before=$SESSION_MODEL was=$NOW_EFFORT was_by=$EFFORT_BY took_over=""
+  [[ $same == same && $NOW_MODEL == $OPUS && $MODEL_BY == rules ]] && (( RAISED )) && took_over=1
   once_words "$line"
   [[ $same == same ]] && : ${ONCE_MODEL:=$TASK_MODEL} ${ONCE_EFFORT:=$TASK_EFFORT}
   [[ -n $SESSION_ID && $SESSION_BRAIN == $brain ]] || before=""
@@ -190,7 +198,9 @@ choose() {
   elif [[ -n $SET_MODEL ]]; then NOW_MODEL=$SET_MODEL MODEL_BY=you
   else
     NOW_MODEL=$(usual_model) MODEL_BY=rules
-    if [[ $brain == gpt ]] && (( TERRA_ON )); then
+    if [[ $brain == claude ]]; then
+      [[ -n $took_over ]] && NOW_MODEL=$OPUS   # it has taken over this task, and keeps it
+    elif (( TERRA_ON )); then
       if [[ $same == same ]] && (( RAISED )); then :   # Sol has taken over this task, and keeps it
       elif [[ $before == $TERRA ]]; then
         # Terra may go on with something harmless. Anything else goes up to Sol, with the whole conversation.
@@ -213,10 +223,12 @@ choose() {
 # ladder up|down: the model and effort one step further, if the AI may have that by itself. Fails if not.
 # Never Astra, never more than high, and nothing that you have set yourself.
 ladder() {
-  local up=0 ; [[ $1 == up ]] && up=1
-  if (( up )) && [[ $NOW_MODEL == $TERRA && $MODEL_BY != you && $brain == gpt ]]; then
-    print -r -- "$SOL $([[ $EFFORT_BY == you ]] && print -r -- $NOW_EFFORT || print medium)"; return 0
-  fi
+  local bigger=""
+  [[ $1 == up && $MODEL_BY != you ]] && case $brain/$NOW_MODEL in
+    gpt/$TERRA) bigger=$SOL ;;
+    claude/$SONNET) bigger=$OPUS ;;
+  esac
+  [[ -n $bigger ]] && { print -r -- "$bigger $([[ $EFFORT_BY == you ]] && print -r -- $NOW_EFFORT || print medium)"; return 0; }
   [[ $EFFORT_BY != you && $NOW_MODEL != *astra* ]] || return 1
   case $1/$NOW_EFFORT in
     up/low) print -r -- "$NOW_MODEL medium" ;;

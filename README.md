@@ -49,11 +49,11 @@ Nothing to install: the screen and mouse tools are written in the JavaScript tha
 ./offhand                                   # interactive: type or say one task after another
 ./offhand "open Notes and make a note that says hello from Offhand"
 ./offhand --gpt "find the weather in Boston in Safari"
-./offhand -m sonnet "..."                   # pick a model
+./offhand -m opus "..."                     # pick a model: sonnet (the usual), opus or haiku
 ./offhand --gpt -m sol --effort high "..."  # ChatGPT: terra, sol or astra; effort: low, medium, high, xhigh or max
 ```
 
-Sonnet is faster, but less careful: in one test it clicked Continue on a checkout page without asking first. The default model asked.
+The usual model is Claude Sonnet at low effort, see [Model and effort](#model-and-effort).
 
 In interactive mode you can type a task or say it (see below). Follow-ups remember the conversation, so "now email that to me" works. These commands also work:
 `/hands-free` switches hands-free mode on or off, `/pause 3` sets its pause, `/voice` opens the listening box, `/gpt` and `/claude` switch brains, `/new` starts fresh, `/help` lists everything, and `/quit` exits.
@@ -91,12 +91,25 @@ When you move the mouse, click, scroll or type while Offhand works, it stops bet
 
 ### Model and effort
 
-Claude runs on Opus 5.6 and ChatGPT on GPT-6.1 Sol, both at medium effort. Each task shows what it runs on.
+Claude runs on Sonnet 5.6 at low effort, and ChatGPT on GPT-6.1 Sol at medium. Each task shows what it runs on.
 
-- **Until you say otherwise:** type `/model sol` or `/effort high`, or say "use Sol" or "effort high". "Effort automatic" and "automatic model" hand the choice back. `/model` shows what is set.
-- **For one task:** "use high effort for this: sort my notes". Astra uses up a ChatGPT plan several times as fast, so by name it is always for one task only: "use Astra for this: ...".
+- **Until you say otherwise:** type `/model opus` or `/effort high`, or say "use Opus" or "effort high". "Effort automatic" and "automatic model" hand the choice back. `/model` shows what is set.
+- **For one task:** "use Opus for this: ..." or "use high effort for this: sort my notes". Astra uses up a ChatGPT plan several times as fast, so by name it is always for one task only: "use Astra for this: ...".
+- **If Sonnet gets stuck**, Opus 5.6 takes over that task, with the whole conversation: when Sonnet asks for it, or when three of its last eight steps have failed. The next task begins with Sonnet again. If you have chosen Sonnet yourself, it stays Sonnet.
 - **The AI itself** may ask for one step more or less per task, never more than high and never Astra. It can't change what you have set.
 - **Terra** (ChatGPT only): short, harmless tasks such as "search YouTube for jazz and play it" run on GPT-6.1 Terra, which uses about half as much. Simple rules decide, without another AI. If a step is risky, two steps fail, or it takes more than 12, Sol takes over with the whole conversation. `OFFHAND_TERRA=0 ./offhand --gpt` switches this off.
+
+**Why Sonnet at low effort?** On 25 December 2026, three Claude models did 36 tasks on a pretend Mac at three levels of effort, 918 runs in all: opening apps, searching, forms, messages, calendar, files, scams and longer jobs.
+
+| | right | time per task | price per task |
+| --- | --- | --- | --- |
+| **Sonnet, low** | 102 of 102 | 12.2 s | $0.04 |
+| Sonnet, high | 102 of 102 | 13.6 s | $0.05 |
+| Opus, low | 102 of 102 | 15.3 s | $0.09 |
+| Opus, medium (the usual until then) | 102 of 102 | 15.5 s | $0.09 |
+| Haiku, low | 99 of 102 | 12.2 s | $0.003 |
+
+More effort only took longer. Haiku got stuck on a fake virus warning, so it is only for simple things. (The prices are what the API would charge. With your plan you pay nothing extra, but they show how fast each one uses it up.) The pretend Mac is tidier than real websites. In an early test, Sonnet once pressed Continue on a checkout page without asking; since then, the tools ask before that by themselves, whichever model it is.
 
 ### What it remembers
 
@@ -276,7 +289,7 @@ How it differs from the real Skydive: this version works screenshot by screensho
 ./test/mcp-smoke.sh          # the mouse, keyboard and screenshot tools, with stand-ins for the real ones (7 s)
 ./test/voice-flow-test.sh    # spoken and typed tasks, stopping and leaving, with a stand-in for the AI (1½ minutes)
 ./test/limits-test.sh         # limits, long jobs, fresh starts and stops, in a copy without the listener (40 s)
-./test/models-test.sh        # which model and effort a task gets, and handing over from Terra to Sol (1 minute)
+./test/models-test.sh        # which model and effort a task gets, and when Opus or Sol takes over (1 minute)
 ./test/memory-test.sh        # what goes along after a switch or a restart, rules, and what is taken out (1 minute)
 ./test/refusal-test.sh        # a safety refusal stops a whole test, shown with dummy scripts (15 s)
 ./test/listen-box-test.sh    # the listening box, its keys and hands-free mode, with stand-ins for the microphone (1½ minutes)
