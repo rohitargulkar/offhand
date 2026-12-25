@@ -239,6 +239,8 @@ offhand (zsh launcher)
 
 **Buttons by name.** `lib/elements.swift` asks macOS for the names of the buttons and fields in the app in front, so that the AI can press "Search" instead of aiming at a picture. It uses the same permission as clicking, and is compiled once with Apple's Command Line Tools. Without them, or in apps that don't tell their names, Offhand goes by the screenshots as before.
 
+**Waiting for words.** Nobody can guess how long a page takes. So the AI says which words will show that its step has worked, such as "Search Wikipedia", and can send the next step along. Offhand looks about 5 times a second and goes on the moment the words are there: on the screen, read by macOS on this Mac in less than 0.1 seconds, or as the name of a field or button. If they don't come within 15 seconds, nothing that was sent along is done. Every step still goes through the safety check. `OFFHAND_WORDS=0 offhand` switches that off.
+
 **Instant commands.** "Scroll down", "again", "open Safari" and "open YouTube", and by voice also "next tab", "new tab", "zoom in" and "go back", work at once and without the AI. `OFFHAND_INSTANT=0 offhand` switches that off.
 
 Each action returns a fresh screenshot, so the AI sees the result straight away. Offhand takes it once the screen has reacted and holds still, not after a fixed time. Only waiting doesn't, if nothing on the screen has changed. Screenshots go to Claude at 1280×800 and to ChatGPT at about 1229×768, and clicks are scaled back to your screen. The Claude brain gets only the Mac tools, with Claude Code's own file and shell tools turned off. The ChatGPT brain runs in Codex's read-only sandbox, with its shell, web search, helper agents and your other Codex tools turned off.

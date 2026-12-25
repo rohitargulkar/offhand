@@ -201,6 +201,7 @@ mcp_env_pairs() {   # NAME=VALUE lines for the tool server's environment
   print -r -- "OFFHAND_LOOK_FIRST=1"
   [[ -z $fake_screen && -e $STATE/background ]] && print -r -- "OFFHAND_BACKGROUND=$LIB/background"   # /background on
   [[ -n ${OFFHAND_SHARE:-} ]] && print -r -- "OFFHAND_SHARE=$OFFHAND_SHARE"
+  [[ -n ${OFFHAND_WORDS:-} ]] && print -r -- "OFFHAND_WORDS=$OFFHAND_WORDS"
   [[ -n $LISTENER ]] || print -r -- "OFFHAND_NO_VOICE=1"   # a question then doesn't suggest to speak the answer
   print -r -- "OFFHAND_MAX_W=$1"
   print -r -- "OFFHAND_MAX_H=$2"
@@ -1222,6 +1223,7 @@ main() {
   local permissions=""
   [[ -z $fake_screen ]] && { check_permissions > "$RUN/permissions" & permissions=$!; }
   [[ -z $fake_screen ]] && { OFFHAND_STATE=$STATE "$LIB/elements" --prepare < /dev/null > /dev/null 2>&1 &! }   # the first time, it is compiled
+  [[ -z $fake_screen && ${OFFHAND_WORDS:-1} != 0 ]] && { /usr/bin/osascript -l JavaScript "$LIB/mac-mcp.js" --warm-words "$RUN" < /dev/null > /dev/null 2>&1 &! }   # tries out how macOS reads the words on the screen
   start_bubble
   start_button
   [[ -z $task ]] && start_listener
