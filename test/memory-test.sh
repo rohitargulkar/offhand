@@ -86,7 +86,9 @@ rules_part() (
   says "Forget the rule about send."; within 3 'shows "Forgotten: Never send anything."'; check "\"forget the rule about ...\"" 1 '[[ ! -e $D/state/rules ]]'
   task "never use the mouse"; types "wait for it"; within 6 '[[ $(last_task) == *"wait for it" ]] && ! free'; says "Forget everything."
   check "\"forget everything\" ends the task and deletes it all" 6 'free && [[ ! -e $D/state/rules && ! -e $D/state/memory ]] && shows "still keep their copies"'
+  task "one more"; n=$(grep -c "Fresh conversation" "$D/out"); says "/new"; check "New Conversation in the button's menu works" 3 '(( $(grep -c "Fresh conversation" "$D/out") == n + 1 ))'; : > "$D/args"
   : > "$D/tasks"; task "hello again"; check "after that, the AI knows nothing" 1 '[[ "$(<"$D/tasks")" == "hello again" ]] && ! grep -qx -- --resume "$D/args"'
+  says "/quit"; check "and so does Quit" 5 'gone $WINDOW'
 )
 restart_part() (
   open_window restart; task "Never delete anything."; task "build a snake game"; task "the code is 482913, use it"
@@ -108,7 +110,7 @@ restart_part() (
   : > "$D/tasks"; "${command[@]}" "one task" > "$D/out" 2>&1 < /dev/null; check "freefall \"task\" follows your rules, too" 1 'got "- Never delete anything." && got "one task"'
 )
 
-parts=(words switch rules restart) expected=79
+parts=(words switch rules restart) expected=81
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

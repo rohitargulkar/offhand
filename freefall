@@ -31,6 +31,7 @@ source "$LIB/choice.zsh" && source "$LIB/memory.zsh" || exit 1
 dry_run=0
 fake_screen=""
 case ${(L)${FREEFALL_CAPTIONS:-1}} in 0|off|no|false) captions=0 ;; *) captions=1 ;; esac
+case ${(L)${FREEFALL_BUTTON:-1}} in 0|off|no|false) button=0 ;; *) button=1 ;; esac
 case ${(L)${FREEFALL_VOICE:-1}} in 0|off|no|false) voice=0 ;; *) voice=1 ;; esac
 interactive=0
 hands_free=0
@@ -64,6 +65,7 @@ Freefall (local): an AI that sees your screen and uses your mouse and keyboard.
   freefall -m MODEL "task"    choose a model: sonnet or opus; with --gpt: terra, sol or astra
   freefall --effort high      how hard the AI thinks: low, medium (the usual), high, xhigh or max
   freefall --no-captions      don't show the AI's words as captions on the screen
+  freefall --no-button        don't show the round button in the corner of the screen
   freefall --hands-free       start listening right away: just talk, and pause when you're done
   freefall --pause 3          hands-free: how many seconds of silence end what you say (now $(pause_length))
   freefall --noise 5          hands-free: speech below 5 of 15 bars is background noise (now $(noise_level); 0: off)
@@ -240,7 +242,7 @@ start_claude() {
     --allowedTools "mcp__mac"
     --permission-mode dontAsk
     --restricted --disable-slash-commands
-    --output-format stream-json --verbose
+    --output-format stream-json --verbose --include-partial-messages   # those only tell the button that it is writing
   )
   args+=(--model "$NOW_MODEL" --effort "$NOW_EFFORT")
   [[ -n $resume ]] && args+=(--resume "$resume")
@@ -312,6 +314,11 @@ start_captions() {   # one caption window for the whole session; it outlives Ctr
 }
 
 # ---------------------------------------------------------------- speaking a task (interactive mode)
+
+start_button() {   # the round button in the corner. It only reads and writes the small files in RUN, so everything works without it, too.
+  (( button )) && [[ -z $fake_screen ]] || return 0   # never in a test
+  ( trap '' INT HUP; exec "$LIB/button" "$RUN" $$ ) < /dev/null > /dev/null 2>> "$STATE/button.log" &
+}
 
 start_listener() {   # waits for the shortcut or the 🎤 key and shows the listening box; ends when Freefall does
   (( voice )) || return 0
@@ -566,7 +573,7 @@ run_task() {
 
   /usr/bin/osascript -l JavaScript "$LIB/watcher.js" "$RUN/STOP" $$ "$RUN/halted" $goes < /dev/null &
   watcher=$!
-  rm -f "$RUN/usage" "$RUN/answer" "$RUN/explained"
+  rm -f "$RUN/usage" "$RUN/answer" "$RUN/explained" "$RUN/phase"
   [[ $task == "(This is my spoken answer"* ]] || rm -f "$RUN/said-yes"   # that yes was only for the question
   local fresh=$FRESH_DURING ; (( ${#TALK} < 30000 && ! STAY )) || fresh=""   # as in start_afresh
   MAY_CHANGE=1; rm -f "$RUN/request"
@@ -861,14 +868,8 @@ run_instant() {   # does it. 0: done; 130: you stopped it; 2: not certain; 1: it
 # ---------------------------------------------------------------- interactive mode
 
 banner() {
-  say "${c_bold}🪂 Freefall (local)${c_off}  ${c_dim}brain: $(brain_label) · $ACCOUNT${c_off}"
-  say "${c_dim}   Type what you want done and press Return, for example: open YouTube and play some jazz${c_off}"
-  if (( voice )); then
-    say "${c_dim}   Or talk, in any app: press Cmd+Comma, then just speak, and pause when you're done. Press it again to turn it off.${c_off}"
-    say "${c_dim}   To say one thing only: hold Cmd + Right Shift while you speak, then let go.${c_off}"
-  fi
-  say "${c_dim}   To stop a task: slam the mouse into the top-left corner, hold Esc, or press Ctrl+C here.${c_off}"
-  say "${c_dim}   /help shows everything else · /quit closes Freefall${c_off}"
+  say "${c_bold}🪂 Freefall${c_off}  ${c_dim}$(brain_label) · $ACCOUNT${c_off}"
+  say "${c_dim}Type here or in the corner button$( (( voice )) && print ', or press Cmd+Comma and talk'). Stop: mouse to the top-left corner. /help · /quit${c_off}"
 }
 
 switch_brain() {
@@ -1065,6 +1066,7 @@ main() {
       --doctor) doctor; exit $? ;;
       --dry-run) dry_run=1 ;;
       --no-captions) captions=0 ;;
+      --no-button) button=0 ;;
       --no-voice) voice=0 ;;
       --hands-free) hands_free=1 ;;
       --pause) set_pause "${2:-}"; exit $? ;;
@@ -1098,7 +1100,7 @@ main() {
   [[ -z $fake_screen ]] && { check_permissions > "$RUN/permissions" & permissions=$!; }
   [[ -z $fake_screen ]] && { FREEFALL_STATE=$STATE "$LIB/elements" --prepare < /dev/null > /dev/null 2>&1 &! }   # the first time, it is compiled
   start_captions
-  [[ -z $task ]] && start_listener
+  [[ -z $task ]] && { start_button; start_listener; }
   check_brain || exit 1
   if [[ -n $permissions ]] && ! wait $permissions; then
     cat "$RUN/permissions"

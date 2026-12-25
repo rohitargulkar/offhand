@@ -826,6 +826,14 @@ function safetyChecks() {
     mac.inside.CFG.elements = ''; mac.call('click', { x: 445, y: 267, target: 'Continue button' }); mac.want(mac.dialogs.length === 2 && !did(mac), 'without the names at all: ' + mac.dialogs.length + ' questions');
     mac.call('click', { x: 445, y: 267, target: 'Play button' }); mac.want(mac.dialogs.length === 2, 'it asks for a harmless one');
   });
+  safe('a click where Freefall\'s own button is: that steps aside first', { at: button('Search') }, function (mac) {
+    mac.alive[99] = true; mac.files[RUN + '/button'] = '99 1300 780 44 44\n'; var hidden = 0;
+    mac.at(0.3, function () { if (mac.files[RUN + '/aside']) { hidden = mac.now; delete mac.files[RUN + '/aside']; mac.files[RUN + '/button'] = '99\n'; } });
+    mac.call('click', { x: 1175, y: 712, target: 'Search' }); var down = mac.events.filter(function (e) { return /left down/.test(e.name); })[0];
+    mac.want(hidden > 0, 'nobody asked it to step aside'); mac.want(down && down.t > hidden, 'it clicked before');
+    mac.files[RUN + '/button'] = '99 1300 780 44 44\n'; mac.call('click', { x: 445, y: 267, target: 'Search' }); mac.want(!mac.files[RUN + '/aside'], 'it also asks for a click somewhere else');
+    delete mac.alive[99]; mac.call('click', { x: 1175, y: 712, target: 'Search' }); mac.want(!mac.files[RUN + '/aside'], 'it waits for a button that has crashed');
+  });
   safe('Terra leaves a risky step to Sol, even after your Yes to its own question', { at: button('Send') }, function (mac) {
     mac.inside.CFG.handover = true; mac.inside.CFG.requestFile = RUN + '/request'; say(mac, 'Yes');
     mac.call('ask_user', { question: 'Shall I send it?' }); var r = mac.call('click', { x: 445, y: 267, target: 'Send' });

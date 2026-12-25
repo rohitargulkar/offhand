@@ -60,6 +60,23 @@ In interactive mode you can type a task or say it (see below). Follow-ups rememb
 
 Keep the Terminal window small and to one side, because the AI sees everything on your main screen.
 
+### The button
+
+A small round button sits in the bottom right corner of the screen. Its emoji says what Freefall is doing:
+
+| | |
+| --- | --- |
+| 🪂 | ready |
+| 👂 | listening; your words appear beside it as you speak |
+| 🤔 | thinking |
+| 🛠️ | working on your Mac |
+| ✍️ | answering you |
+| ❓ | it has a question for you |
+
+**Click it** to type a task, and press Return. While Freefall works, the same field has a red Stop button. **Drag it** to another place, and it stays there. **Right-click** for hands-free listening, a new conversation, and Quit.
+
+The AI can't see the button. If it has to click right there, the button steps aside for a moment. `--no-button` starts Freefall without it; a small sign at the top of the screen then shows when it is listening.
+
 ### Model and effort
 
 Claude runs on Opus 5.6 and ChatGPT on GPT-6.1 Sol, both at medium effort. Each task shows what it runs on.
@@ -88,16 +105,16 @@ Keep a Freefall window open in the background. Then talk to it from any app, in 
 
 **Press Cmd+Comma once**, then just talk. When you pause for two seconds, Freefall takes that as the end and answers or acts. Talk again, and that is your next prompt in the same conversation. **Press Cmd+Comma again** to turn everything off: the microphone, and the task if one is running.
 
-A small sign at the top of the screen shows what is going on: 🎤 listening (with your words as you say them), 💭 thinking, or 🖱 acting.
+The button in the corner shows what is going on, with your words as you say them.
 
 - **What you say during a task** becomes the next prompt, once the task is done. Just **"stop"** stops the task at once.
 - **The pause** can be longer or shorter: `./freefall --pause 3`, or `/pause 3` in the window. Freefall remembers it.
 - **Background noise**: speech below 5 of 15 bars of loudness is ignored. `/noise 3` lets quieter speech through, `/noise 8` needs louder speech, `/noise off` hears everything. "Stop" always counts. The bars are close to those of the input level in System Settings → Sound, but not exactly the same.
-- **While something is playing**, a prompt must begin with "Freefall", so that a video can't give it orders. The sign tells you.
+- **While something is playing**, a prompt must begin with "Freefall", so that a video can't give it orders. The button tells you.
 - **Questions**, such as whether it may send something, have to be answered with a click or with the held keys below. A voice in the room can't say yes for you.
 - **The emergency stop** (see below) also switches the microphone off, even when no task is running.
 
-Only one Freefall window works at a time. If you give a task to a second one meanwhile, it says so and doesn't start. If hands-free mode couldn't make out what you said, the sign says that, too.
+Only one Freefall window works at a time. If you give a task to a second one meanwhile, it says so and doesn't start. If hands-free mode couldn't make out what you said, the button says that, too.
 
 Freefall can't tell your voice from other people's, only a loud one from a quiet one, so switch this off when others are talking, and when you leave the Mac. Your speech is turned into text on this Mac, not on a server. The first time, Freefall needs a moment to get ready, and macOS asks whether Terminal may use the microphone. To begin listening as soon as Freefall starts, use `./freefall --hands-free`.
 
@@ -183,6 +200,7 @@ freefall (zsh launcher)
  ├─ lib/memory.zsh   what goes along when the AI, the model or the conversation changes, and your rules
  ├─ lib/printer.js   turns the AI's event stream into the live log you see
  ├─ lib/captions.js  the captions on your screen
+ ├─ lib/button       the round button in the corner (lib/button.swift)
  ├─ lib/listen.js    the keys, the listening box, and hands-free mode with its sign
  ├─ lib/ears         hands-free: listens and turns speech into prompts, on this Mac (lib/ears.swift)
  ├─ lib/freefall-shortcut  lets Cmd+Comma start Freefall when no window is open (lib/starter.js)
@@ -211,7 +229,7 @@ How it differs from the real Skydive: this version works screenshot by screensho
 - **The shortcuts or the 🎤 key do nothing**: they only work while a Freefall window is open. `./freefall --mic-key status` shows whether 🎤 belongs to Freefall.
 - **Hands-free mode cuts you off, or takes too long**: set the pause, for example `./freefall --pause 3`.
 - **Hands-free mode doesn't start, or says that the microphone isn't allowed**: allow it for Terminal in System Settings → Privacy & Security → Microphone. If it can't work at all on your Mac, Cmd+Comma opens the listening box instead: talk, and press it again to send.
-- **Hands-free mode ignores you**: if the sign says that sound is playing, begin with "Freefall", or pause the music.
+- **Hands-free mode ignores you**: if the button says that sound is playing, begin with "Freefall", or pause the music.
 - **The box says the microphone didn't start**: turn on Dictation in System Settings → Keyboard. If it is on, a macOS update may be the cause, because Dictation finds the box through a macOS call that Apple doesn't document (`takeAppID` in `lib/listen.js`). You can still type into the box.
 - **"No connection to Claude"**: the internet is off, or something blocks it. Freefall keeps trying for a few minutes; say "stop" to give up.
 - **The ChatGPT brain says a tool call "requires approval"**: update the ChatGPT app. This needs Codex's `default_tools_approval_mode` setting.
@@ -231,6 +249,8 @@ How it differs from the real Skydive: this version works screenshot by screensho
 ./test/listen-box-test.sh    # the listening box, its keys and hands-free mode, with stand-ins for the microphone (1½ minutes)
 ./test/mic-key-test.sh       # the 🎤 key switch, without changing any key (6 s)
 ./test/captions-test.sh     # how answers become captions, with a see-through window (35 s)
+./test/button-test.sh       # the round button in all its states, drawn into image files (15 s)
+./test/button-live-test.sh  # the real button for two seconds; takes the keyboard for a moment
 ./test/shortcut-test.sh     # starting Freefall with the shortcut, without taking any key (10 s)
 ./test/ears-test.sh         # what hands-free mode hears, with sound files made on the spot (70 s)
 ./test/wait-test.sh         # waiting until something on the screen changes, with a made-up screen (13 s)

@@ -52,6 +52,7 @@ review_part() (   # found by reading the code
   types "the steps"; within 6 '[[ $(last_task) == *"the steps" ]] && ! free'; types "continue"; within 8 '(( $(grep -c "Paused to save" "$D/out") == 2 )) && free'; sleep 0.6
   check "a \"continue\" typed before a pause doesn't count" 1 'free && [[ $(last_task) == *"the steps" ]]'
   types "/gpt"; check "with the other AI, it says that the conversation comes along" 4 'shows "ChatGPT gets what was said so far, without the pictures."'
+  within 6 free; types "the steps"; check "during a task, the button hears what the AI is doing" 4 '[[ "$(<"$RUN/phase")" == (thinking|working|typing) ]]'; within 8 free
   exec 3>&-; check "nothing is left running" 6 'gone $WINDOW && ! pgrep -f "$D/state" > /dev/null'
 )
 
@@ -161,7 +162,7 @@ voice_hint_part() (   # the tools know whether anybody listens in this window
   check "and the first click needs a look at the screen" 1 'grep -q FREEFALL_LOOK_FIRST "$D/args"'
 )
 
-parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint) expected=81
+parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint) expected=82
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

@@ -1,0 +1,406 @@
+// Freefall's button: one small round button in the corner of the screen. Its emoji says what Freefall is doing, one line beside
+// it appears only when there is something to read, and a click opens a slim field to type into.
+//   button RUN_DIR LAUNCHER_PID                    the button; ends when Freefall does
+//   button --render FILE.png RUN_DIR [dark] [open] [TEXT]     only draws it into a file: nothing appears on the screen
+//   button --do stop|talk|send [WORDS] RUN_DIR     what a click does, for tests
+// Tests compile it with -D RENDER_ONLY. The code that shows it isn't even in that program.
+//
+// It has no power and no state of its own: it reads the small files in RUN_DIR that the launcher, the listener and the printer
+// write, and a click writes the same files as the shortcuts do. If it crashes, everything else goes on.
+//   reads   busy, STOP, phase (thinking, working, typing, asking), sign (the listener's line), caption
+//   writes  voice-task (a task), halted and STOP (stop), listen.request (hands-free), button (its process and place), ../listening
+import AppKit
+import SwiftUI
+
+// MARK: - What is going on
+
+struct Files {
+  let dir: String
+  func has(_ name: String) -> Bool { FileManager.default.fileExists(atPath: dir + "/" + name) }
+  func text(_ name: String) -> String { ((try? String(contentsOfFile: dir + "/" + name, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+  func write(_ name: String, _ text: String) { try? text.write(toFile: dir + "/" + name, atomically: true, encoding: .utf8) }
+  func remove(_ name: String) { try? FileManager.default.removeItem(atPath: dir + "/" + name) }
+  func age(_ name: String) -> Double {
+    let date = (try? FileManager.default.attributesOfItem(atPath: dir + "/" + name))?[.modificationDate] as? Date
+    return date.map { -$0.timeIntervalSinceNow } ?? .infinity
+  }
+
+  /// Like every stop: first the time, then a look for a running task. The launcher does it the other way round.
+  func stop() {
+    write("halted", "\(Int(Date().timeIntervalSince1970 * 1000)) you clicked Stop\n")
+    remove("voice-task")
+    if has("busy") { write("STOP", "you clicked Stop") }
+  }
+  func toggleListening() { write("listen.request", "talk\n") }
+  /// False if words that you have said are still waiting there: then try again in a moment.
+  func send(_ words: String) -> Bool {
+    if has("voice-task") { return false }
+    write("voice-task", words); return true
+  }
+}
+
+enum Mood: String {
+  case idle = "🪂", listening = "👂", thinking = "🤔", working = "🛠️", typing = "✍️", asking = "❓", paused = "⏸️", stopping = "🛑", trouble = "⚠️"
+  var name: String {
+    switch self {
+    case .idle: "Freefall is ready"
+    case .listening: "Listening"
+    case .thinking: "Thinking"
+    case .working: "Working"
+    case .typing: "Answering"
+    case .asking: "Freefall has a question for you"
+    case .paused: "Paused"
+    case .stopping: "Stopping"
+    case .trouble: "Something needs your attention"
+    }
+  }
+}
+
+struct Status: Equatable {
+  var mood = Mood.idle, line = "", spoken = false, busy = false, listening = false
+  init() {}
+  init(_ files: Files) {
+    let sign = files.text("sign"), stop = files.text("STOP"), phase = files.text("phase")
+    busy = files.has("busy")
+    listening = !sign.isEmpty && !["🔇", "⚠️", "■"].contains { sign.hasPrefix($0) }
+    let caption = files.text("caption"), answer = caption.hasPrefix("end\n") ? caption.dropFirst(4) : ""
+
+    if busy {
+      if !stop.isEmpty && !["the user said", "getting a fresh start", "paused"].contains(where: { stop.hasPrefix($0) }) { mood = .stopping }
+      else { mood = ["working": .working, "typing": .typing, "asking": .asking][phase] ?? .thinking }
+    } else if stop.hasPrefix("paused") { mood = .paused }
+    else if !answer.isEmpty && !answer.hasPrefix("■") && files.age("caption") < max(6, Double(answer.count) / 15) { mood = .typing } // its captions are still running
+    else if listening { mood = .listening }
+    if let mark = ["⚠️", "■", "🔇"].first(where: { sign.hasPrefix($0) }) { if mark == "⚠️" { mood = .trouble } }
+
+    // The line: your words while you speak, and what you need to know. Never what the emoji says already.
+    if let from = sign.firstIndex(of: "“"), !sign.contains("say “stop”"), !sign.contains("begin with “") {
+      line = (sign.contains("next: “") ? "Next: " : "") + String(sign[from...]).trimmingCharacters(in: CharacterSet(charactersIn: "“”"))
+      spoken = true
+      if !busy { mood = .listening }
+    } else if sign.contains("begin with “") { line = "Sound is playing. Begin with “Freefall”." }
+    else if sign.hasPrefix("🎤 Listening") || sign.hasPrefix("💭") || sign.hasPrefix("🖱") { line = "" }
+    else if let space = sign.firstIndex(of: " ") { line = String(sign[space...]).trimmingCharacters(in: .whitespaces) }
+    if mood == .asking { line = "Please answer the question." }
+  }
+}
+
+// MARK: - How it looks
+
+/// Everything that can change, in one place. (@State would need all of Xcode to compile.)
+@MainActor final class Model: ObservableObject {
+  @Published var status = Status()
+  @Published var open = false
+  @Published var draft = ""
+  @Published var over = false
+  @Published var breath = false
+  var press: () -> Void = {}, submit: () -> Void = {}, stop: () -> Void = {}
+}
+
+enum Look {
+  static let size = 44.0, field = 248.0, longest = 300.0
+  static let surface = Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.19, alpha: 0.97) : NSColor(white: 1, alpha: 0.97) })
+  static let edge = Color.primary.opacity(0.10)
+  static let room = 14.0                            // around it all, for the shadow
+}
+
+struct Surface<S: Shape>: ViewModifier {
+  let shape: S
+  func body(content: Content) -> some View {
+    content.background(Look.surface, in: shape).overlay(shape.stroke(Look.edge, lineWidth: 0.5))
+      .shadow(color: .black.opacity(0.16), radius: 7, y: 2)
+  }
+}
+
+struct Corner: View {
+  @ObservedObject var model: Model
+  var status: Status { model.status }
+
+  var body: some View {
+    HStack(spacing: 8) {
+      if model.open { field } else if !status.line.isEmpty { line }
+      button
+    }
+    .padding(Look.room)
+    .fixedSize()
+  }
+
+  var button: some View {
+    Text(status.mood.rawValue).font(.system(size: 21))
+      .id(status.mood).transition(.scale(scale: 0.6).combined(with: .opacity))
+      .frame(width: Look.size, height: Look.size)
+      .modifier(Surface(shape: Circle()))
+      .overlay { if status.mood == .listening { Circle().stroke(Color.accentColor.opacity(model.breath ? 0.15 : 0.7), lineWidth: 2) } }
+      .scaleEffect(model.over ? 1.05 : 1)
+      .contentShape(Circle())
+      .onHover { model.over = $0 }
+      .help(status.mood.name)
+      .accessibilityElement().accessibilityLabel("Freefall: \(status.mood.name)").accessibilityAddTraits(.isButton)
+      .accessibilityAction { model.press() }
+  }
+
+  var line: some View {
+    // Your own words: the end of them is what matters. A message is always shown whole, on two lines if need be.
+    Text(status.line).font(.system(size: 13)).foregroundStyle(.primary)
+      .lineLimit(status.spoken ? 1 : 3).truncationMode(status.spoken ? .head : .tail)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(width: min(Look.longest - 26, ceil((status.line as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width) + 2), alignment: .leading)
+      .padding(.horizontal, 13).padding(.vertical, 8)
+      .modifier(Surface(shape: RoundedRectangle(cornerRadius: 16)))
+  }
+
+  var field: some View {
+    HStack(spacing: 6) {
+      TextField(status.busy ? "Say something new" : "Ask Freefall", text: $model.draft)
+        .textFieldStyle(.plain).font(.system(size: 13)).onSubmit(model.submit)
+      if status.busy && model.draft.isEmpty { round("stop.fill", "Stop", .red, model.stop) }
+      else { round("arrow.up", "Send", model.draft.allSatisfy(\.isWhitespace) ? .gray.opacity(0.35) : .accentColor, model.submit) }
+    }
+    .padding(.leading, 14).padding(.trailing, 5).frame(width: Look.field, height: 34)
+    .modifier(Surface(shape: Capsule()))
+  }
+
+  func round(_ symbol: String, _ name: String, _ color: Color, _ action: @escaping () -> Void) -> some View {
+    Image(systemName: symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+      .frame(width: 24, height: 24).background(color, in: Circle()).contentShape(Circle())
+      .onTapGesture(perform: action).help(name).accessibilityLabel(name).accessibilityAddTraits(.isButton)
+  }
+}
+
+// MARK: - The panel on the screen
+
+#if !RENDER_ONLY
+/// Was this click or key made by the AI's tools? Then it isn't yours, and mustn't press or type anything here.
+func isFromTools(_ event: NSEvent) -> Bool {
+  guard let pid = event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID), pid > 0 else { return false }
+  var name = [CChar](repeating: 0, count: 256)
+  proc_name(pid_t(pid), &name, UInt32(name.count))
+  let who = String(cString: name)
+  return who == "osascript" || who.hasPrefix("elements-") || who == "System Events"
+}
+
+final class Panel: NSPanel {
+  override var canBecomeKey: Bool { true }
+  override func sendEvent(_ event: NSEvent) {
+    if [.leftMouseDown, .rightMouseDown, .keyDown].contains(event.type) && isFromTools(event) { return }
+    super.sendEvent(event)
+  }
+}
+
+/// Sees clicks and drags on the round button before SwiftUI does: a press opens the field, a drag moves the button.
+final class Stage: NSHostingView<Corner> {
+  weak var keeper: Keeper?
+  var from: NSPoint?, moved = false
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  func onButton(_ event: NSEvent) -> Bool {
+    let p = convert(event.locationInWindow, from: nil)
+    return hypot(p.x - (bounds.maxX - Look.room - Look.size / 2), p.y - bounds.midY) <= Look.size / 2
+  }
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    if let event = NSApp.currentEvent, [.leftMouseDown, .rightMouseDown].contains(event.type), onButton(event) { return self }
+    return super.hitTest(point)
+  }
+  override func mouseDown(with event: NSEvent) {
+    guard onButton(event) else { return super.mouseDown(with: event) }
+    from = NSEvent.mouseLocation; moved = false
+  }
+  override func mouseDragged(with event: NSEvent) {
+    guard let from, let keeper else { return super.mouseDragged(with: event) }
+    let now = NSEvent.mouseLocation
+    if moved || hypot(now.x - from.x, now.y - from.y) > 4 {
+      moved = true
+      keeper.move(by: NSSize(width: now.x - from.x, height: now.y - from.y)); self.from = now
+    }
+  }
+  override func mouseUp(with event: NSEvent) {
+    guard from != nil else { return super.mouseUp(with: event) }
+    from = nil
+    if moved { keeper?.keepPlace() } else { keeper?.press() }
+  }
+  override func rightMouseDown(with event: NSEvent) { if let menu = keeper?.menu() { NSMenu.popUpContextMenu(menu, with: event, for: self) } }
+}
+
+@MainActor final class Keeper: NSObject, NSWindowDelegate {
+  let files: Files, launcher: pid_t, model = Model(), panel: Panel, stage: Stage
+  var anchor = NSPoint.zero                          // the bottom right corner of the round button
+  var waiting: [String] = [], since = Date.distantPast, asideUntil = Date.distantPast, told = "", ticks = 0, focus = false
+  let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+
+  init(_ files: Files, _ launcher: pid_t) {
+    self.files = files; self.launcher = launcher
+    panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    stage = Stage(rootView: Corner(model: model))
+    super.init()
+    stage.keeper = self; panel.delegate = self
+    panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false
+    panel.level = .statusBar; panel.hidesOnDeactivate = false; panel.isReleasedWhenClosed = false
+    panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+    panel.sharingType = ProcessInfo.processInfo.environment["FREEFALL_CAPTIONS_RECORDABLE"] == "1" ? .readOnly : .none   // not in the AI's pictures
+    panel.contentView = stage
+    model.press = { [unowned self] in press() }
+    model.submit = { [unowned self] in submit() }
+    model.stop = { [unowned self] in stop() }
+    anchor = place(savedPlace())
+    fit(); look()
+    let timer = Timer(timeInterval: 0.1, repeats: true) { _ in MainActor.assumeIsolated { self.look() } }
+    RunLoop.main.add(timer, forMode: .common)
+  }
+
+  // Where it is. The place is kept as the distance from the bottom right corner of the main screen.
+  var screen: NSRect { (NSScreen.screens.first ?? NSScreen.main!).visibleFrame }
+  func savedPlace() -> NSPoint {
+    let n = files.text("../button-place").split(separator: " ").compactMap { Double($0) }
+    return n.count == 2 ? NSPoint(x: n[0], y: n[1]) : NSPoint(x: 20, y: 20)
+  }
+  func place(_ gap: NSPoint) -> NSPoint {            // always whole on the screen
+    NSPoint(x: min(max(screen.maxX - gap.x, screen.minX + Look.size), screen.maxX - 4), y: min(max(screen.minY + gap.y, screen.minY + 4), screen.maxY - Look.size - 4))
+  }
+  func move(by d: NSSize) { anchor = place(NSPoint(x: screen.maxX - anchor.x - d.width, y: anchor.y + d.height - screen.minY)); fit() }
+  func keepPlace() { files.write("../button-place", "\(Int(screen.maxX - anchor.x)) \(Int(anchor.y - screen.minY))\n") }
+  func fit() {
+    let s = stage.fittingSize, frame = NSRect(x: anchor.x + Look.room - s.width, y: anchor.y + Look.size / 2 - s.height / 2, width: s.width, height: s.height)
+    if panel.frame != frame { panel.setFrame(frame, display: true) }
+    tellPlace()
+  }
+  /// The AI's tools read this, so that a click there goes to what is underneath: x y width height, from the top left corner.
+  func tellPlace() {
+    let f = panel.frame.insetBy(dx: Look.room, dy: Look.room), top = NSScreen.screens.first?.frame.maxY ?? 0
+    let now = panel.isVisible && !f.isEmpty ? "\(getpid()) \(Int(f.minX)) \(Int(top - f.maxY)) \(Int(f.width)) \(Int(f.height))\n" : "\(getpid())\n"
+    if now != told { told = now; files.write("button", now) }
+  }
+
+  func look() {
+    ticks += 1; aim()
+    if ticks % 10 == 0 && (kill(launcher, 0) != 0 || !FileManager.default.fileExists(atPath: files.dir)) { close(); exit(0) }
+    // The AI wants to click right here: out of the way for a moment.
+    if files.has("aside") { files.remove("aside"); asideUntil = Date().addingTimeInterval(1.5); close(); panel.orderOut(nil); tellPlace() }
+    else if !panel.isVisible && Date() > asideUntil { panel.orderFrontRegardless(); tellPlace() }
+    if let next = waiting.first, files.send(next) { waiting.removeFirst() }
+    let now = Status(files)
+    // No flicker: thinking and working take turns quickly, so each stays for a moment. What you say and a stop show at once.
+    let calm = [Mood.thinking, .working, .typing].contains(now.mood) && [Mood.thinking, .working, .typing].contains(model.status.mood)
+    if now != model.status && !(calm && now.line == model.status.line && now.busy == model.status.busy && Date().timeIntervalSince(since) < 0.6) {
+      if now.mood != model.status.mood { since = Date() }
+      if still { model.status = now } else { withAnimation(.easeOut(duration: 0.18)) { model.status = now } }
+    }
+    if model.status.mood == .listening && !still && ticks % 12 == 0 { withAnimation(.easeInOut(duration: 1.1)) { model.breath.toggle() } }
+    fit()
+  }
+
+  // What you do with it.
+  func press() { model.open ? close() : openField() }
+  func openField() {
+    model.open = true; fit()
+    panel.makeKeyAndOrderFront(nil)
+    if !files.has("../listening") { files.write("../listening", "\(getpid())\n") }   // the AI's tools hold still while you type
+    focus = true; aim()
+  }
+  /// The field is only there a moment after it was asked for, so this is tried until it works.
+  func aim() {
+    guard focus, model.open, let field = find(stage) else { return }
+    focus = false; panel.makeFirstResponder(field)
+    field.currentEditor()?.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
+  }
+  func find(_ view: NSView) -> NSTextField? {
+    if let f = view as? NSTextField, f.isEditable { return f }
+    for v in view.subviews { if let f = find(v) { return f } }
+    return nil
+  }
+  func close() {
+    if files.text("../listening") == "\(getpid())" { files.remove("../listening") }
+    guard model.open else { return }
+    model.open = false; fit()
+    if panel.isKeyWindow { panel.orderOut(nil); if Date() > asideUntil { panel.orderFrontRegardless() } }   // gives the keyboard back
+  }
+  func submit() {
+    let words = model.draft.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    guard !words.isEmpty else { return }
+    model.draft = ""; waiting.append(words); close()
+  }
+  func stop() { waiting = []; files.stop(); close() }
+  func windowDidResignKey(_ notification: Notification) { close() }     // you clicked somewhere else; what you typed is kept
+
+  func menu() -> NSMenu {
+    let menu = NSMenu(); menu.autoenablesItems = false
+    func add(_ title: String, _ action: Selector, _ on: Bool = true) { let i = NSMenuItem(title: title, action: action, keyEquivalent: ""); i.target = self; i.isEnabled = on; menu.addItem(i) }
+    add(model.status.listening ? "Stop Listening" : "Listen Hands-Free", #selector(listen))
+    add("Stop Task", #selector(stopTask), model.status.busy)
+    add("New Conversation", #selector(fresh), !model.status.busy)
+    menu.addItem(.separator())
+    add("Quit Freefall", #selector(quit), !model.status.busy)
+    return menu
+  }
+  @objc func listen() { files.toggleListening() }
+  @objc func stopTask() { stop() }
+  @objc func fresh() { waiting.append("/new") }
+  @objc func quit() { waiting.append("/quit") }
+}
+#endif
+
+// MARK: - Start
+
+@main struct Main {
+  @MainActor static func main() {
+    let arguments = Array(CommandLine.arguments.dropFirst()), app = NSApplication.shared
+    if arguments.first == "--do", let dir = arguments.last {
+      let files = Files(dir: dir)
+      switch arguments[1] {
+      case "stop": files.stop()
+      case "talk": files.toggleListening()
+      default: print(files.send(arguments[2]) ? "sent" : "waits")
+      }
+      return
+    }
+    if arguments.first == "--render" { app.setActivationPolicy(.prohibited); render(arguments); return }
+    #if RENDER_ONLY
+    print("This build can't show the button."); exit(3)
+    #else
+    if !(ProcessInfo.processInfo.environment["FREEFALL_LISTEN_TEST"] ?? "").isEmpty { print("REFUSED: a test wanted to show the button"); exit(3) }
+    guard arguments.count == 2, let launcher = pid_t(arguments[1]) else { print("usage: button RUN_DIR LAUNCHER_PID"); exit(2) }
+    app.setActivationPolicy(.accessory)               // no icon in the Dock
+    let menu = NSMenu(), edit = NSMenuItem(), items = NSMenu()      // so that Cmd+V and the like work in the field
+    for (title, action, key) in [("Cut", #selector(NSText.cut(_:)), "x"), ("Copy", #selector(NSText.copy(_:)), "c"), ("Paste", #selector(NSText.paste(_:)), "v"), ("Select All", #selector(NSText.selectAll(_:)), "a")] { items.addItem(withTitle: title, action: action, keyEquivalent: key) }
+    edit.submenu = items; menu.addItem(edit); app.mainMenu = menu
+    let keeper = Keeper(Files(dir: arguments[0]), launcher)
+    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+      if event.keyCode == 53 { MainActor.assumeIsolated { keeper.close() }; return nil }     // Esc
+      return event
+    }
+    #if PROBE                                         // only in a test build: opens the field, types, sends, and says how it went
+    func front() -> String { NSWorkspace.shared.frontmostApplication?.localizedName ?? "?" }
+    func after(_ s: Double, _ what: @escaping @MainActor () -> Void) { Timer.scheduledTimer(withTimeInterval: s, repeats: false) { _ in MainActor.assumeIsolated { what() } } }
+    let before = front()
+    after(1.0) { keeper.press() }
+    after(1.4) {
+      let editor = keeper.panel.firstResponder as? NSTextView
+      editor?.insertText("open Notes", replacementRange: NSRange(location: NSNotFound, length: 0))
+      print("keyboard: \(keeper.panel.isKeyWindow), field: \(editor != nil), text: \(keeper.model.draft), tools hold still: \(keeper.files.has("../listening")), front stays: \(front() == before)")
+    }
+    after(1.6) { keeper.submit() }
+    after(2.1) { print("sent: \(keeper.files.text("voice-task")), closed: \(!keeper.model.open), keyboard back: \(!keeper.panel.isKeyWindow), tools go on: \(!keeper.files.has("../listening")), front stays: \(front() == before)"); exit(0) }
+    #endif
+    // Not app.run(): that would put this in front of the app you're in. The captions and the listening box do it the same way.
+    while true {
+      if let event = app.nextEvent(matching: .any, until: Date().addingTimeInterval(0.1), inMode: .default, dequeue: true) { app.sendEvent(event) }
+      app.updateWindows()
+    }
+    #endif
+  }
+
+  /// Draws it on a piece of a quiet desktop.
+  @MainActor static func render(_ arguments: [String]) {
+    let model = Model(), dark = arguments.contains("dark")
+    model.status = Status(Files(dir: arguments[2])); model.open = arguments.contains("open")
+    if arguments.count > 3, let words = arguments.dropFirst(3).last, !["dark", "open"].contains(words) { model.draft = words }
+    let scene = Corner(model: model).padding(6).frame(width: 400, height: 92, alignment: .bottomTrailing)
+      .background(LinearGradient(colors: dark ? [Color(red: 0.16, green: 0.18, blue: 0.27), Color(red: 0.09, green: 0.10, blue: 0.15)] : [Color(red: 0.80, green: 0.86, blue: 0.94), Color(red: 0.90, green: 0.89, blue: 0.95)], startPoint: .topLeading, endPoint: .bottomTrailing))
+    let view = NSHostingView(rootView: scene)
+    let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize), styleMask: [.borderless], backing: .buffered, defer: true)   // never shown
+    window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+    window.contentView = view; view.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+    guard let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(1) }
+    view.cacheDisplay(in: view.bounds, to: picture)
+    try? picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: arguments[1]))
+  }
+}
