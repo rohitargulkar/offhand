@@ -544,6 +544,7 @@ final class Stage: NSHostingView<Corner> {
     add("Stop Task", #selector(stopTask), model.status.busy)
     add("New Conversation", #selector(fresh), !model.status.busy)
     menu.addItem(.separator())
+    add("Restart Offhand", #selector(restart), !model.status.busy)
     add("Quit Offhand", #selector(quit), !model.status.busy)
     return menu
   }
@@ -551,6 +552,7 @@ final class Stage: NSHostingView<Corner> {
   @objc func deaf() { files.listen(false) }
   @objc func stopTask() { stop() }
   @objc func fresh() { waiting.append(Waiting(words: "/new", at: Date())) }
+  @objc func restart() { waiting.append(Waiting(words: "/restart", at: Date())) }
   @objc func quit() { waiting.append(Waiting(words: "/quit", at: Date())) }
 }
 #endif

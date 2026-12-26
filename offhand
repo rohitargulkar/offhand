@@ -27,7 +27,7 @@ CLAUDE_BIN=${OFFHAND_CLAUDE:-${commands[claude]:-$HOME/.local/bin/claude}}
 CODEX_BIN=${OFFHAND_CODEX:-${commands[codex]:-/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex}}
 
 brain=${OFFHAND_BRAIN:-claude}   # claude | gpt
-source "$LIB/choice.zsh" && source "$LIB/memory.zsh" && source "$LIB/apps.zsh" && source "$LIB/setups.zsh" && source "$LIB/asking.zsh" || exit 1
+source "$LIB/choice.zsh" && source "$LIB/memory.zsh" && source "$LIB/apps.zsh" && source "$LIB/setups.zsh" && source "$LIB/asking.zsh" && source "$LIB/restart.zsh" || exit 1
 dry_run=0
 fake_screen=""
 case ${(L)${OFFHAND_BUBBLE:-1}} in 0|off|no|false) bubble=0 ;; *) bubble=1 ;; esac
@@ -96,6 +96,7 @@ window, Offhand pauses and asks. /limit 60 changes that, /limit off never pauses
 overnight: /long 500, then the job. Only you can allow that, by typing yes.
 /model opus and /effort high set the model and the effort until you say "automatic"; /model shows them. By voice:
 "effort high", "effort automatic", "use Opus". For one task: "use high effort for this: ...", "use Opus for this: ...".
+/restart starts Offhand anew in this window, with the same conversation. When there is a new version, that happens by itself as soon as nothing is going on.
 Offhand remembers what you say, also when the AI changes. Sentences like "Never ..." or "Rule: ..." count until you take them
 back. After a restart, "carry on" brings the last conversation back, for 24 hours. By voice or typed: "what do you remember?",
 "forget that rule", "forget everything".
@@ -636,6 +637,7 @@ next_task() {   # waits for a typed line or a spoken task; sets REPLY and SPOKEN
     zselect -t 5 -r 0           # wait up to 0.05 s for a typed line (a half-typed one stays in the terminal)
     if (( $? == 1 )); then   # nothing yet
       check_listener; open_ahead
+      if time_to_update; then REPLY=/restart WHY_BACK=new PICKED=$EPOCHREALTIME BY_FILE=0; return 0; fi
       if you_are_speaking; then warm_up; WARM_AT=$SECONDS; elif [[ -n $WARM_PID ]] && (( SECONDS - WARM_AT > 45 )); then cool_down; fi
       continue
     fi
@@ -1120,8 +1122,10 @@ apply_setting() {   # after setting_words
 print_prompt() { print -n -- "${c_cyan}👋 ${c_off}"; }
 
 repl() {
-  banner
-  load_memory
+  if (( CAME_BACK )); then
+    say "${c_dim}♻️  $([[ $WHY_BACK == new ]] && print 'This is the new version of Offhand.' || print 'Offhand has restarted.') Our conversation goes on.${c_off}"
+    bubble end "♻️ $([[ $WHY_BACK == new ]] && print 'Updated' || print 'Restarted'). I still know what we were doing."; CAME_BACK=0 WHY_BACK=""
+  else banner; load_memory; fi
   local line word first note ended heard rules took_from
   (( hands_free )) && toggle_hands_free
   while true; do
@@ -1136,6 +1140,7 @@ repl() {
       means_stop "$line" && { say "${c_dim}Nothing is running.${c_off}"; continue; }
     fi
     [[ -z $word ]] && continue
+    means_restart "$word" && { do_restart "$WHY_BACK"; WHY_BACK=""; continue; }
     case $word in
       /quit|/exit|/q|quit|exit) break ;;
       /gpt|/chatgpt|/codex) switch_brain gpt; continue ;;
@@ -1294,6 +1299,7 @@ on_interrupt() {   # Ctrl+C stops a task, also one that is just starting or endi
 clean_up_after_crashes() {   # a window that was ended by force leaves its folder behind, with the log of its last tasks
   local dir pid
   print -r -- $$ > "$RUN/pid"
+  rm -f "$STATE"/restart.??????(N)   # one of these is only there for a moment
   for dir in $STATE/run.*(N/); do
     [[ $dir != "$RUN" && -s $dir/pid ]] || continue   # without that file it's from an older version: better leave it alone
     pid=$(<"$dir/pid") 2>/dev/null
@@ -1318,6 +1324,7 @@ from_freefall() {   # Offhand was called Freefall until 24 December 2026, and ke
 }
 
 main() {
+  START_ARGS=(${@:#--hands-free})   # for /restart, which knows itself whether hands-free mode is on
   local want_model=${OFFHAND_MODEL:-} want_effort=${OFFHAND_EFFORT:-}
   while (( $# )); do
     case $1 in
@@ -1355,6 +1362,7 @@ main() {
 
   [[ $STATE == $HOME/.offhand ]] && { from_freefall || exit 1; }
   mkdir -p "$STATE" || exit 1
+  come_back
   cp "$LIB/prompt.md" "$STATE/AGENTS.md"   # Codex reads its instructions from here
   RUN=$(mktemp -d "$STATE/run.XXXXXX") || exit 1
   OWN_APP=$(own_app)
@@ -1384,6 +1392,7 @@ main() {
     exit $?
   fi
   interactive=1
+  watch_version
   repl
 }
 
