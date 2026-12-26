@@ -119,6 +119,21 @@ trap '' INT; print "$1" >> "$D/pressed"; repeat 200 sleep 0.1
 EOF
 chmod +x "$T/brain" "$T/server"
 
+ears_here() {   # a stand-in for lib/ears
+[[ -x $T/ears ]] && return 0
+cat > "$T/ears" <<'EOF'
+#!/bin/zsh
+print on >> "$D/ears-log"; trap 'print off >> "$D/ears-log"' EXIT; trap 'exit' TERM   # when the microphone would be on
+zmodload zsh/system; print -r -- "start $*" >> "$D/told"; print ready
+while true; do
+  sysread -t 0.05 part
+  case $? in 0) print -rn -- "$part" >> "$D/told"; [[ $part == *quit* ]] && break ;; 5) break ;; esac
+  [[ -e $D/hears ]] && mv "$D/hears" "$D/heard" && cat "$D/heard"
+done
+print closed
+EOF
+chmod +x "$T/ears"
+}
 within() {   # within SECONDS 'condition': wait until it is true
   local tries_left=$(( $1 * 20 ))   # a name no condition uses
   while (( tries_left-- > 0 )); do eval "$2" && return 0; sleep 0.05; done
@@ -226,21 +241,6 @@ stopping_part() (   # stopping by voice, in the window and with the emergency st
   check "/new starts a conversation without the old one" 1 '! grep -qx talk-1 "$D/args"'
 )
 
-ears_here() {   # a stand-in for lib/ears
-[[ -x $T/ears ]] && return 0
-cat > "$T/ears" <<'EOF'
-#!/bin/zsh
-print on >> "$D/ears-log"; trap 'print off >> "$D/ears-log"' EXIT; trap 'exit' TERM   # when the microphone would be on
-zmodload zsh/system; print -r -- "start $*" >> "$D/told"; print ready
-while true; do
-  sysread -t 0.05 part
-  case $? in 0) print -rn -- "$part" >> "$D/told"; [[ $part == *quit* ]] && break ;; 5) break ;; esac
-  [[ -e $D/hears ]] && mv "$D/hears" "$D/heard" && cat "$D/heard"
-done
-print closed
-EOF
-chmod +x "$T/ears"
-}
 halts() { local -i ms="EPOCHREALTIME * 1000 + ${2:-0}"; print -r -- "$ms $1" > "$RUN/halted"; }   # what the listening box and the watcher do
 just_before_part() (   # a stop just before a task begins: that one must not run, and the next one must
   zmodload zsh/datetime; open_window just_before; local n=0 i bad=0
@@ -293,7 +293,7 @@ listens_part() (   # hands-free mode is on from the start, unless you don't want
   mkfifo "$D/in2"; "${command[@]}" < "$D/in2" > "$D/out" 2>&1 & WINDOW=$!; exec 3> "$D/in2"; within 10 'shows /quit'; types "/hands-free at start on"; check "and on again" 3 'shows "listens as soon as it starts" && [[ ! -e $D/state/starts-quiet ]]'; types "/quit"; within 6 'gone $WINDOW'
 )
 restart_part() (   # /restart: the same window and the same conversation, with the newest version. And by itself when there is one.
-  export OFFHAND_EARS=$T/ears OFFHAND_VERSION_FILE=$T/restart.version OFFHAND_VERSION_EVERY=1; print one > "$OFFHAND_VERSION_FILE"; ears_here
+  export OFFHAND_EARS=$T/ears OFFHAND_VERSION_FILE=$T/restart.version OFFHAND_VERSION_EVERY=1 OFFHAND_AWAKE_FOR=1; print one > "$OFFHAND_VERSION_FILE"; ears_here
   cp -Rp "$A" "$T/new copy"; A="$T/new copy"; open_window restart; types "remember the blue door"; within 6 '(( $(tasks) == 1 )) && free'; types "/limit 33 300"; within 3 'shows "after 33 steps"'
   first=$RUN; types "/restart"; check "/restart: the same window goes on, in a folder of its own" 12 'shows "Offhand has restarted. Our conversation goes on." && RUN=($D/state/run.*(N)) && [[ $#RUN == 1 && $RUN[1] != $first ]] && kill -0 $WINDOW'; RUN=$RUN[1]
   check "it doesn't greet you again, and nothing is left of the old one" 3 '! shows "Last time" && (( $(grep -c "/quit" "$D/out") == 1 )) && [[ -z "$(print $D/state/restart.*(N))" ]] && (( $(pgrep -f "listen.js.*$D/state" | wc -l) == 1 ))'

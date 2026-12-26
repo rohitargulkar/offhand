@@ -418,8 +418,10 @@ check_listener() {   # start it again if it has crashed: without it, the keys an
   check_button
   [[ -n $LISTENER ]] && ! kill -0 $LISTENER 2>/dev/null || return 0
   LISTENER=""
+  local listened=0; [[ -e $RUN/ears ]] && listened=1   # this file is there as long as hands-free mode is on
+  rm -f "$RUN/ears" "$RUN/sign"                        # what the old one said is no longer true; its microphone goes off when it is gone
   (( SECONDS - LISTENER_SINCE > 60 )) && LISTENER_CRASHES=0
-  if (( ++LISTENER_CRASHES <= 3 )); then start_listener   # but not over and over
+  if (( ++LISTENER_CRASHES <= 3 )); then start_listener; (( listened )) && print "talk on" > "$RUN/listen.request"   # but not over and over
   else say "${c_yellow}Listening stopped working in this window.${c_off} You can still type. Restarting Offhand may help; the log is $STATE/listen.log"
     [[ -s $STATE/mic ]] && say "${c_yellow}The microphone may still be on.${c_off} If you see the orange dot at the top of the screen, press Esc or the Dictation key."
   fi

@@ -83,12 +83,12 @@ crash_part() (   # each part of Offhand is ended by force
   check "if the listener crashes, a new one takes over" 8 'n=$(listener); [[ -n $n && $n != $old ]] && (( $(count "ready: this window") == 2 ))'
   n=$(count "hands-free: listening"); types "/hands-free"; check "and hands-free mode works again" 6 '(( $(count "hands-free: listening") > n ))'
   l=$(listener); kill -KILL $l; check "if it crashes while it listens, the microphone goes off" 4 '(( $(pgrep -P 1 -f "${T#/private}/ears" | wc -l) == 0 ))'
-  within 8 '[[ -n $(listener) && $(listener) != $l ]]'; types "/hands-free"; sleep 1; types "wait once more"; within 6 '[[ $(last_task) == *"wait once more" ]]'
+  n=$(count "hands-free: listening"); check "and the new one listens again by itself, with one microphone" 10 '[[ -n $(listener) && $(listener) != $l ]] && (( $(count "hands-free: listening") > n && $(ears_running) == 1 ))'; types "wait once more"; within 6 '[[ $(last_task) == *"wait once more" ]]'
   kill -KILL $WINDOW; check "if Offhand itself is ended by force, the microphone goes off and the AI's tools stop" 6 '[[ -s $RUN/STOP ]] && ! pgrep -f "(listen|bubble|watcher).js $D/state" > /dev/null && ! pgrep -P 1 -f "${T#/private}/ears" > /dev/null'
   kill $(tail -n 1 "$D/brains")
 )
 
-parts=(many quick stops emergency switching crash) expected=21
+parts=(many quick stops emergency switching crash) expected=22
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do slot; { ${part}_part > "$T/$part.result" 2>&1; (( $? > 128 )) && print "FAIL  this part ended early" >> "$T/$part.result"; } & done; wait
 for part in $parts; do print -r -- "[$part]"; cat "$T/$part.result"; done

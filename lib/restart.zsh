@@ -24,7 +24,12 @@ watch_version() {   # at the start: remember it
 sound_version() {   # can the shell read all of it? Otherwise this window rather stays as it is
   local f; for f in "$OFFHAND_HOME/offhand" "$LIB"/*.zsh; do zsh -n "$f" 2>/dev/null || return 1; done
 }
+TICKED_AT=0 AWAKE_SINCE=0
 time_to_update() {   # called all the time while nothing runs
+  # A closed MacBook wakes for about 10 seconds now and then. That is too short to start the microphone again, so it waits until the Mac is really awake.
+  (( EPOCHSECONDS - TICKED_AT > 5 )) && AWAKE_SINCE=$EPOCHSECONDS
+  TICKED_AT=$EPOCHSECONDS
+  (( EPOCHSECONDS - AWAKE_SINCE >= ${OFFHAND_AWAKE_FOR:-30} )) || return 1
   [[ -n $VERSION ]] && (( SECONDS - VERSION_AT >= ${OFFHAND_VERSION_EVERY:-5} )) || return 1
   VERSION_AT=$SECONDS
   [[ $(written_at "$VERSION_LOG") != "$VERSION_SEEN" ]] || return 1
