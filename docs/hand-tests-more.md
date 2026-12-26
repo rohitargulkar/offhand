@@ -1,4 +1,4 @@
-# What to try in the new version (about 15 minutes)
+# What to try in the new version (about 17 minutes)
 
 Right-click the round button, choose **Quit Offhand**, and start it again with `offhand`.
 
@@ -64,6 +64,12 @@ Such a job is one line with 📋 in the Offhand window, for example `📋 open N
 2. `Put lunch with Kim tomorrow at 1 in my calendar`. Check the day and the time. Then: `Delete that lunch`.
 3. `Solve 4*8 in calculator`, twice in a row. The second time shouldn't take longer, although the old result is still there.
 4. With two people who don't mind: `Text NAME and NAME that this is a test`. Each of them should get it once.
+
+## 10. Quitting several apps at once
+
+1. Open a few apps, and type a sentence into a new TextEdit window without saving it.
+2. Type: `Quit everything that isn't Claude or Terminal`. The others should close in one go. TextEdit should stay open, and Offhand should ask or say why. Your sentence must still be there.
+3. With hands-free on, talk to somebody in the room for a moment. Offhand should do nothing, open no question window, and say at most "That wasn't for me, I think."
 
 ## If something is worse than before
 

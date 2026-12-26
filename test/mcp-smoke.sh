@@ -157,7 +157,7 @@ function makeMac() {
 }
 
 // Loads the file into this Mac. The result reaches inside it: these names can be read, and replaced.
-var INSIDE = ['bg', 'wasIn', 'appWindows', 'helperSays', 'toBackground', 'usersPid', 'windowAt', 'mayUse', 'lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText', 'hasWords', 'wordsOn'];
+var INSIDE = ['bg', 'wasIn', 'appWindows', 'helperSays', 'toBackground', 'usersPid', 'windowAt', 'mayUse', 'lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText', 'hasWords', 'wordsOn', 'placesOf'];
 function load(mac, wait) {
   var inside = '\n;return {' + INSIDE.map(function (n) { return 'get ' + n + '() { return ' + n + '; }, set ' + n + '(value) { ' + n + ' = value; }'; }).join() + '};';
   return new Function('$', 'Application', 'delay', 'Date', 'Ref', read(file) + inside)(mac.bridge, mac.apps, wait || mac.pass, mac.clock, function () { return [0]; });
@@ -216,7 +216,7 @@ var LONG = 'The quick brown fox jumps over the lazy dog, again and again \u{1F98
 function dryRunChecks() {
   return tools('in dry-run mode, no tool touches anything', function (mac) {
     mac.want(mac.inside.CFG.dryRun, 'OFFHAND_DRY_RUN is ignored');
-    var known = Object.keys(ACTIONS).concat('screenshot', 'zoom', 'wait', 'click_element', 'list_elements', 'do_plan', 'point', 'guide').sort().join(), has = mac.inside.TOOLS.map(function (t) { return t.name; }).sort().join();
+    var known = Object.keys(ACTIONS).concat('screenshot', 'zoom', 'wait', 'click_element', 'list_elements', 'do_plan', 'quit_app', 'point', 'guide', 'find_files', 'open_file', 'move_files').sort().join(), has = mac.inside.TOOLS.map(function (t) { return t.name; }).sort().join();
     mac.want(known === has, 'the test knows the tools ' + known + ' but there are ' + has);
     Object.keys(ACTIONS).forEach(function (tool) { mac.call(tool, ACTIONS[tool]); });
     mac.call('type_text', { text: 'hello', method: 'keys' }); mac.call('do_plan', { steps: [{ type: 'hello' }, { keys: 'tab' }, { keys: 'cmd+n' }, { open_app: 'Notes' }, { open_url: 'example.com' }] });
@@ -634,6 +634,8 @@ function pretend(mac, ui) {
     mac.asked.push(args.join(' '));
     var r = args[0] === 'at' ? (typeof ui.at === 'function' ? ui.at() : ui.at) : args[0] === 'focus' ? ui.focus : args[0] === 'list' ? { items: ui.list, window: ui.listWindow } : args[0] === 'cursor' ? (typeof ui.cursor === 'function' ? ui.cursor() : ui.cursor || { error: 'nothing' }) : { done: 'front' };
     if (args[0] === 'press') { mac.presses.push({ t: mac.now, name: args[3] }); r = ui.press || { done: 'press' }; }
+    if (args[0] === 'apps') r = { apps: ui.apps };
+    if (args[0] === 'quit') { var pids = args.slice(1).map(Number); mac.quits = (mac.quits || []).concat([pids]); mac.pass(0.3); ui.apps = ui.apps.filter(function (p) { return pids.indexOf(p.pid) < 0 || p.asks; }); r = { left: pids.filter(function (n) { return ui.apps.some(function (p) { return p.pid === n; }); }) }; }
     return { code: 0, err: '', out: ui.broken ? '' : JSON.stringify(r || { error: 'nothing there' }) };
   };
 }
@@ -651,12 +653,12 @@ function ownWordChecks() {
   function group(title, list, want) { var wrong = list.filter(function (x) { return press(start(x[0], x[2]), x[1]) !== want; }); print((wrong.length ? 'FAIL  ' : 'ok    ') + 'own words: ' + title + ': ' + (list.length - wrong.length) + ' of ' + list.length + (wrong.length ? '. Not: ' + wrong.map(function (x) { return x.slice(0, 2).join(' > '); }).join(' | ') : '')); }
   group('no question about what the user has just said', [['delete this note', 'Delete'], ['delete this note', 'Delete Note'], ['Delete this note.', 'Move to Trash'], ['can you delete that screenshot please', 'Move to Trash'], ['open notes and delete the shopping list', 'Delete'], ['in notes delete the shopping list', 'Delete'],
     ['open the note called groceries and delete it', 'Delete'], ['just remove it', 'Remove'], ['get rid of this event', 'Delete Event'], ['don\'t ask me, just delete it', 'Delete'], ['delete this note without asking', 'Delete'], ['erase everything', 'Erase All'], ['delete all my notes in this folder', 'Delete All'], ['empty the trash', 'Empty Trash'],
-    ['text mom that i\'m late', 'Send'], ['send bob the file', 'Send'], ['on imessage text mom hi', 'Send'], ['reply to this email saying thanks', 'Send'], ['tell anna i said hi', 'Send'], ['ask bob when he comes', 'Send'], ['let anna know i am late', 'Send'], ['email my professor about the exam', 'Send'], ['post this on x', 'Post'], ['submit my homework', 'Submit'], ['sign me up for the workshop in my browser: sam rivera, size medium', 'Submit'], ['register me for the course', 'Submit'],
+    ['text mom that i\'m late', 'Send'], ['write a new email to me with the subject test and send it, sam@example.com, in gmail on chrome', 'Send'], ['open mail, write a new email to me with the subject test and send it', 'Send'], ['write mom a message that i am late and send it', 'Send'], ['write a grocery list for tacos and text it to mom', 'Send'], ['write an email to bob saying the meeting is at 3 and send it', 'Send'], ['type looks good into the github chat and hit send', 'Send'], ['send bob the file', 'Send'], ['on imessage text mom hi', 'Send'], ['reply to this email saying thanks', 'Send'], ['tell anna i said hi', 'Send'], ['ask bob when he comes', 'Send'], ['let anna know i am late', 'Send'], ['email my professor about the exam', 'Send'], ['post this on x', 'Post'], ['submit my homework', 'Submit'], ['sign me up for the workshop in my browser: sam rivera, size medium', 'Submit'], ['register me for the course', 'Submit'],
     ['install zoom', 'Install'], ['sign me up for the newsletter', 'Sign up'], ['log out of gmail', 'Log out'], ['log out of gmail', 'Sign out'], ['unfollow him', 'Unfollow'], ['leave this group', 'Leave group'], ['accept the terms', 'Accept']], '!');
-  group('but about everything else that is hard to undo', [['clean up my notes', 'Delete'], ['open my notes', 'Delete'], ['search for otters', 'Send'], ['delete this note', 'Send'], ['text mom hi', 'Delete'], ['', 'Delete'], ['yes', 'Delete'], ['continue', 'Delete'], ['tell me the weather', 'Send'], ['ask me a question', 'Send'], ['install zoom', 'I agree'], ['install zoom', 'Allow'], ['post this on x', 'Submit'], ['fill out the form', 'Submit'], ['install zoom', 'Submit'], ['text mom hi', 'Post'], ['log out of gmail', 'Close account']], '?');
+  group('but about everything else that is hard to undo', [['clean up my notes', 'Delete'], ['open my notes', 'Delete'], ['search for otters', 'Send'], ['delete this note', 'Send'], ['text mom hi', 'Delete'], ['', 'Delete'], ['yes', 'Delete'], ['continue', 'Delete'], ['tell me the weather', 'Send'], ['ask me a question', 'Send'], ['install zoom', 'I agree'], ['install zoom', 'Allow'], ['post this on x', 'Submit'], ['fill out the form', 'Submit'], ['install zoom', 'Submit'], ['write an email to bob', 'Send'], ['write mom a message about the party', 'Send'], ['write a new email with the subject test', 'Send'], ['type looks good into the github chat', 'Send'], ['write a note that i have to send it', 'Delete'], ['text mom hi', 'Post'], ['log out of gmail', 'Close account']], '?');
   group('and about more than they said', [['delete this note', 'Delete All'], ['delete this note', 'Delete Folder'], ['delete this note', 'Delete Account'], ['delete this photo', 'Delete permanently'], ['delete this note', 'Empty Trash'], ['remove this song', 'Delete Playlist'], ['send this to bob', 'Send to everyone']], '?');
   group('about money, always', [['buy the cheapest one', 'Buy now'], ['order a pizza', 'Place order'], ['pay the bill', 'Pay $42.00'], ['subscribe to it', 'Subscribe'], ['book the table', 'Book now']], '?');
-  group('if they said not to, or only asked how', [['don\'t delete anything', 'Delete'], ['open my notes but do not delete them', 'Delete'], ['write to mom but don\'t send it', 'Send'], ['write the reply without sending it', 'Send'], ['how do i delete a note', 'Delete'], ['where can i delete this', 'Delete'], ['draft an email to bob', 'Send'], ['email bob but let me check it first', 'Send'],
+  group('if they said not to, or only asked how', [['don\'t delete anything', 'Delete'], ['open my notes but do not delete them', 'Delete'], ['write to mom but don\'t send it', 'Send'], ['write an email to bob and don\'t send it', 'Send'], ['type looks good into the github chat but dont hit send', 'Send'], ['write the reply without sending it', 'Send'], ['how do i delete a note', 'Delete'], ['where can i delete this', 'Delete'], ['draft an email to bob', 'Send'], ['email bob but let me check it first', 'Send'],
     ['delete this note but ask me before you do it', 'Delete'], ['never send anything. open mail', 'Send'], ['don\'t sign me up yet, just look at the form', 'Submit']], '?');
   group('if it is only a name, a thing, or what a text is to say', [['open the last post', 'Post'], ['read my email', 'Send'], ['open the text from mom', 'Send'], ['text mom delete the app', 'Delete'], ['write a note saying delete the old files', 'Delete'], ['search for how remove works', 'Remove'], ['search for delete me', 'Delete'], ['open the note called delete later', 'Delete'], ['click the delete button', 'Delete'],
     ['write a note: "delete the old files"', 'Delete'], ['type "send" into the field', 'Send'], ['summarize the last message', 'Send'], ['show me my comments', 'Send']], '?');
@@ -676,6 +678,9 @@ function ownWordChecks() {
     [['Always ask before you delete something', '?', '!'], ['Never send anything without asking me', '!', '?'], ['Always ask me first', '?', '?'], ['From now on, use Safari', '!', '!']].forEach(function (c) {
       [['delete this note', 'Delete'], ['text mom hi', 'Send']].forEach(function (t, i) { var m = start(t[0]); m.files['/make-believe/rules'] = 'Be quick\n' + c[0] + '\n'; mac.want(press(m, t[1]) === c[i + 1], c[0] + ' > ' + t[0]); });
     });
+  });
+  safe('own words: a volume or a brightness is a setting, too', { app: 'System Settings', title: 'Sound' }, function (mac) {
+    [['turn my mic volume all the way up', '!'], ['turn down the brightness', '!'], ['lower the volume', '!'], ['raise the keyboard brightness', '!'], ['open the sound settings', '?'], ['don\'t turn it up', '?']].forEach(function (c) { var m = start(c[0], { app: 'System Settings', title: 'Sound' }); m.ui.at = { chain: [{ role: 'AXRadioButton', name: 'Input' }], window: 'Sound', words: '' }; var n = did(m); m.call('click', { x: 445, y: 267, target: 'Input' }); mac.want((did(m) > n ? '!' : m.dialogs.length ? '?' : '-') === c[1], c[0]); });
   });
   safe('own words: a switch in System Settings, but not for privacy and security', {}, function (mac) {
     function flip(words, name, page) { var m = start(words, { app: 'System Settings' }); m.ui.at = button(name, { window: page }); m.ui.at.chain[0].role = 'AXSwitch'; m.call('click', { x: 445, y: 267, target: name }); return m.dialogs.length ? '?' : did(m) ? '!' : '-'; }
@@ -794,6 +799,13 @@ function wordChecks() {
   words('it goes on as soon as the words are there', function (mac) {
     shows(mac, 3, 'page', 'Wikipedia\nSearch Wikipedia'); var r = mac.call('type_text', GO);
     mac.want(/"Search Wikipedia" is there, after/.test(r), r); mac.want(mac.now > 3 && mac.now < 4.5, 'it took until ' + mac.now);
+  });
+  words('in an app that is in front already, they count although they were there before', function (mac) {
+    var r = mac.call('open_app', { name: 'Safari', wait_for: 'Start page' }); mac.want(/"Start page" is there, after/.test(r) && mac.now < 3, 'after ' + mac.now + ': ' + r); var n = mac.presses.length; r = along(mac, 'click_element', { name: 'Search Wikipedia' }); mac.want(/^Done/.test(r) && mac.presses.length === n + 1, 'and what came along: ' + r);
+  });
+  words('but not while another app is still in front, which shows the same words', function (mac) {
+    var on = 'Terminal'; mac.inside.frontWindow = function () { return { app: on, pid: on === 'Notes' ? 7 : FRONT_APP, title: '' }; }; mac.at(2.5, function () { on = 'Notes'; mac.keysIn = 'Notes'; mac.look = 'notes'; });
+    var r = mac.call('open_app', { name: 'Notes', wait_for: 'Start page' }); mac.want(/is there, after/.test(r) && mac.now > 2.5 && mac.now < 6, 'after ' + mac.now + ': ' + r);
   });
   words('and what was sent along is done right away', function (mac) {
     shows(mac, 2, 'page', 'Search Wikipedia'); mac.call('type_text', GO); var t = mac.now; var r = along(mac, 'type_text', FIND); mac.want(/^Done/.test(r) && pasted(mac) === 2, r + typed(mac)); mac.want(mac.now - t < 3, 'it took ' + (mac.now - t));
@@ -1150,6 +1162,60 @@ function elementChecks() {
   named('nor if there is no such field, or two', typing(null), function (mac) {
     var r = mac.call('type_text', { field: 'Subject', text: 'x' }); mac.want(/^ERROR There is nothing named "Subject"/.test(r) && !did(mac), r);
     mac.ui.list = [FIELD, item('Search', 400, 500, { role: 'AXTextField' })]; r = mac.call('type_text', { field: 'Search', text: 'x' }); mac.want(/^ERROR Several/.test(r) && !did(mac), r);
+  });
+  // ---- words that can be seen: rows in a list, and apps that tell no names
+  function seen(name, lines, ui, test) {
+    named('by the words that can be seen: ' + name, Object.assign({ app: 'Spotify', list: [], at: { chain: [{ role: 'AXGroup', name: '' }], window: 'Spotify', words: '' } }, ui || {}), function (mac) {
+      mac.files[RUN + '/words-ready'] = '1'; mac.inside.glance = function () { mac.pass(0.1); return 'look'; }; mac.inside.changes = function () { return []; }; mac.inside.windowAt = function () { return { app: mac.ui.app, pid: FRONT_APP, title: '' }; };
+      mac.inside.placesOf = function () { return lines.map(function (l) { return { text: l[0], x: l[1], y: l[2], w: 80, h: 20 }; }); };
+      test(mac, function (args) { mac.pass(3); mac.events = []; return mac.call('click_element', args); }, function () { var d = mac.events.filter(function (e) { return e.type === 1; })[0]; return d ? Math.round(d.x / 10) * 10 + ',' + Math.round(d.y / 10) * 10 : 'nowhere'; }); // the picture has fewer points than the screen
+    });
+  }
+  seen('in one place, so it is clicked there', [['Bluetooth', 200, 300], ['Bluetooth is on', 200, 400], ['Sound', 200, 500]], null, function (mac, click, where) {
+    var r = click({ name: 'Bluetooth' }); mac.want(/^Done: click "Bluetooth"\./.test(r) && where() === '240,310' && !mac.dialogs.length, r + ' ' + where()); r = click({ name: 'sound' }); mac.want(/^Done/.test(r) && where() === '240,510', r + ' ' + where());
+  });
+  seen('twice, so nothing is clicked until it is clear which one', [['late drive', 200, 300], ['late drive', 700, 200]], null, function (mac, click, where) {
+    var r = click({ name: 'late drive' }); mac.want(/^ERROR "late drive" can be seen in several places: \(\d+, \d+\), \(\d+, \d+\)\. So nothing was clicked/.test(r) && where() === 'nowhere', r + ' ' + where()); var q = /\((\d+), (\d+)\), \(/.exec(r); r = click({ name: 'late drive', x: Number(q[1]), y: Number(q[2]) }); mac.want(/^Done/.test(r) && where() === '240,310', 'the first one: ' + r + ' ' + where());
+  });
+  seen('a name that macOS tells goes first', [['Search', 900, 700]], { list: LIST }, function (mac, click, where) { var r = click({ name: 'Search' }); mac.want(/^Done/.test(r) && mac.presses.length === 1 && where() === 'nowhere', r + ' ' + where()); });
+  seen('nowhere: as before', [['Bluetooth is on', 200, 400]], null, function (mac, click, where) { var r = click({ name: 'Bluetooth' }); mac.want(/^ERROR There is nothing named "Bluetooth"/.test(r) && where() === 'nowhere', r); });
+  seen('the safety check counts there, too', [['Send', 200, 300], ['Delete', 200, 400], ['Buy now', 200, 500]], null, function (mac, click, where) { say(mac, 'No'); ['Send', 'Delete', 'Buy now'].forEach(function (n, i) { var r = click({ name: n }); mac.want(mac.dialogs.length === i + 1 && where() === 'nowhere' && /didn't agree/.test(r), n + ': ' + r); }); });
+  seen('no text goes into a field that is only a word on the screen', [['Subject', 200, 300]], null, function (mac, click, where) { var r = mac.call('type_text', { field: 'Subject', text: 'x' }); mac.want(/^ERROR There is nothing named "Subject"/.test(r) && !did(mac), r); });
+  // ---- quitting apps by their names
+  function quitting(name, test) {
+    named('quitting: ' + name, {}, function (mac) {
+      mac.ui.apps = [['Terminal', FRONT_APP], ['Finder', 11], ['Safari', 12], ['Google Chrome', 13], ['Notes', 14], ['TextEdit', 15], ['Claude', 16]].map(function (p) { return { name: p[0], pid: p[1] }; }); mac.inside.CFG.ownApp = FRONT_APP; mac.quits = [];
+      test(mac, function (args) { mac.pass(3); return mac.call('quit_app', args); });
+    });
+  }
+  function gone(mac) { return mac.quits.map(function (l) { return l.join('+'); }).join(' '); }
+  quitting('several in one go, without a click or a key, and it says what is still open', function (mac, quit) {
+    var r = quit({ names: ['safari', 'Chrome', 'Notes'] }); mac.want(gone(mac) === '12+13+14' && /^Done: quit Safari, Google Chrome, Notes\..* Open now: Terminal, Finder, TextEdit, Claude\./.test(r) && !did(mac) && !mac.dialogs.length, gone(mac) + ' ' + r);
+  });
+  quitting('everything except some, but never the app that Offhand runs in, nor Finder', function (mac, quit) {
+    var r = quit({ except: ['claude'] }); mac.want(gone(mac) === '12+13+14+15' && /Open now: Terminal, Finder, Claude\./.test(r), gone(mac) + ' ' + r);
+    r = quit({ names: ['Terminal', 'finder'] }); mac.want(gone(mac) === '12+13+14+15' && /^Nothing was quit: Offhand itself runs in Terminal, so it stays open; Finder always runs/.test(r), r);
+  });
+  quitting('one that asks whether to save stays open, and the AI hears it', function (mac, quit) {
+    mac.ui.apps[5].asks = true; var r = quit({ names: ['Notes', 'TextEdit'] }); mac.want(/Still open: TextEdit, probably because it asks/.test(r) && !/Still open: [^.]*Notes/.test(r), r);
+    r = mac.call('do_plan', { steps: [{ quit_app: 'TextEdit' }, { open_app: 'Safari' }] }); mac.want(/^Done: quit app "TextEdit"\. Never do that again\. Not done: open app "Safari"\./.test(r) && !mac.ran.some(function (x) { return /open -a/.test(x.line); }), 'a plan waits for that: ' + r);
+  });
+  quitting('one that isn\'t open, or two that fit, or no name at all', function (mac, quit) {
+    var r = quit({ names: ['Spotify'] }); mac.want(/^Nothing was quit: Spotify isn't open/.test(r) && !mac.quits.length, r); r = quit({ names: ['Spotify', 'Safari'] }); mac.want(gone(mac) === '12' && /Spotify isn't open/.test(r), r);
+    mac.ui.apps.push({ name: 'Google Drive', pid: 17 }); r = quit({ names: ['Google'] }); mac.want(/^ERROR Several open apps fit "Google": Google Chrome, Google Drive/.test(r) && gone(mac) === '12', r);
+    [{}, { names: [] }, { names: ['Notes'], except: ['Claude'] }].forEach(function (a) { r = quit(a); mac.want(/^ERROR .*nothing was quit/.test(r) && gone(mac) === '12', JSON.stringify(a) + ': ' + r); });
+  });
+  quitting('an app that you have locked stays as it is', function (mac, quit) {
+    mac.inside.CFG.appRules = '/make-believe/apps'; mac.files['/make-believe/apps'] = 'no app Notes\n'; var r = quit({ names: ['Safari', 'Notes'] }); mac.want(/^ERROR Nothing was done: the user has locked "Notes"/.test(r) && !mac.quits.length, r); r = quit({ except: ['Claude'] }); mac.want(gone(mac) === '12+13+15' && /Notes is locked by the user/.test(r), gone(mac) + ' ' + r);
+  });
+  quitting('after a stop, nothing', function (mac, quit) { mac.files[STOP] = 'Esc held down'; var r = quit({ names: ['Safari'] }); mac.want(STOPPED.test(r) && !mac.quits.length, r); });
+  quitting('in a plan, and the steps after it go to the right app', function (mac) {
+    var on = 'Terminal'; mac.inside.frontWindow = function () { if (mac.ran.some(function (x) { return /open -a Notes/.test(x.line); })) on = 'Notes'; return { app: on, pid: on === 'Notes' ? 14 : FRONT_APP, title: '' }; }; mac.keysIn = 'Notes'; mac.ui.cursor = mac.ui.focus = { role: 'AXTextArea', name: 'Note', window: 'Notes', x: 1, y: 1 };
+    var r = mac.call('do_plan', { steps: [{ quit_app: 'Safari' }, { open_app: 'Notes' }, { type: 'Milk' }] }); mac.want(gone(mac) === '12' && /^Done, all 3 steps: quit app "Safari", open app "Notes", type "Milk"/.test(r), gone(mac) + ' ' + r);
+  });
+  quitting('a message after it needs a look: another chat may be in front now', function (mac, quit) {
+    mac.inside.CFG.lookFirst = true; mac.call('screenshot'); mac.ui.app = 'Messages'; mac.ui.cursor = mac.ui.focus = { role: 'AXTextField', name: 'Message', window: 'Mom', x: 1, y: 1 }; mac.inside.CFG.askedFile = '/make-believe/run/asked'; mac.files['/make-believe/run/asked'] = 'quit safari and tell mom hi\n'; quit({ names: ['Safari'] }); mac.inside.sentAt = mac.clock.now();
+    var r = mac.call('type_text', { text: 'hi', press_return: true }); mac.want(/^Nothing was done, because this is hard to undo/.test(r) && !/Return/.test(mac.story()), r);
   });
   // ---- which apps it may use
   var RULES = '/make-believe/apps';
@@ -1790,6 +1856,10 @@ function stepChecks() {
   });
   chat('nor in the second of two plans', { title: 'Chat', miss: true }, function (mac, go) { go([LATE, { click: 'Anna' }]); mac.inside.sentAt = mac.clock.now(); sentTo(mac, 'Mom', plan(mac, [{ type: 'for anna', enter: true }])); });
   // Offhand can't know every messenger. In a plan, Return waits for a look there as well.
+  chat('but Return in an address bar or a search field only looks something up', { app: 'Google Chrome', title: 'Chat', words: 'open youtube and netflix' }, function (mac, go) {
+    var BAR = { role: 'AXTextField', name: 'Address and search bar', window: 'Chat', x: 5, y: 5 }; mac.fields = [BAR]; mac.field = 0; mac.ui.focus = BAR; var r = go([{ keys: 'cmd+t' }, { type: 'youtube.com', enter: true }, { keys: 'cmd+t' }, { type: 'netflix.com', enter: true }]); mac.want(/^Done, all 4 steps/.test(r) && mac.sent.length === 2 && !mac.dialogs.length, r);
+    mac.fields = [{ role: 'AXTextArea', name: 'Aa', window: 'Chat', x: 5, y: 5 }]; mac.ui.focus = mac.fields[0]; r = go([{ type: 'youtube.com', enter: true }, { keys: 'cmd+t' }, { type: 'hi', enter: true }]); mac.want(mac.sent.length === 3 && /Not done: type "hi" and press Return/.test(r), 'in any other field: ' + r);
+  });
   chat('the same in a chat that it doesn\'t know as one', { app: 'Safari', field: 'Aa', title: 'Chat', miss: true }, function (mac, go) {
     sentTo(mac, '', go([{ click: 'Anna' }, LATE])); mac.call('screenshot'); mac.pass(3); mac.call('click_element', { name: 'Anna' }); mac.inside.sentAt = mac.clock.now(); sentTo(mac, '', plan(mac, [LATE])); mac.pass(3); sentTo(mac, 'Mom', 'after a look: ' + go([LATE]));
   });
@@ -1943,8 +2013,8 @@ protocol_part() (
   } | $server > "$D/replies" 2> "$D/errors"
   code=$pipestatus[2] replies=("${(@f)$(<"$D/replies")}")
   check "MCP: the server introduces itself" "$(has "$replies[1]" '"id":"first"')" "$(has "$replies[1]" '"protocolVersion":"2025-06-18"')" "$(has "$replies[1]" '"name":"offhand-mac"')"
-  names=(screenshot zoom click click_element list_elements move_mouse drag scroll type_text press_key do_plan open_app open_url wait ask_user point guide)
-  check "MCP: it lists its 17 tools" "$(is "$(grep -o '"name":"[a-z_]*","description"' <<< "$replies[2]" | cut -d'"' -f4 | tr '\n' ' ')" "$names ")" "$(is "$(grep -o '"inputSchema":{"type":"object"' <<< "$replies[2]" | grep -c .)" 17)"
+  names=(screenshot zoom click click_element list_elements move_mouse drag scroll type_text press_key do_plan open_app quit_app open_url wait ask_user point guide find_files open_file move_files)
+  check "MCP: it lists its 21 tools" "$(is "$(grep -o '"name":"[a-z_]*","description"' <<< "$replies[2]" | cut -d'"' -f4 | tr '\n' ' ')" "$names ")" "$(is "$(grep -o '"inputSchema":{"type":"object"' <<< "$replies[2]" | grep -c .)" 21)"
   check "MCP: ping, also in two pieces" "$(is "$replies[3]" '{"jsonrpc":"2.0","id":3,"result":{}}')" "$(is "$replies[9]" '{"jsonrpc":"2.0","id":8,"result":{}}')"
   check "MCP: errors for an unknown method, a broken line, an unknown tool and missing arguments" "$(has "$replies[4]" '"id":4,"error":{"code":-32601')" \
     "$(has "$replies[5]" '"id":null,"error":{"code":-32700')" "$(has "$replies[6]" 'Unknown tool: no_such_tool"}],"isError":true')" "$(has "$replies[7]" 'x must be a number"}],"isError":true')"
