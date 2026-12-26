@@ -6,6 +6,8 @@
 //   elements list PID                       everything in the front window that can be pressed or typed into
 //   elements press PID ROLE NAME X Y        press that one, if it is still there under this name, within 40 points of X, Y
 //   elements front PID                      bring the app to the front again (after a question)
+//   elements apps                           the apps that are open and have a place in the Dock
+//   elements quit PID...                    ask these to quit, as Cmd+Q would. "left": those that are still there, because they ask something
 //   elements clipboard                      lend the clipboard to a text, until an app has taken it: see "The clipboard" below
 // It prints one line of JSON; "error" is there if something went wrong. A password is never read.
 // The idea of pressing by name, and of checking the element again right before, comes from Open Skydive (see THIRD-PARTY.md).
@@ -162,7 +164,26 @@ func describe(_ f: Found) -> [String: Any] {
   return d
 }
 
+// MARK: - Which apps are open, and quitting them. This needs no permission.
+func openApps() -> [[String: Any]] {   // not the helpers in the menu bar, and no parts of macOS
+  let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+  return NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && !$0.isTerminated }
+    .map { ["name": $0.localizedName ?? "", "pid": Int($0.processIdentifier), "front": $0.processIdentifier == front] }
+}
+func quit(_ pids: [pid_t]) -> [String: Any] {   // politely: an app with unsaved work asks first, and then it is still there
+  func there(_ pid: pid_t) -> Bool { kill(pid, 0) == 0 }
+  for pid in pids {
+    if stopped() { return ["error": "stopped"] }
+    if let a = NSRunningApplication(processIdentifier: pid) { sent = true; _ = a.terminate() }
+  }
+  let until = Date().addingTimeInterval(4)
+  while pids.contains(where: there) && Date() < until && !stopped() { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+  return ["left": pids.filter(there).map { Int($0) }]
+}
+
 func answer(_ args: [String]) -> [String: Any] {
+  if args.first == "apps" { return ["apps": openApps()] }
+  if args.first == "quit" { return quit(args.dropFirst().compactMap { Int32($0) }) }
   guard args.count >= 2, let pid = Int32(args[1]) else { return ["error": "usage"] }
   var app = Node(ref: pid == 0 ? AXUIElementCreateSystemWide() : AXUIElementCreateApplication(pid))
   AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.7)   // for everything this program asks
@@ -303,6 +324,6 @@ func json(_ d: [String: Any]) -> String {
     DispatchQueue.global().asyncAfter(deadline: .now() + 8) { exit(1) }
     lendClipboard()
   }
-  DispatchQueue.global().asyncAfter(deadline: .now() + 4) { print(sent ? "{\"done\":\"unsure\"}" : "{\"error\":\"too slow\"}"); fflush(stdout); exit(1) }   // never hold everything up
+  DispatchQueue.global().asyncAfter(deadline: .now() + (CommandLine.arguments.dropFirst().first == "quit" ? 7 : 4)) { print(sent ? "{\"done\":\"unsure\"}" : "{\"error\":\"too slow\"}"); fflush(stdout); exit(1) }   // never hold everything up
   print(json(answer(Array(CommandLine.arguments.dropFirst())))) } }
 #endif

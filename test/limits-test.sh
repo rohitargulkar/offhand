@@ -67,6 +67,12 @@ instant_part() (   # simple commands without the AI. The tools are in dry-run mo
   check "none of this went to the AI" 1 '(( $(tasks) == 0 ))'
   types "next tab"; check "typed, that goes to the AI: this window would get the keys" 6 '(( $(tasks) == 1 )) && [[ $(last_task) == *"next tab" ]] && free'
   check "and the AI hears what was done without it" 1 '[[ $(last_task) == *"I also said \"Scroll down\" \"again\" \"Open Notes.\" \"open YouTube\" \"Next tab.\", and Offhand did that at once"* ]]'
+  # Quitting needs the list of open apps, which these tests don't have. So this only checks what is understood; mcp-smoke.sh checks the rest.
+  mkdir -p "$T/apps/Safari.app"
+  means() { ( eval "$(sed -n '/^find_app()/,/^}/p; /^instant()/,/^}/p; /^json_str()/,/^}/p' "$F/offhand")"; typeset -A SITES; SPOKEN=0; instant "$1" && print -r -- "$TOOL $ARGS $DONE" || print no ) }
+  check "\"quit\" with one or more apps is understood" 1 '[[ "$(means "Quit Notes.")" == "quit_app {\"names\":[\"Notes\"]} Quit Notes" && "$(means "quit the notes app, chrome and safari please")" == "quit_app {\"names\":[\"Notes\",\"Google Chrome\",\"Safari\"]} Quit Notes, Google Chrome, Safari" ]]'
+  check "anything else with \"quit\" is a task for the AI" 1 '[[ "$(means "quit everything")$(means "quit notes and open safari")$(means "quit it")$(means "quit spotify")$(means "quit notes but save it")$(means "quit")$(means "dont quit notes")" == nonononononono ]]'
+  types "quit notes"; check "if it can't be done at once, the AI hears it" 6 '[[ $(last_task) == *"quit notes" ]] && free'
   types "scroll down and send it"; check "a longer sentence is a task for the AI, and it hears that only once" 6 '[[ $(last_task) == "scroll down and send it" ]] && free'
   types "open the pod bay doors"; check "so is an app that isn't installed" 6 '[[ $(last_task) == "open the pod bay doors" ]] && free'
   n=$(dry | wc -l); halts "Esc held down"; types "scroll up"; check "a stop just before it wins" 4 'shows "Stopped before it began" && free && (( $(dry | wc -l) == n ))'
@@ -189,7 +195,7 @@ own_words_part() (   # what you say yourself needs no question. So the tools get
   types "wait for it"; within 6 '[[ $(last_task) == *"wait for it" ]] && ! free'; says "And delete the old one."
   check "what you say during a task is added" 6 '[[ "$(words)" == "wait for it"$'"'\\n'"'"And delete the old one." ]]'; within 6 free
 )
-parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words) expected=100
+parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words) expected=103
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

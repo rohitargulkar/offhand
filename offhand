@@ -953,6 +953,16 @@ instant() {   # instant LINE: is it one of them? Then this sets TOOL, ARGS and D
     [[ -n $n ]] && { TOOL=open_url ARGS="{\"url\":\"https://$n\"}" DONE="Opened ${n%/}"; return 0; }
     return 1
   fi
+  if [[ $s =~ '^quit ([a-z0-9][a-z0-9 ,.+-]*)$' && ${#s} -le 80 ]]; then   # one or several, if all of them are apps on this Mac
+    local -a names=()
+    for app in ${(s:,:)${match[1]// and /,}}; do
+      app=${app##[[:space:]]#}; app=${${app#(the |my )}%%[[:space:]]#}; app=${app%(" app"|" application")}
+      m=$(find_app "$app") && names+=("$m") || return 1
+    done
+    (( $#names )) || return 1
+    TOOL=quit_app DONE="Quit ${(j:, :)names}" ARGS=""; for m in $names; do ARGS+="${ARGS:+,}$(json_str "$m")"; done; ARGS="{\"names\":[$ARGS]}"
+    return 0
+  fi
   return 1
 }
 run_instant() {   # does it. 0: done; 130: you stopped it; 2: not certain; 1: it didn't work, so the AI should try
