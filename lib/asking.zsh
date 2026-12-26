@@ -20,7 +20,7 @@ answer_here() {   # called all the time while a task runs. Fails if there is no 
     { IFS=$'\t' read -r how always; text=$(cat); } < "$RUN/question" 2>/dev/null
     [[ $how == own ]] || say "${c_yellow}❓ $text${c_off}"   # the AI's own questions are shown by lib/printer.js
     if [[ -n $always ]]; then say "   ${c_bold}yes${c_off} just this time · ${c_bold}always${c_off} never asks again about $always · or say what to do instead"
-    elif [[ $how == careful ]]; then say "   ${c_bold}yes${c_off} just this time · or say what to do instead ${c_dim}(money and security are asked every time)${c_off}"
+    elif [[ $how == careful ]]; then say "   ${c_bold}yes${c_off} just this time · or say what to do instead ${c_dim}(money, security and dangerous commands are asked every time)${c_off}"
     else say "   ${c_dim}Answer in your own words: here, in the bubble, or by voice.${c_off}"; fi
   fi
   if [[ -s $RUN/voice-task ]]; then
@@ -36,13 +36,18 @@ answer_here() {   # called all the time while a task runs. Fails if there is no 
   return 0
 }
 
+tidy_always() {   # lines from before 26 December named every single program and button. They become one line for each app or website
+  [[ -s $STATE/always ]] || return 0
+  local new=$(awk -F'\t' -v OFS='\t' '$1 == "run" || $1 == "agree" { $4 = "" } { l = $1 OFS $2 OFS $3 OFS $4 } !had[l]++ { print l }' "$STATE/always")
+  [[ $new == "$(<"$STATE/always")" ]] || { ( umask 077; print -r -- "$new" > "$STATE/always.new" ) && mv -f "$STATE/always.new" "$STATE/always"; }
+}
 always_list() {   # one line for each, in plain words
   local kind app site what
   [[ -s $STATE/always ]] && while IFS= read -r line; do
     kind=${line%%$'\t'*} line=${line#*$'\t'}; app=${line%%$'\t'*} line=${line#*$'\t'}; site=${line%%$'\t'*} what=${line#*$'\t'}
     case $kind in
-      run) [[ $what == "= "* ]] && print -r -- "in $app, run exactly: ${what#= }" || print -r -- "in $app, every command with ${what}" ;;
-      send|delete) [[ -z $what ]] && print -r -- "$([[ $kind == send ]] && print send || print delete) ${${site:+on $site}:-in $app}" || print -r -- "click \"${what#dialog }\" ${${site:+on $site}:-in $app}" ;;
+      run) print -r -- "in $app, run normal commands" ;;
+      send|delete|agree) [[ -z $what ]] && print -r -- "${${kind/agree/install and agree}} ${${site:+on $site}:-in $app}" || print -r -- "click \"${what#dialog }\" ${${site:+on $site}:-in $app}" ;;
       *) print -r -- "click \"$what\" ${${site:+on $site}:-in $app}" ;;
     esac
   done < "$STATE/always"
@@ -50,6 +55,7 @@ always_list() {   # one line for each, in plain words
 set_always() {   # /always, /always forget 2, /always forget
   local arg=${${(L)1}##[[:space:]]#} i=0 row; local -a rows
   setopt local_options extended_glob; arg=${${(L)1}##[[:space:]]#}
+  tidy_always
   [[ -s $STATE/always ]] || { say "Nothing is allowed for good. When Offhand asks \"Can I …?\", answer \"always\", and it never asks that again."; return 0; }
   rows=("${(@f)$(<"$STATE/always")}")
   if [[ $arg =~ '^(forget|remove|delete|off|clear)( all| everything)?$' ]]; then rm -f "$STATE/always"; say "Offhand asks again about everything that was allowed for good."

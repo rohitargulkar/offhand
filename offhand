@@ -515,7 +515,7 @@ show_usage() {
   say "${c_dim}Every step uses some of your plan, more so in a long conversation. /new starts a fresh one. Your plan's own limits are in the $(brain_label) app.${c_off}"
   set_limit ""
 }
-means_go_on() { [[ $(bare_word "$1") == (continue|goon|keepgoing|carryon|yescontinue|pleasecontinue) ]]; }
+means_go_on() { [[ ${$(bare_word "${1//,/}")##(ok|okay|yes|please|now|and)#} == (continue|goon|keepgoing|carryon|proceed)(|withthis|withthat|withit|please|now|thetask|working|fromthere) ]]; }
 dialogs_of_task() {   # the questions and your answers since the task began
   awk '$0 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T/ { on = 0 } $2 == "TASK" && NF == 2 { all = ""; next }
     $0 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T/ && ($2 == "ASK" || $2 == "ANSWER") { on = 1; mine = 1; sub(/^[^ ]+ /, ""); sub(/^ASK /, "You asked in a dialog: "); sub(/^ANSWER /, "The user answered: ") }
@@ -1247,7 +1247,7 @@ repl() {
     local few=$(steps_left); [[ -n $few ]] && (( few > 0 && few < 12 )) && NOTE+="(Only $few more steps are possible before the next pause, so do_plan can't have more than $few.) "
     note=$NOTE NOTE="" QUICK=""    # only the AI sees the note
     save_memory "$heard"
-    own_words "$heard" $same
+    own_words "$heard" ${same:-$(means_go_on "$heard" && print same)}   # "continue" is the same task: what you had asked for in it still counts
     work "$line" "$note"
     ended=$?
     if [[ -n $SESSION_ID && -n $took_from && $took_from != "$NOW_MODEL" && -n $TALK ]] && (( ended > 0 && ended != 130 && ended != 131 && LAST == 0 )) && [[ ! -e $RUN/explained && -z $GOES_ON ]]; then
@@ -1359,7 +1359,7 @@ main() {
   RUN=$(mktemp -d "$STATE/run.XXXXXX") || exit 1
   OWN_APP=$(own_app)
   clean_up_after_crashes
-  load_rules
+  load_rules; tidy_always
   # All of this at the same time, so that you can start sooner. If a check fails, the helpers end with this.
   local permissions=""
   [[ -z $fake_screen ]] && { check_permissions > "$RUN/permissions" & permissions=$!; }

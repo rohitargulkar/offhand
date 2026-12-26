@@ -71,7 +71,7 @@ case $now in
   *wait*) go_on ;;
   ask*) print -r -- "2026-01-01T00:00:00Z ASK Delete \"report.pdf\"?"$'\n'"It can't be undone." >> "$D"/state/run.*/actions.log; go_on ;;
   *permission*)                                   # its tools ask "Can I ...?" and wait, see askHere in lib/mac-mcp.js
-    R=("$D"/state/run.*(/N)); sleep 0.4; how=check always="every command with deskdive"; [[ $now == *careful* ]] && how=careful always=""
+    R=("$D"/state/run.*(/N)); sleep 0.4; how=check always="normal commands in Terminal"; [[ $now == *careful* ]] && how=careful always=""
     print -r -- "2026-01-01T00:00:00Z ASK Can I run it?" >> $R[1]/actions.log; print -r -- "$how"$'\t'"$always"$'\n'"Can I run “deskdive doctor” in Terminal?" > $R[1]/q.new; mv $R[1]/q.new $R[1]/question
     for i in {1..200}; do [[ -s $R[1]/reply ]] && break; sleep 0.05; done; print -r -- "$(<$R[1]/reply)" >> "$D/replies"; rm -f $R[1]/reply $R[1]/question; print -r -- "2026-01-01T00:00:01Z ANSWER ok" >> $R[1]/actions.log; sleep 0.3 ;;
   *drag*)                                         # leaves its tool server behind in the middle of a drag
@@ -252,16 +252,16 @@ just_before_part() (   # a stop just before a task begins: that one must not run
 
 asking_part() (   # "Can I ...?": the question appears in this window, and the task goes on with the answer. No window opens, and nothing is interrupted.
   open_window asking; : > "$D/replies"; got() { [[ "$(tail -n 1 "$D/replies")" == $1 ]]; }
-  types "needs permission one"; check "the question is in the window, with what \"always\" means" 6 'shows "❓ Can I run “deskdive doctor” in Terminal?" && shows "never asks again about every command with deskdive"'
+  types "needs permission one"; check "the question is in the window, with what \"always\" means" 6 'shows "❓ Can I run “deskdive doctor” in Terminal?" && shows "never asks again about normal commands in Terminal"'
   check "the tools know that they can ask here" 1 'grep -qF "\"OFFHAND_ASK_HERE\":\"1\"" "$D/args"'
   types "yes"; check "a typed answer goes to the tools, and the same task goes on" 5 'got yes && free && (( $(tasks) == 1 )) && ! shows "Stopping" && [[ $(grep -c "✅" "$D/out") == 1 ]]'
   types "needs permission two"; within 6 '(( $(grep -c "Can I run" "$D/out") == 2 ))'; says "Always."; check "so does a spoken one" 5 'got "Always." && free && (( $(tasks) == 2 )) && shows "🎤 Always."'
   types "needs permission three"; sleep 0.1; types "yes, and this is my next task"; within 6 '(( $(grep -c "Can I run" "$D/out") == 3 ))'; sleep 0.4; check "what you had typed before the question is no answer" 1 '(( $(wc -l < "$D/replies") == 2 ))'
   types "use the other folder"; check "but the next words are, whatever they say" 5 'got "use the other folder"'; check "and the earlier line is the next task" 6 '[[ $(last_task) == *"yes, and this is my next task" ]] && free && (( $(tasks) == 4 ))'
   types "needs permission four"; within 6 '(( $(grep -c "Can I run" "$D/out") == 4 ))'; types "stop"; check "\"stop\" stops the task" 5 'shows "Stopping: you typed \"stop\"" && free && (( $(wc -l < "$D/replies") <= 4 ))'
-  within 3 free; types "needs careful permission"; check "about money and security, it says that it asks every time" 6 'shows "money and security are asked every time"'; types "no"; check "a No arrives, too" 5 'got no && free'
-  types "/always"; check "/always: nothing yet" 3 'shows "Nothing is allowed for good"'; printf 'run\tTerminal\t\tdeskdive\nsend\tGoogle Chrome\tcanvas.example.edu\t\nchange\tDiscord\t\tleave group\n' > "$D/state/always"
-  types "/always"; check "/always shows it in plain words" 3 'shows "1. in Terminal, every command with deskdive" && shows "2. send on canvas.example.edu" && shows "3. click \"leave group\" in Discord"'
+  within 3 free; types "needs careful permission"; check "about money and security, it says that it asks every time" 6 'shows "money, security and dangerous commands are asked every time"'; types "no"; check "a No arrives, too" 5 'got no && free'
+  types "/always"; check "/always: nothing yet" 3 'shows "Nothing is allowed for good"'; printf 'run\tTerminal\t\tdeskdive\nrun\tTerminal\t\t= date\nsend\tGoogle Chrome\tcanvas.example.edu\t\nchange\tDiscord\t\tleave group\n' > "$D/state/always"
+  types "/always"; check "/always shows it in plain words" 3 'shows "1. in Terminal, run normal commands" && shows "2. send on canvas.example.edu" && shows "3. click \"leave group\" in Discord"'
   types "/always forget 2"; check "and takes one back" 3 'shows "Offhand asks again before it may: send on canvas.example.edu" && (( $(wc -l < "$D/state/always") == 2 )) && ! grep -q canvas "$D/state/always"'
   types "Always ask me before you send something"; check "a rule to be asked ends all of it" 6 'shows "also about what you had allowed for good" && [[ ! -e $D/state/always ]] && free'
   printf 'run\tTerminal\t\tdeskdive\n' > "$D/state/always"; types "/always forget"; check "or all at once" 3 '[[ ! -e $D/state/always ]]'
