@@ -83,7 +83,7 @@ In interactive mode you can also talk, in any app, even while a task is running:
   Hands-free: press Cmd+Comma, then just talk. Each pause sends what you said. During a task, that
   waits until the task is done. Press Cmd+Comma again to turn everything off, or type /hands-free.
 Just "stop", "cancel" or "never mind" stops the task.
-Some simple commands work at once, without the AI: "scroll down", "again", "open Safari", "open YouTube", and by voice also "next tab",
+Some simple commands work at once, without the AI: "scroll down", "again", "turn it down", "volume 30", "mute", "open Safari", "open YouTube", and by voice also "next tab",
 "new tab", "zoom in" and "go back".
 /background on lets Offhand work in a window behind the others while you do something else (an experiment).
 /lock Robinhood or /lock robinhood.com: Offhand can't use that app or website any more ("never touch Robinhood" does the same).
@@ -988,6 +988,57 @@ find_app() {   # find_app NAME: prints the name of the one installed app that yo
   (( $#found )) || found=(${^dirs}/(#i)(google|microsoft)" "${(b)name}.app)
   (( $#found == 1 )) && print -r -- "${found[1]:t:r}"
 }
+LAST_VOLUME="" LAST_VOLUME_AT=0
+volume_words() {   # volume_words SENTENCE: is it only about how loud the Mac is? Then this sets ARGS: "+ 12", "- 12", "= 30", "mute" or "unmute"
+  emulate -L zsh
+  local s=$1 by=12 it='(it|the volume|the sound|the music|the audio|volume|sound|music|my volume|my music)' much='( a (little )?(bit|little|tad)| slightly| a lot| way| more)?'
+  [[ $s == *(bit|little|tad|slightly)* ]] && by=6 ; [[ $s == *(a lot|way)* ]] && by=25
+  if [[ $s =~ "^(turn|crank) $it up$much\$" || $s =~ "^(turn|crank) up $it$much\$" || $s =~ "^(make it )?((a (little )?(bit|little)|way|a lot|much) )?louder\$" || $s =~ "^volume up$much\$" || $s =~ "^(raise|increase) $it$much\$" ]]; then ARGS="+ $by"
+  elif [[ $s =~ "^turn $it (way )?down$much\$" || $s =~ "^turn down $it$much\$" || $s =~ "^(make it )?((a (little )?(bit|little)|way|a lot|much) )?quieter\$" || $s =~ "^volume down$much\$" || $s =~ "^(lower|decrease|reduce) $it$much\$" ]]; then ARGS="- $by"
+  elif [[ $s =~ '^((set|turn|put) )?(the |my )?(volume|sound)( up| down)?( to| at)? ([0-9]+) ?(%|percent)?$' ]] && (( match[7] <= 100 )); then ARGS="= $match[7]"
+  elif [[ $s =~ '^((set|turn|put) )?(the |my )?volume( up| down)?( to| at)? (half|max|maximum|full|the max)$' || $s =~ '^(full|max|maximum) volume()()()()$' ]]; then [[ $s == *half* ]] && ARGS="= 50" || ARGS="= 100"
+  elif [[ $s =~ '^(mute|mute (it|the sound|the volume|the audio|the music|sound|my mac|the mac|my computer)|turn (the )?(sound|volume|audio) off|turn off (the )?(sound|volume|audio))$' ]]; then ARGS=mute
+  elif [[ $s =~ '^(unmute|un-mute|unmute (it|the sound|the volume|the audio|the music|sound|my mac|the mac|my computer)|turn (the )?(sound|volume|audio) (back )?on|turn on (the )?(sound|audio))$' ]]; then ARGS=unmute
+  else return 1; fi
+}
+set_volume() {   # set_volume ARGS: with macOS's own command, which needs no permission. Sets DONE. 1: it can't be done like this, for example with some monitors
+  local now muted
+  if (( dry_run )); then print -r -- "$(date -u +%Y-%m-%dT%H:%M:%SZ) DRY volume $1" >> "$RUN/actions.log"; DONE="Volume $1"
+  else
+    now=$(/usr/bin/osascript - ${=1} 2>/dev/null <<'EOS'
+on run a
+  set v to output volume of (get volume settings)
+  if v is missing value then return "none"
+  set how to item 1 of a
+  if how is "mute" then
+    set volume output muted true
+  else if how is "unmute" then
+    set volume output muted false
+  else
+    set n to (item 2 of a) as integer
+    if how is "+" then set n to v + n
+    if how is "-" then set n to v - n
+    if n > 100 then set n to 100
+    if n < 0 then set n to 0
+    if how is not "-" and n > 0 then set volume output muted false
+    set quiet to output muted of (get volume settings)
+    set volume output volume n
+    if quiet then set volume output muted true -- macOS switches the sound on again by itself
+  end if
+  set s to get volume settings
+  return ((output volume of s) as text) & " " & ((output muted of s) as text)
+end run
+EOS
+) || return 1
+    muted=${now#* } now=${now%% *}
+    [[ $now == <0-100> ]] || return 1
+    print -r -- "$(date -u +%Y-%m-%dT%H:%M:%SZ) DO  volume $1: $now, muted: $muted" >> "$RUN/actions.log"
+    [[ $1 == mute && $muted != true || $1 == unmute && $muted == true ]] && return 1
+    [[ $muted == true ]] && DONE="Sound is off" || DONE="Volume $now%"
+  fi
+  [[ $1 == [+-]* ]] && LAST_VOLUME=$1 LAST_VOLUME_AT=$EPOCHREALTIME
+  return 0
+}
 instant() {   # instant LINE: is it one of them? Then this sets TOOL, ARGS and DONE.
   emulate -L zsh; setopt extended_glob
   local s=${${(L)1}//’/\'} n="" m app
@@ -1002,7 +1053,9 @@ instant() {   # instant LINE: is it one of them? Then this sets TOOL, ARGS and D
   elif [[ $s =~ '^page (up|down)$' || $s =~ '^scroll (up|down) (a|one) (page|screen)$' ]]; then m=$match[1] n=7
   fi
   if [[ -n $n ]]; then TOOL=scroll ARGS="{\"direction\":\"$m\",\"amount\":$n}" DONE="Scrolled $m"; return 0; fi
+  if volume_words "$s"; then TOOL=volume; return 0; fi
   if [[ $s =~ '^(again|once more|more|keep going|keep scrolling)$' ]]; then
+    if [[ -n $LAST_VOLUME && $s != 'keep scrolling' ]] && (( LAST_VOLUME_AT > LAST_SCROLL_AT && EPOCHREALTIME - LAST_VOLUME_AT < 15 )); then TOOL=volume ARGS=$LAST_VOLUME; return 0; fi
     [[ -n $LAST_SCROLL ]] && (( EPOCHREALTIME - LAST_SCROLL_AT < 15 )) || return 1
     TOOL=scroll ARGS=$LAST_SCROLL DONE="Scrolled again"; return 0
   fi
@@ -1040,6 +1093,7 @@ instant() {   # instant LINE: is it one of them? Then this sets TOOL, ARGS and D
 }
 run_instant() {   # does it. 0: done; 130: you stopped it; 2: not certain; 1: it didn't work, so the AI should try
   local pid said t0=$EPOCHREALTIME
+  [[ $TOOL == volume ]] && { set_volume "$ARGS"; return; }
   # INT is ignored there: Ctrl+C comes through the stop file, so that no key stays pressed.
   ( trap '' INT; exec /usr/bin/env "${(@f)$(mcp_env_pairs 1280 800)}" /usr/bin/osascript -l JavaScript "$LIB/mac-mcp.js" --do "$TOOL" "$ARGS" "offhand-run-$$" ) \
     < /dev/null > "$RUN/instant" 2>> "$RUN/brain.log" &

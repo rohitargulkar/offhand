@@ -216,7 +216,7 @@ var LONG = 'The quick brown fox jumps over the lazy dog, again and again \u{1F98
 function dryRunChecks() {
   return tools('in dry-run mode, no tool touches anything', function (mac) {
     mac.want(mac.inside.CFG.dryRun, 'OFFHAND_DRY_RUN is ignored');
-    var known = Object.keys(ACTIONS).concat('screenshot', 'zoom', 'wait', 'click_element', 'list_elements', 'do_plan', 'quit_app', 'point', 'guide', 'find_files', 'open_file', 'move_files').sort().join(), has = mac.inside.TOOLS.map(function (t) { return t.name; }).sort().join();
+    var known = Object.keys(ACTIONS).concat('screenshot', 'zoom', 'wait', 'click_element', 'list_elements', 'do_plan', 'quit_app', 'close_tabs', 'point', 'guide', 'find_files', 'open_file', 'move_files').sort().join(), has = mac.inside.TOOLS.map(function (t) { return t.name; }).sort().join();
     mac.want(known === has, 'the test knows the tools ' + known + ' but there are ' + has);
     Object.keys(ACTIONS).forEach(function (tool) { mac.call(tool, ACTIONS[tool]); });
     mac.call('type_text', { text: 'hello', method: 'keys' }); mac.call('do_plan', { steps: [{ type: 'hello' }, { keys: 'tab' }, { keys: 'cmd+n' }, { open_app: 'Notes' }, { open_url: 'example.com' }] });
@@ -635,6 +635,8 @@ function pretend(mac, ui) {
     var r = args[0] === 'at' ? (typeof ui.at === 'function' ? ui.at() : ui.at) : args[0] === 'focus' ? ui.focus : args[0] === 'list' ? { items: ui.list, window: ui.listWindow } : args[0] === 'cursor' ? (typeof ui.cursor === 'function' ? ui.cursor() : ui.cursor || { error: 'nothing' }) : { done: 'front' };
     if (args[0] === 'press') { mac.presses.push({ t: mac.now, name: args[3] }); r = ui.press || { done: 'press' }; }
     if (args[0] === 'apps') r = { apps: ui.apps };
+    if (args[0] === 'tabs') r = { tabs: ui.tabs };
+    if (args[0] === 'closetabs') { mac.closes = (mac.closes || []).concat([args.slice(2)]); r = { closed: [], left: [], noButton: [] }; args.slice(2).forEach(function (t) { if (t === ui.asksFirst) r.left.push(t); else if (t === ui.narrow) r.noButton.push(t); else { r.closed.push(t); ui.tabs.splice(ui.tabs.indexOf(t), 1); } }); r.tabs = ui.tabs; }
     if (args[0] === 'quit') { var pids = args.slice(1).map(Number); mac.quits = (mac.quits || []).concat([pids]); mac.pass(0.3); ui.apps = ui.apps.filter(function (p) { return pids.indexOf(p.pid) < 0 || p.asks; }); r = { left: pids.filter(function (n) { return ui.apps.some(function (p) { return p.pid === n; }); }) }; }
     return { code: 0, err: '', out: ui.broken ? '' : JSON.stringify(r || { error: 'nothing there' }) };
   };
@@ -1216,6 +1218,15 @@ function elementChecks() {
   quitting('a message after it needs a look: another chat may be in front now', function (mac, quit) {
     mac.inside.CFG.lookFirst = true; mac.call('screenshot'); mac.ui.app = 'Messages'; mac.ui.cursor = mac.ui.focus = { role: 'AXTextField', name: 'Message', window: 'Mom', x: 1, y: 1 }; mac.inside.CFG.askedFile = '/make-believe/run/asked'; mac.files['/make-believe/run/asked'] = 'quit safari and tell mom hi\n'; quit({ names: ['Safari'] }); mac.inside.sentAt = mac.clock.now();
     var r = mac.call('type_text', { text: 'hi', press_return: true }); mac.want(/^Nothing was done, because this is hard to undo/.test(r) && !/Return/.test(mac.story()), r);
+  });
+  function tabbed(name, test) { named('tabs: ' + name, { app: 'Google Chrome' }, function (mac) { mac.ui.tabs = ['Sea otter - Wikipedia', 'Jazz - YouTube', 'Inbox (3)', 'Lo-fi - YouTube']; mac.closes = []; test(mac, function (a) { mac.pass(3); return mac.call('close_tabs', a); }); }); }
+  tabbed('one by a part of its title', function (mac, close) { var r = close({ titles: ['sea otter'] }); mac.want(/^Done: closed "Sea otter - Wikipedia"\. Open now: "Jazz/.test(r) && mac.closes.join() === 'Sea otter - Wikipedia' && !did(mac) && !mac.dialogs.length, r); });
+  tabbed('several fit: only if all of them are meant', function (mac, close) { var r = close({ titles: ['YouTube'] }); mac.want(/^ERROR Several tabs fit/.test(r) && !mac.closes.length, r); r = close({ titles: ['YouTube'], every: true }); mac.want(/^Done/.test(r) && mac.ui.tabs.join() === 'Sea otter - Wikipedia,Inbox (3)', r); });
+  tabbed('a wrong name, or all of them: none is closed', function (mac, close) { var r = close({ titles: ['Inbox', 'Netflix'] }); mac.want(/^ERROR No tab is called "Netflix"/.test(r) && !mac.closes.length, r); r = close({ titles: ['otter', 'YouTube', 'Inbox'], every: true }); mac.want(/^ERROR These are all the tabs/.test(r) && !mac.closes.length, r); });
+  tabbed('one that asks first, or has no button, is said to be open', function (mac, close) { mac.ui.asksFirst = 'Inbox (3)'; mac.ui.narrow = 'Jazz - YouTube'; var r = close({ titles: ['Inbox', 'Jazz', 'otter'] }); mac.want(/closed "Sea otter - Wikipedia"\. Still open: "Inbox \(3\)".*Without a close button of their own: "Jazz/.test(r), r); });
+  tabbed('without titles it only lists them; not in another app, a locked one, or after a stop', function (mac, close) {
+    var r = close({}); mac.want(/^Open tabs in Google Chrome/.test(r) && !mac.closes.length, r); mac.ui.app = 'Notes'; r = close({ titles: ['otter'] }); mac.want(/^ERROR No browser is in front/.test(r), r); mac.ui.app = 'Google Chrome';
+    mac.inside.CFG.appRules = '/make-believe/apps'; mac.files['/make-believe/apps'] = 'no app Google Chrome\n'; r = close({ titles: ['otter'] }); mac.want(/locked/.test(r), r); mac.files['/make-believe/apps'] = ''; mac.files[STOP] = 'Esc held down'; r = close({ titles: ['otter'] }); mac.want(STOPPED.test(r) && !mac.closes.length, r);
   });
   // ---- which apps it may use
   var RULES = '/make-believe/apps';
@@ -2294,8 +2305,8 @@ protocol_part() (
   } | $server > "$D/replies" 2> "$D/errors"
   code=$pipestatus[2] replies=("${(@f)$(<"$D/replies")}")
   check "MCP: the server introduces itself" "$(has "$replies[1]" '"id":"first"')" "$(has "$replies[1]" '"protocolVersion":"2025-06-18"')" "$(has "$replies[1]" '"name":"offhand-mac"')"
-  names=(screenshot zoom click click_element list_elements move_mouse drag scroll type_text press_key do_plan open_app quit_app open_url wait ask_user point guide find_files open_file move_files)
-  check "MCP: it lists its 21 tools" "$(is "$(grep -o '"name":"[a-z_]*","description"' <<< "$replies[2]" | cut -d'"' -f4 | tr '\n' ' ')" "$names ")" "$(is "$(grep -o '"inputSchema":{"type":"object"' <<< "$replies[2]" | grep -c .)" 21)"
+  names=(screenshot zoom click click_element list_elements move_mouse drag scroll type_text press_key do_plan open_app quit_app close_tabs open_url wait ask_user point guide find_files open_file move_files)
+  check "MCP: it lists its 22 tools" "$(is "$(grep -o '"name":"[a-z_]*","description"' <<< "$replies[2]" | cut -d'"' -f4 | tr '\n' ' ')" "$names ")" "$(is "$(grep -o '"inputSchema":{"type":"object"' <<< "$replies[2]" | grep -c .)" 22)"
   check "MCP: ping, also in two pieces" "$(is "$replies[3]" '{"jsonrpc":"2.0","id":3,"result":{}}')" "$(is "$replies[9]" '{"jsonrpc":"2.0","id":8,"result":{}}')"
   check "MCP: errors for an unknown method, a broken line, an unknown tool and missing arguments" "$(has "$replies[4]" '"id":4,"error":{"code":-32601')" \
     "$(has "$replies[5]" '"id":null,"error":{"code":-32700')" "$(has "$replies[6]" 'Unknown tool: no_such_tool"}],"isError":true')" "$(has "$replies[7]" 'x must be a number"}],"isError":true')"
