@@ -2119,6 +2119,13 @@ function askingChecks() {
     r = m.call('ask_user', { question: 'Can I send the next one to Ann?' }); mac.want(m.questions.length === 1 && /^Yes\. The user has allowed this for good/.test(r), r); r = m.call('ask_user', { question: 'Can I delete the old mail?' }); mac.want(m.questions.length === 2, 'something else: ' + r); r = m.call('ask_user', { question: 'Which Anna do you mean?' }); mac.want(m.questions.length === 3, 'a real question: ' + r);
     m = asks('the blue one'); r = m.call('ask_user', { question: 'Which one?' }); mac.want(/The user answered: "the blue one"/.test(r), r);
   });
+  asking('if the text hasn\'t arrived, your Yes still counts for the next try, and only for the same thing', function (mac) {
+    var m = asks(['yes', 'no'], { app: 'Terminal', focus: { role: 'AXTextArea', name: 'shell' }, cursor: { role: 'AXTextArea', name: 'shell' } }), said = 'untouched', LINE = { text: 'rm old.txt', press_return: true };
+    m.inside.lend = function () { return { end: function () { return ''; }, go: function () { return true; }, wait: function () { return said; } }; };
+    var r = m.call('type_text', LINE); mac.want(/no app has taken the text/.test(r) && m.questions.length === 1 && !/Return/.test(m.story()), r); m.pass(3); said = 'taken'; r = m.call('type_text', LINE); mac.want(/^Done/.test(r) && m.questions.length === 1 && /Return/.test(m.story()), 'it asked again: ' + m.questions.length + ' ' + r);
+    m.pass(3); r = m.call('type_text', LINE); mac.want(m.questions.length === 2, 'a third time, after it has worked: ' + r); m = asks(['yes', 'no'], { app: 'Terminal', focus: { role: 'AXTextArea', name: 'shell' }, cursor: { role: 'AXTextArea', name: 'shell' } }); m.inside.lend = function () { return { end: function () { return ''; }, go: function () { return true; }, wait: function () { return 'untouched'; } }; };
+    m.call('type_text', LINE); m.pass(3); m.call('type_text', { text: 'rm other.txt', press_return: true }); mac.want(m.questions.length === 2, 'another command: ' + m.questions.length);
+  });
   asking('a stop while it waits ends it, and without an answer nothing is done', function (mac) {
     var m = asks(''); m.at(3, function () { m.files[STOP] = 'Esc held down'; }); press(m, 'Send'); mac.want(STOPPED.test(m.last) && !did(m) && m.now < 6 && !(RUN + '/question' in m.files), m.last); m = asks(''); press(m, 'Send'); mac.want(!did(m) && /No answer after/.test(m.last) && m.now > 700 && m.now < 900, m.now + ' ' + m.last);
   });

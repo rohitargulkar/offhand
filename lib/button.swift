@@ -377,7 +377,10 @@ func isFromTools(_ event: NSEvent) -> Bool {
 }
 
 final class Panel: NSPanel {
-  override var canBecomeKey: Bool { true }
+  /// Only while you type into the field. A click on "Yes" must not take the keyboard away from the app that the AI is about to type into: the text
+  /// went nowhere then, and the same question came again and again (26 December).
+  var takesKeys = false
+  override var canBecomeKey: Bool { takesKeys }
   override func sendEvent(_ event: NSEvent) {
     if [.leftMouseDown, .rightMouseDown, .keyDown].contains(event.type) && isFromTools(event) { return }
     super.sendEvent(event)
@@ -508,7 +511,7 @@ final class Stage: NSHostingView<Corner> {
   func press() { model.open ? close() : openField() }
   func openField() {
     model.open = true; fit()
-    panel.makeKeyAndOrderFront(nil)
+    panel.takesKeys = true; panel.makeKeyAndOrderFront(nil)
     if !files.has("../listening") { files.write("../listening", "\(getpid())\n") }   // the AI's tools hold still while you type
     focus = true; aim()
   }
@@ -525,7 +528,8 @@ final class Stage: NSHostingView<Corner> {
   }
   func close() {
     if files.text("../listening") == "\(getpid())" { files.remove("../listening") }
-    guard model.open else { return }
+    panel.takesKeys = false
+    guard model.open || panel.isKeyWindow else { return }
     model.open = false; fit()
     if panel.isKeyWindow { panel.orderOut(nil); if Date() > asideUntil { panel.orderFrontRegardless() } }   // gives the keyboard back
   }
