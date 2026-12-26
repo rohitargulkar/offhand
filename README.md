@@ -266,6 +266,8 @@ offhand (zsh launcher)
 
 **Instant commands.** "Scroll down", "again", "open Safari" and "open YouTube", and by voice also "next tab", "new tab", "zoom in" and "go back", work at once and without the AI. `OFFHAND_INSTANT=0 offhand` switches that off.
 
+**It starts while you are speaking.** Say "open YouTube and look for cats", and YouTube is already opening, behind your windows, when you say "and". Only opening an app or a well-known website is done that early, and only if it comes first. The rest waits until you have finished. `OFFHAND_AHEAD=0 offhand` switches that off.
+
 Each action returns a fresh screenshot, so the AI sees the result straight away. Offhand takes it once the screen has reacted and holds still, not after a fixed time. Only waiting doesn't, if nothing on the screen has changed. Screenshots go to Claude at 1280×800 and to ChatGPT at about 1229×768, and clicks are scaled back to your screen. The Claude brain gets only the Mac tools, with Claude Code's own file and shell tools turned off. The ChatGPT brain runs in Codex's read-only sandbox, with its shell, web search, helper agents and your other Codex tools turned off.
 
 How it differs from the real Skydive: this version works screenshot by screenshot instead of from a live video stream, so it is slower. It uses only the main display, and keyboard shortcuts assume a US keyboard layout. Typing pastes through the clipboard and then restores whatever was there.

@@ -189,7 +189,28 @@ own_words_part() (   # what you say yourself needs no question. So the tools get
   types "wait for it"; within 6 '[[ $(last_task) == *"wait for it" ]] && ! free'; says "And delete the old one."
   check "what you say during a task is added" 6 '[[ "$(words)" == "wait for it"$'"'\\n'"'"And delete the old one." ]]'; within 6 free
 )
-parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words) expected=100
+ahead_part() (   # "open YouTube and ...": it opens while you are still speaking. Everything is in dry-run mode, and only written down.
+  mkdir -p "$T/apps/Notes.app" "$T/apps/Google Chrome.app"; export OFFHAND_APPS=$T/apps OFFHAND_TEST_APPS=1; INSTANT=1 open_window ahead
+  hear() { print -r -- "$1" > "$RUN/speaking.tmp" && mv "$RUN/speaking.tmp" "$RUN/speaking"; }   # what the listening box writes
+  over() { rm -f "$RUN/speaking"; says "$1"; }; early() { local n=$(grep -c "behind the other windows, while" "$RUN/actions.log" 2>/dev/null); print ${n:-0}; }
+  front() { local n=$(grep -c "DRY to the front" "$RUN/actions.log" 2>/dev/null); print ${n:-0}; }
+  hear "free Open YouTube"; sleep 0.8; check "the name alone could still go on, so nothing opens" 1 '(( $(early) == 0 ))'
+  hear "free Open YouTube and"; check "with \"and\", it opens while you speak, before any task" 4 '(( $(early) == 1 && $(tasks) == 0 )) && grep -q "open https://www.youtube.com behind" "$RUN/actions.log" && free'
+  hear "free Open YouTube and look for cats and open Notes and"; sleep 0.8; check "only once, and only what comes first" 1 '(( $(early) == 1 && $(front) == 0 ))'
+  over "Open YouTube and look for cats."; check "then it comes to the front, and the AI works as usual" 6 '(( $(front) == 1 && $(tasks) == 1 )) && [[ $(last_task) == "Open YouTube and look for cats." ]]'
+  within 6 free; says "Now play the second one."; check "the next task hears nothing of it" 6 '[[ $(last_task) == "Now play the second one." ]] && (( $(tasks) == 2 ))'
+  within 6 free; hear "free Open Notes and"; within 4 '(( $(early) == 2 ))'; over "Open votes and count them."; check "if it had misheard you, that stays behind, and the AI is told" 6 '(( $(early) == 2 && $(front) == 1 )) && [[ $(last_task) == *"misheard me"*"Open votes and count them." ]]'
+  within 6 free; hear "free Open Notes and"; within 4 '(( $(early) == 3 ))'; rm -f "$RUN/speaking"; sleep 0.3; says "What time is it?"; within 6 '(( $(tasks) == 4 ))'; check "nothing comes to the front if you then say something else" 1 '(( $(front) == 1 ))'
+  within 6 free; for words in "Delete the note and" "Don't open YouTube and" "Tell Anna to open YouTube and" "Open the front door and" "Open YouTube android" "Send it and open Notes and" "Scroll down and"; do hear "free $words"; sleep 0.25; rm -f "$RUN/speaking"; sleep 0.15; done
+  sleep 0.6; check "nothing else is ever done early" 1 '(( $(early) == 3 && $(tasks) == 4 ))'
+  print "no site youtube.com" > "$D/state/apps"; hear "free Open YouTube and"; sleep 1.2; over "Open YouTube and wave."; check "a locked website isn't opened, and the AI isn't told that it was" 6 '(( $(early) == 3 && $(front) == 1 )) && [[ $(last_task) == "Open YouTube and wave." ]]'
+  within 6 free; print "ask on" > "$D/state/apps"; hear "free Open Notes and"; sleep 1.2; rm -f "$RUN/speaking"; check "with /apps ask on, it doesn't open anything, and doesn't ask while you speak" 1 '(( $(early) == 3 )) && ! grep -qE "^[^ ]+ +(ASK|WOULD ASK)" "$RUN/actions.log"'
+  : > "$D/state/apps"; sleep 0.2; hear "box Open Notes and"; sleep 1.2; rm -f "$RUN/speaking"; check "with the box open, an app that isn't running has to wait" 1 '(( $(early) == 3 ))'
+  types "/quit"; within 6 'gone $WINDOW'
+  OFFHAND_AHEAD=0 INSTANT=1 open_window ahead_off; hear "free Open YouTube and"; sleep 1.2; check "OFFHAND_AHEAD=0 switches it off" 1 '(( $(early) == 0 ))'; types "/quit"; within 6 'gone $WINDOW'
+)
+
+parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead) expected=112
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"
