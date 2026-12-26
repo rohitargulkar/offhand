@@ -27,7 +27,7 @@ trap 'rm -rf "$WORK"' EXIT
 cat > "$WORK/mac.js" <<'EOF'
 // Runs one of the two files with stand-ins for everything that could touch the real Mac. Whatever has no
 // stand-in here is refused. Time is make-believe too, so minutes take no time.
-//   osascript -l JavaScript mac.js dry-run|actions|stops|speaking|questions|safety|names|sharing|words|elements|settle|watcher|killed FILE FOLDER
+//   osascript -l JavaScript mac.js dry-run|actions|stops|speaking|questions|safety|names|sharing|words|elements|settle|unseen|watcher|killed FILE FOLDER
 //   osascript -l JavaScript mac.js pictures FOLDER SCREEN     the pictures that the real server has sent
 ObjC.import('Foundation'); ObjC.import('AppKit'); ObjC.import('CoreGraphics');
 var CMD = 0x100000, SHIFT = 0x20000, FRONT_APP = 4711, BOX = 4242, RUN = '/make-believe/run';
@@ -1406,6 +1406,122 @@ function settleChecks() {
   });
 }
 
+// ---- what is hard to undo is never done unseen: a click can miss, and then a message would go to somebody else
+
+function unseenChecks() {
+  var ASKED = '/make-believe/run/asked', TURN = RUN + '/turn', HI = { text: 'hi', press_return: true }, BLIND = /^Nothing was done, because this is hard to undo, and you haven't seen the screen/;
+  var FIELD = { role: 'AXTextField', name: 'Message', window: 'Mom', x: 1, y: 1 }, CHAT = { chain: [{ role: 'AXCell', name: 'Anna' }], window: 'Messages', words: '' }, ANNA = { x: 300, y: 200, target: 'Anna' };
+  function unseen(name, words, ui, test, fresh) {
+    check('a look first: ' + name, function (mac) {
+      loadTools(mac); var all = { app: 'Messages', at: CHAT, cursor: FIELD, focus: FIELD, list: [item('Anna', 300, 200, { role: 'AXCell' }), item('Message', 700, 800, { role: 'AXTextField' })] };
+      for (var k in ui || {}) all[k] = ui[k];
+      pretend(mac, all); mac.files[ASKED] = words + '\n'; mac.inside.CFG.askedFile = ASKED; mac.inside.CFG.lookFirst = true; say(mac, 'No');
+      mac.pictures = 0; mac.inside.capture = function () { if (mac.blind) throw new Error('Screen capture failed.'); mac.pictures++; return ''; };
+      if (!fresh) { mac.call('screenshot'); mac.pass(3); }
+    }, test);
+  }
+  function along(mac, tool, args) { mac.inside.sentAt = mac.clock.now(); return mac.call(tool, args); }   // in the same answer as the last one
+  function returns(mac) { return mac.events.filter(function (e) { return e.name === '+Return'; }).length; }
+  var TELL = 'tell anna, mom and the study group that i am late';
+
+  unseen('a message isn\'t sent in the same answer as the click on the chat', TELL, {}, function (mac) {
+    mac.call('click', ANNA); var n = did(mac), r = along(mac, 'type_text', HI);
+    mac.want(BLIND.test(r) && /since "click at \(300, 200\)"/.test(r) && /Check who would get it/.test(r), r); mac.want(did(mac) === n && !mac.dialogs.length && mac.pictures === 3, 'it did something, or asked, or there is no picture: ' + mac.pictures);
+    r = along(mac, 'press_key', { keys: 'a' }); mac.want(/^Nothing was done: you sent this together/.test(r) && did(mac) === n, 'and what came with it: ' + r);
+    mac.pass(2); r = mac.call('type_text', HI); mac.want(/^Done/.test(r) && returns(mac) === 1 && !mac.dialogs.length, 'after the look: ' + r);
+  });
+  unseen('nor after anything else that may have changed who gets it', TELL, {}, function (mac) {
+    [['click_element', { name: 'Anna' }], ['press_key', { keys: 'cmd+2' }], ['press_key', { keys: 'down' }], ['scroll', { direction: 'down' }], ['drag', { from_x: 100, from_y: 100, to_x: 300, to_y: 300 }], ['open_app', { name: 'Messages' }],
+      ['open_url', { url: 'https://example.com' }], ['do_steps', { steps: [{ text: 'Anna' }] }], ['do_steps', { steps: [{ text: 'Anna' }, { keys: 'down' }] }], ['type_text', HI]].forEach(function (s) {
+      mac.call('screenshot'); mac.pass(3); var first = mac.call(s[0], s[1]), n = returns(mac); mac.want(!/^(ERROR|Nothing)/.test(first), s[0] + ' itself: ' + first); mac.inside.refused = false;
+      var r = along(mac, 'type_text', HI); mac.want(BLIND.test(r) && returns(mac) === n && !mac.dialogs.length, JSON.stringify(s) + ': ' + r); mac.pass(3);
+    });
+  });
+  // The keyboard is in the field `name` first; a click by its name puts it into another one, and so does Tab into the message.
+  function inField(mac, name, role) {
+    function place(n, r) { return { role: r || 'AXTextField', name: n, window: 'New message', x: n.length, y: 9 }; }
+    var from = mac.presses.length; mac.tabbed = false; mac.files[ASKED + '-done'] = '';
+    mac.ui.list = ['To:', 'Message'].map(function (n, i) { return item(n, 500, 100 + 600 * i, { role: 'AXTextField' }); }).concat(item('Send', 900, 800));
+    mac.ui.cursor = mac.ui.focus = null; mac.ui.cursor = function () { var p = mac.presses.slice(from).filter(function (q) { return q.name !== 'Send'; }).pop(); return p ? place(p.name) : mac.tabbed ? place('Message') : place(name, role); }; mac.ui.focus = place('Message');
+    mac.call('screenshot'); mac.pass(3);
+  }
+  function clicksSend(mac) { mac.ui.at = button('Send'); var n = mac.presses.length, r = along(mac, 'click_element', { name: 'Send' }); return mac.presses.length > n ? 'sent' : r; }
+  unseen('a name that was typed into "To" says who gets it, so that needs a look, too', TELL, {}, function (mac) {
+    [['To:'], ['Search'], ['Cc:'], ['To:', 'AXTextArea'], ['Search messages'], ['Find or start a conversation'], [''], ['Name', 'AXComboBox']].forEach(function (f) {
+      inField(mac, f[0], f[1]); var r = mac.call('type_text', { text: 'Anna' }); mac.want(/^Done/.test(r), f + ' itself: ' + r); r = along(mac, 'type_text', { text: 'hi', field: 'Message', press_return: true }); mac.want(BLIND.test(r) && !returns(mac), f + ': ' + r); mac.pass(3);
+    });
+    inField(mac, 'Message'); mac.call('type_text', { text: 'Anna', field: 'To:' }); along(mac, 'type_text', { text: 'hi', field: 'Message' }); var r = clicksSend(mac); mac.want(BLIND.test(r), 'and then the button: ' + r); mac.pass(3);
+    inField(mac, 'To:'); mac.call('press_key', { keys: 'tab' }); mac.tabbed = true; mac.inside.shown.cursor = mac.ui.cursor(); r = along(mac, 'type_text', HI); mac.want(BLIND.test(r) && !returns(mac), 'Tab may choose somebody: ' + r);
+  });
+  unseen('the text of the message itself doesn\'t: then it is sent at once', TELL, {}, function (mac) {
+    [['Message'], ['iMessage'], ['Message Body', 'AXTextArea'], ['', 'AXTextArea'], ['Type a message'], ['Subject:']].forEach(function (f) {
+      inField(mac, f[0], f[1]); mac.call('type_text', { text: 'May I keep both books?' }); var r = clicksSend(mac); mac.want(r === 'sent' && !mac.dialogs.length, f + ': ' + r); mac.pass(3);
+    });
+    inField(mac, 'Message'); mac.call('press_key', { keys: 'cmd+a' }); along(mac, 'type_text', { text: 'hello' }); var r = along(mac, 'press_key', { keys: 'return' }); mac.want(/^Done/.test(r) && returns(mac) === 1, 'written again, and Return: ' + r); mac.pass(3);
+    mac.inside.frontWindow = function () { return { app: 'Mail', pid: FRONT_APP, title: 'Re: Your books' }; }; inField(mac, '', 'AXWebArea'); mac.call('type_text', { text: 'May I keep both books?' }); r = clicksSend(mac); mac.want(r === 'sent', 'in Mail: ' + r);
+  });
+  unseen('nor as the first thing in a task: you may have opened another chat since the last one', TELL, {}, function (mac) {
+    var r = mac.call('type_text', HI); mac.want(BLIND.test(r) && /in this task yet/.test(r) && !did(mac) && mac.pictures === 1, r); mac.pass(2); r = mac.call('type_text', HI); mac.want(/^Done/.test(r) && returns(mac) === 1, 'then: ' + r);
+  }, true);
+  unseen('a picture that was asked for in the same answer is no look yet', TELL, {}, function (mac) {
+    mac.call('screenshot'); var r = along(mac, 'type_text', HI); mac.want(BLIND.test(r) && !did(mac), 'at the start: ' + r); mac.pass(3);
+    mac.call('screenshot'); mac.pass(3); mac.call('click', ANNA); along(mac, 'screenshot'); var n = did(mac); r = along(mac, 'type_text', HI); mac.want(BLIND.test(r) && did(mac) === n, 'after a click: ' + r);
+  }, true);
+  unseen('the pointer, waiting and looking change nothing, so they don\'t count', TELL, {}, function (mac) {
+    [['move_mouse', { x: 100, y: 100 }], ['wait', { seconds: 1 }], ['screenshot', {}], ['list_elements', {}]].forEach(function (s, i) { mac.call(s[0], s[1]); var r = i < 3 ? along(mac, 'type_text', HI) : ''; mac.want(i === 3 || /^Done/.test(r) && !mac.dialogs.length, s[0] + ': ' + r); mac.pass(3); });
+  });
+  unseen('the wrong note isn\'t deleted either', 'delete the old note', { app: 'Notes', focus: { role: 'AXOutline', name: 'notes' }, cursor: { role: 'AXOutline', name: 'notes' } }, function (mac) {
+    mac.call('click', { x: 300, y: 200, target: 'Old draft' }); var n = did(mac), r = along(mac, 'press_key', { keys: 'cmd+delete' }); mac.want(BLIND.test(r) && /Check that it is the right one/.test(r) && did(mac) === n && !mac.dialogs.length, r);
+    mac.pass(2); r = mac.call('press_key', { keys: 'cmd+delete' }); mac.want(/^Done/.test(r) && did(mac) > n && !mac.dialogs.length, 'after the look: ' + r);
+  });
+  unseen('you are only asked about something that has been looked at', 'buy the mug', { app: 'Safari', list: [item('Buy now', 900, 700)] }, function (mac) {
+    mac.call('click', { x: 300, y: 200, target: 'Blue mug' }); mac.ui.at = button('Buy now'); var r = along(mac, 'click_element', { name: 'Buy now' }); mac.want(BLIND.test(r) && !mac.dialogs.length && !mac.presses.length, r);
+    mac.pass(2); r = mac.call('click_element', { name: 'Buy now' }); mac.want(mac.dialogs.length === 1 && !mac.presses.length, 'after the look: ' + r);
+  });
+  unseen('your Yes still counts after the look', '', {}, function (mac) {
+    say(mac, 'Yes'); mac.call('ask_user', { question: 'Shall I send Anna "hi"?' }); mac.pass(2); mac.call('click', ANNA); mac.dialogs = []; say(mac, 'No');
+    var r = along(mac, 'type_text', HI); mac.want(BLIND.test(r) && !returns(mac), r); mac.pass(2); r = mac.call('type_text', HI); mac.want(/^Done/.test(r) && returns(mac) === 1 && !mac.dialogs.length, 'after the look: ' + r);
+  });
+  var PHONE = { role: 'AXTextField', name: 'Phone', window: 'Workshop', x: 5, y: 5 }, FORM = { app: 'Safari', at: { chain: [PHONE], window: 'Workshop', words: '' }, cursor: PHONE, focus: PHONE, list: [item('Phone', 500, 400, { role: 'AXTextField' }), item('Vegetarian', 500, 500, { role: 'AXCheckBox' }), item('Submit', 500, 700)] };
+  function submits(mac) { mac.ui.at = button('Submit', { window: 'Workshop' }); return along(mac, 'click_element', { name: 'Submit' }); }
+  unseen('a web form that was only filled in is sent at once', 'sign me up for the workshop', FORM, function (mac) {
+    mac.call('click', { x: 500, y: 400 }); along(mac, 'do_steps', { steps: [{ keys: 'cmd+a' }, { text: '555 0142' }] }); var r = submits(mac); mac.want(/^Done/.test(r) && mac.presses.length === 1 && !mac.dialogs.length, r);
+  });
+  unseen('and its fields may be clicked by their names, or emptied first', 'sign me up for the workshop', FORM, function (mac) {
+    mac.call('click_element', { name: 'Phone' }); along(mac, 'press_key', { keys: 'cmd+a' }); along(mac, 'press_key', { keys: 'delete' }); along(mac, 'type_text', { text: '555 0142' }); along(mac, 'type_text', { text: '1', field: 'Phone' });
+    var n = mac.presses.length, r = submits(mac); mac.want(/^Done/.test(r) && mac.presses.length === n + 1 && !mac.dialogs.length, r);
+  });
+  unseen('but not after a click on anything else in it', 'sign me up for the workshop', FORM, function (mac) {
+    mac.ui.at = { chain: [{ role: 'AXCheckBox', name: 'Vegetarian' }], window: 'Workshop', words: '' }; mac.call('click_element', { name: 'Vegetarian' }); var r = submits(mac); mac.want(BLIND.test(r) && /Check that everything in the form is right/.test(r) && mac.presses.length === 1, r);
+  });
+  unseen('a long message: the AI\'s answers are counted, and not only timed', TELL, {}, function (mac) {
+    mac.files[TURN] = '5'; mac.call('click', ANNA); mac.pass(4); var r = mac.call('type_text', HI); mac.want(BLIND.test(r) && !returns(mac), '4 seconds later, but in the same answer: ' + r);
+    mac.pass(4); r = mac.call('press_key', { keys: 'a' }); mac.want(/^Nothing was done: you sent this together/.test(r), 'and what comes even later: ' + r);
+    mac.files[TURN] = '6'; r = mac.call('type_text', HI); mac.want(/^Done/.test(r) && returns(mac) === 1, 'in the next one: ' + r);
+  });
+  unseen('if the count is a moment behind, it waits for it', TELL, {}, function (mac) {
+    mac.files[TURN] = '5'; mac.call('click', ANNA); mac.pass(2); mac.at(mac.now + 0.1, function () { mac.files[TURN] = '6'; }); var t = mac.now, r = mac.call('type_text', HI); mac.want(/^Done/.test(r) && returns(mac) === 1 && mac.now - t < 3, r);
+  });
+  unseen('without the count, the time has to do', TELL, {}, function (mac) {
+    function later(s) { mac.call('click', ANNA); mac.inside.sentAt = mac.clock.now(); mac.pass(s); var r = mac.call('type_text', HI); mac.pass(3); return r; }
+    var r = later(0.2); mac.want(BLIND.test(r), 'after 0.2 s: ' + r); r = later(0.6); mac.want(/^Done/.test(r), 'after 0.6 s: ' + r);
+  });
+  unseen('if the picture after the click has failed, nobody has seen it yet', TELL, {}, function (mac) {
+    mac.blind = true; var r = mac.call('click', ANNA); mac.want(/only the new screenshot failed/.test(r), r); mac.pass(2); r = mac.call('type_text', HI); mac.want(/^ERROR/.test(r) && !returns(mac), 'still no picture: ' + r);
+    mac.blind = false; mac.pass(2); r = mac.call('type_text', HI); mac.want(BLIND.test(r) && !returns(mac), 'now there is one: ' + r); mac.pass(2); r = mac.call('type_text', HI); mac.want(/^Done/.test(r) && returns(mac) === 1, 'after the look: ' + r);
+  });
+  unseen('nor after a text of which only a part was typed', TELL, {}, function (mac) {
+    mac.at(mac.now + 0.3, function () { mac.files[LISTENING] = BOX + '\n'; }); // you begin to speak, and don't stop
+    var r = mac.call('type_text', { text: LONG, method: 'keys' }); mac.want(/^ERROR/.test(r) && mac.typed.length, 'typed to the end: ' + r); delete mac.files[LISTENING]; mac.pass(200); mac.pass(3);
+    r = mac.call('press_key', { keys: 'return' }); mac.want(BLIND.test(r) && !returns(mac), r); mac.pass(2); r = mac.call('press_key', { keys: 'return' }); mac.want(/^Done/.test(r) && returns(mac) === 1, 'after the look: ' + r);
+  });
+  unseen('another window to work in is something else, too', TELL, {}, function (mac) {
+    mac.inside.appWindows = function () { return [{ app: 'Messages', pid: FRONT_APP, id: 7, title: 'Anna', x: 0, y: 0, w: 1440, h: 900, seen: true }]; };
+    ['Messages', ''].forEach(function (app) { mac.call('screenshot'); mac.pass(3); mac.call('wait', { seconds: 1 }); mac.inside.toBackground({ app: app }); var r = along(mac, 'type_text', HI); mac.want(BLIND.test(r) && !returns(mac), '"' + app + '": ' + r); mac.pass(3); });
+  });
+  unseen('a stop still stops', TELL, {}, function (mac) { mac.call('click', ANNA); mac.files[STOP] = 'Esc held down'; var r = along(mac, 'type_text', HI); mac.want(STOPPED.test(r) && !returns(mac), r); });
+}
+
 // ---- what has been done is said, the same place, and several steps in one go
 
 function doneChecks() {
@@ -1643,6 +1759,7 @@ function run(argv) {
     case 'words': return wordChecks();
     case 'elements': return elementChecks();
     case 'settle': return settleChecks();
+    case 'unseen': return unseenChecks();
     case 'done': return doneChecks();
     case 'place': return placeChecks();
     case 'steps': return stepChecks();
@@ -1715,6 +1832,7 @@ sharing_part()   { make_believe sharing "$SERVER"; }
 words_part()     { make_believe words "$SERVER"; }
 elements_part()  { make_believe elements "$SERVER"; }
 settle_part()    { make_believe settle "$SERVER"; }
+unseen_part()    { make_believe unseen "$SERVER"; }
 done_part()      { make_believe done "$SERVER"; }
 place_part()     { make_believe place "$SERVER"; }
 steps_part()     { make_believe steps "$SERVER"; }
@@ -1894,7 +2012,7 @@ read -r _ W H <<< "$lines[-1]"                                          # the si
 k=$(( W * 800 > H * 1280 ? 1280.0 / W : 800.0 / H )); (( k > 1 )) && k=1   # and of the screenshots in pixels
 SW=$(( int(floor(W * k + 0.5)) )) SH=$(( int(floor(H * k + 0.5)) ))
 
-(( $# )) && parts=("$@") || parts=(actions stops speaking questions safety names own_words sharing words elements settle done place steps watcher protocol looking positions keys box_closes box_dies box_stop box_looking ended watching killed)
+(( $# )) && parts=("$@") || parts=(actions stops speaking questions safety names own_words sharing words elements settle unseen done place steps watcher protocol looking positions keys box_closes box_dies box_stop box_looking ended watching killed)
 for part in $parts; do
   while running=(${(M)jobstates:#running*}); (( $#running >= 3 )); do sleep 0.02; done   # three at a time, so that you can go on working
   { ${part}_part && print "the end"; } > "$WORK/$part.result" 2>&1 &

@@ -48,6 +48,14 @@ After a few normal tasks, type `/speed`. "checking" and "doing" should be lower 
 3. If it gets stuck, it should say "🔁 Switching to Opus 5.6" by itself, and go on.
 4. Is something worse than before? Type `/model opus` and give the same task again. Then tell Claude which task it was.
 
+## 8. A message to the right person
+
+Take somebody who doesn't mind a test message. Your own number works, too.
+
+1. Open Messages, and click on the chat of **somebody else**.
+2. Type: `Text NAME that this is a test`. It should open the right chat first, and only then send.
+3. Click on the chat of somebody else again, and type: `Tell NAME it worked`. It should go to NAME, and not to the chat that is open.
+
 ## If something is worse than before
 
 This brings the old version back. Quit Offhand and start it again afterwards:

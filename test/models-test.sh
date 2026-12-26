@@ -183,6 +183,16 @@ signs_part() (   # when does a task count as stuck? x: a step didn't work, .: it
   signs stuck xx no;        signs stuck xxx $three;    signs stuck x.x..x $three;  signs stuck x.....xx $three
   signs stuck x......xx no; signs stuck nnnn no;       signs stuck lnux no;        signs stuck ${(l:30::.:)} no
   signs stuck xxx no 8;     signs "" xxxxxx no;        signs 1 xx $two;            signs 1 nn no
+  # The AI's answers are counted for the tools: what came in the same answer as the step before it was sent without a look.
+  turns() {   # turns NAME WANTED EVENTS...
+    local name=$1 wanted=$2 d="$T/turns" got=none; shift 2; mkdir -p "$d"; print -r -- 9 > "$d/turn"   # from the last task
+    print -rl -- "$@" | osascript -l JavaScript "$F/lib/printer.js" "$d/session" "$d/STOP" --plain > "$d/out" 2>&1
+    [[ -e $d/turn ]] && got=$(<"$d/turn")
+    [[ $got == $wanted ]] && print -r -- "ok    $name" || print -r -- "FAIL  $name: $got, not $wanted"
+  }
+  local begins='{"type":"stream_event","event":{"type":"message_start"}}' step='{"type":"assistant","message":{"content":[{"type":"tool_use","id":"1","name":"mcp__mac__click","input":{}}]}}'
+  turns "the AI's answers are counted, not its steps" 2 "$begins" "$step" "$step" "$begins" "$step"
+  turns "ChatGPT's program doesn't say, and the count of the last task is gone" none '{"type":"item.started","item":{"type":"mcp_tool_call","id":"1","tool":"click","arguments":{}}}'
 )
 stuck_part() (   # Claude: Opus takes over from Sonnet when that is stuck
   tools_window stuck
@@ -203,7 +213,7 @@ stuck_part() (   # Claude: Opus takes over from Sonnet when that is stuck
   does "greedy job"; check "and may only think harder" 1 '[[ "$(run_nr 1)" == "run $SONNET low"* && "$(run_nr 2)" == "run $SONNET medium resume"* ]] && (( $(runs) == 2 ))'
 )
 
-parts=(words claude gpt launch rules handover effort signs stuck) expected=204
+parts=(words claude gpt launch rules handover effort signs stuck) expected=206
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"
