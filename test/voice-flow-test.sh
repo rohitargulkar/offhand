@@ -246,6 +246,23 @@ just_before_part() (   # a stop just before a task begins: that one must not run
   types "and now"; check "the next task runs, and the AI knows about the stop" 6 '[[ $(last_task) == "$STOPPED and now" ]]'
 )
 
+button_stop_part() (   # finding 6 of the review of 26 December 2026: what was typed into the round button before a stop must not start after it
+  zmodload zsh/datetime; heard() { return 0; }; open_window button_stop --no-voice   # without voice there is no listener that could tidy up
+  clicked() { print -r -- "$1" > "$RUN/clicked.tmp"; [[ -n ${2:-} ]] && touch -t "$(strftime %Y%m%d%H%M.%S $(( EPOCHSECONDS - $2 )))" "$RUN/clicked.tmp"; mv "$RUN/clicked.tmp" "$RUN/voice-task"; }   # what lib/button.swift does: the file says when
+  for how in watcher Ctrl+C; do
+    types "wait $how"; within 6 '[[ $(last_task) == *"wait $how" ]] && ! free'
+    # The words are on their way, then comes the stop, and only then does the launcher look.
+    print -r -- "Open YouTube" > "$RUN/clicked.tmp"; sleep 0.05
+    if [[ $how == watcher ]]; then halts "Esc held down"; print "Esc held down" > "$RUN/STOP"; mv "$RUN/clicked.tmp" "$RUN/voice-task"
+    else kill -INT $WINDOW; sleep 0.02; mv "$RUN/clicked.tmp" "$RUN/voice-task"; fi
+    within 6 free; sleep 0.6; check "$how: what was sent before the stop doesn't start after it" 1 '! grep -q "Open YouTube" "$D/tasks" && free && [[ ! -e $RUN/voice-task ]]'
+  done
+  clicked "an old one" 3; sleep 0.5; check "nor what turns up even later" 1 '! grep -q "an old one" "$D/tasks" && free'
+  clicked "and this is new"; check "what is sent after the stop does, once" 6 '(( $(grep -c "and this is new" "$D/tasks") == 1 )) && free'
+  types "wait once more"; within 6 '[[ $(last_task) == *"wait once more" ]] && ! free'; halts "Esc held down"; print "Esc held down" > "$RUN/STOP"; sleep 0.4; clicked "right after it"
+  check "also if the stop is still going on" 6 '[[ $(last_task) == "$STOPPED right after it" ]] && free'
+)
+
 limits_part() (   # pausing to save AI usage, and who may allow more
   open_window limits
   pauses() { grep -c "Paused to save your AI usage" "$D/out"; }
@@ -408,7 +425,7 @@ hears() { print -r -- "$1"$'\t'"$2" > "$D/hears.tmp" && mv "$D/hears.tmp" "$D/he
 quick_part() (   # two prompts in quick succession, on a Mac so busy that Offhand needs a second to begin with the first
   export OFFHAND_EARS=$T/ears
   cp -Rp "$A" "$T/slow copy"; A="$T/slow copy"
-  sed -i '' 's/^  SAID=$(<"$RUN\/voice-taken") PICKED=$EPOCHREALTIME$/&; [[ -n $BRAIN_PID ]] || sleep 1/' "$A/offhand"; grep -q 'voice-taken") PICKED=$EPOCHREALTIME; ' "$A/offhand" || print "FAIL  the slow copy isn't slow"
+  sed -i '' 's/^  (( PICKED )) || PICKED=$EPOCHREALTIME$/&; [[ -n $BRAIN_PID ]] || sleep 1/' "$A/offhand"; grep -q '^  (( PICKED )) || PICKED=$EPOCHREALTIME; ' "$A/offhand" || print "FAIL  the slow copy isn't slow"
   open_window quick --hands-free; within 5 'heard "hands-free: listening"'
   hears prompt "wait for the first"; within 4 'grep -q "wait for the first" "$D/out" || [[ ! -e $RUN/voice-task ]]'; sleep 0.2   # Offhand has taken it, but not begun
   hears prompt "And the second."; within 6 '[[ $(last_task) == "wait for the first" ]]'; sleep 0.5
@@ -475,7 +492,7 @@ early_part() (   # the AI's program starts when you begin to speak, and waits fo
   types ""; says "stop"; within 6 free; speak; within 3 waiting; types "/quit"; check "closing Offhand ends one that is still waiting" 5 'gone $WINDOW && ! waiting && ! pgrep -f "$D/state" > /dev/null'
 )
 
-parts=(early spoken talking stopping just_before limits afresh questions quick hands_free listening ends typed piped one_task two_windows leaving) expected=119
+parts=(early spoken talking stopping just_before button_stop limits afresh questions quick hands_free listening ends typed piped one_task two_windows leaving) expected=124
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   slot; [[ $part == leaving ]] && wait   # that part starts up to 3 windows by itself

@@ -41,7 +41,7 @@ check "programs that keep a history are asked to leave it alone" '[[ $TYPES == *
 lend "for a slow app" 0.9; check "a slow app still gets the text, and not what you had copied" '[[ $GOT == "for a slow app" && $SAID == taken && $AFTER == "what you had copied" ]]' '$SAID: $GOT'
 lend "nobody wants it" -; check "if no app takes it, it says so after 1.5 seconds" '[[ $SAID == untouched && $AFTER == "what you had copied" ]] && (( TOOK > 1.4 && TOOK < 2 ))' '$SAID $TOOK'
 lend "read too early" 0.1 early; check "if somebody has read it too early, it waits a fixed time" '[[ $SAID == unsure && $GOT == "read too early" && $AFTER == "what you had copied" ]]' '$SAID: $GOT $AFTER'
-COPY=1 lend "you copy something" -; check "what you copy meanwhile stays" '[[ $AFTER == "copied meanwhile" ]]' '$AFTER'
+COPY=1 lend "you copy something" -; check "what you copy meanwhile stays, and Offhand hears that its own text isn't there any more" '[[ $AFTER == "copied meanwhile" && $SAID == replaced && "$(<"$T/out")" != *go* ]]' '$SAID $AFTER'
 NEVER=1 lend "never pasted" -; check "without a paste, you have it back at once" '[[ $SAID == cancelled && $AFTER == "what you had copied" ]] && (( TOOK < 0.3 ))' '$SAID $TOOK'
 QUIT=1 lend "stopped in the middle" -; check "nor does a stop right after the paste" '[[ $AFTER == "what you had copied" ]] && (( TOOK < 0.5 ))' '$SAID $TOOK'
 KILL=TERM lend "told to quit" 0; check "being told to quit in the middle doesn't lose your clipboard" '[[ $AFTER == "what you had copied" && $GOT == "told to quit" ]]' '$AFTER: $GOT'

@@ -71,6 +71,18 @@ Such a job is one line with 📋 in the Offhand window, for example `📋 open N
 2. Type: `Quit everything that isn't Claude or Terminal`. The others should close in one go. TextEdit should stay open, and Offhand should ask or say why. Your sentence must still be there.
 3. With hands-free on, talk to somebody in the room for a moment. Offhand should do nothing, open no question window, and say at most "That wasn't for me, I think."
 
+## 11. After the review of 26 December
+
+ChatGPT read the code and found 21 weak spots, see `docs/review-2026-12-26.md`. All of this was tried on a pretend Mac only. On a real one:
+
+1. Type: `Remind me to send NAME the file tomorrow`. It should make a reminder, and send nothing.
+2. Make three notes called test 1, test 2 and test 3. Type: `Delete the note test 2`. Only that one should go, without a question.
+3. Type: `Search my messages for dentist`, while a chat is open. The word must end up in the search field, and not in the chat.
+4. Copy a word yourself. Then let Offhand write a note. Afterwards, Cmd+V must still give your own word.
+5. While a task runs, type another one into the round button, and stop at once by moving the mouse to the top-left corner. The other one must not start.
+6. Hold your talk key, and choose "Stop Listening" from the round button's right-click menu. The orange dot must go off and stay off.
+7. If any of your usual requests now gets a question that it didn't get before, tell Claude the exact words.
+
 ## If something is worse than before
 
 This brings the old version back. Quit Offhand and start it again afterwards:

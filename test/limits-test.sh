@@ -146,6 +146,10 @@ fresh_part() (   # a long job goes on in a fresh conversation, with the AI's not
   within 6 free; types "/usage"; check "all the steps count" 3 'shows "This window so far: 2 tasks, 27 steps"'
   types "/limit 25 300"; within 3 'shows "after 25 steps"'; : > "$D/tasks"
   types "another long job"; check "the limit for one task counts across a fresh start" 15 'shows "This task has taken 25 steps." && free'
+  # Finding 17 of the review of 26 December 2026: the AI's notes may quote anything from the screen, so they are only for going on with this task.
+  check "the AI's notes aren't kept on the disk" 2 '[[ -s $D/state/memory ]] && ! grep -q "42.17" "$D/state/memory" && [[ ! -e $RUN/notes-answer ]]'
+  types "/gpt"; within 4 'shows "gets what was said so far"'; : > "$D/tasks"; types "hello you"; check "and another AI doesn't get them" 6 '[[ "$(<"$D/tasks")" == *"User: another long job"*"hello you" && "$(<"$D/tasks")" != *42.17* ]] && free'
+  types "/claude"; within 4 '(( $(grep -c "gets what was said so far" "$D/out") == 2 ))'; types "back again"; within 6 '[[ $(last_task) == *"back again" ]] && free'
   types "/limit 200 900"; within 3 '(( $(grep -c "Type yes" "$D/out") == 2 ))'; types "yes"; within 3 'shows "after 900 in one"'
   : > "$D/notes-fail"; : > "$D/tasks"; n=$(grep -c "takes notes" "$D/out")
   types "the third long job"; check "if the notes don't work out, the old conversation goes on, once and for all" 15 'shows "it goes on in the old conversation" && [[ "$(tail -n 1 "$D/tasks")" == *"go on with the task. Don'\''t repeat"* ]] && free && grep -qx -- --resume "$D/args" && (( $(grep -c "takes notes" "$D/out") == n + 1 ))'
@@ -217,6 +221,10 @@ ahead_part() (   # "open YouTube and ...": it opens while you are still speaking
   print "no site youtube.com" > "$D/state/apps"; hear "free Open YouTube and"; sleep 1.2; over "Open YouTube and wave."; check "a locked website isn't opened, and the AI isn't told that it was" 6 '(( $(early) == 4 && $(front) == 1 )) && [[ $(last_task) == "(Since your last task, I also said \"Open YouTube and look for cats.\", and Offhand did that at once, without you.) Open YouTube and wave." ]]'
   within 6 free; print "ask on" > "$D/state/apps"; hear "free Open Notes and"; sleep 1.2; rm -f "$RUN/speaking"; check "with /apps ask on, it doesn't open anything, and doesn't ask while you speak" 1 '(( $(early) == 4 )) && ! grep -qE "^[^ ]+ +(ASK|WOULD ASK)" "$RUN/actions.log"'
   : > "$D/state/apps"; sleep 0.2; hear "box Open Notes and"; sleep 1.2; rm -f "$RUN/speaking"; check "with the box open, an app that isn't running has to wait" 1 '(( $(early) == 4 ))'
+  # Finding 18: not right after a stop, and not while another window is working
+  sleep 0.2; halts "Esc held down"; hear "free Open YouTube and"; sleep 1.2; rm -f "$RUN/speaking"; check "right after a stop, nothing opens early" 1 '(( $(early) == 4 ))'
+  mkdir -p "$D/state/run.other"; sleep 30 & other=$!; print $other > "$D/state/run.other/busy"; sleep 2; hear "free Open YouTube and"; sleep 1.2; rm -f "$RUN/speaking"; check "nor while another window is working" 1 '(( $(early) == 4 ))'
+  kill $other; wait $other 2>/dev/null; rm -r "$D/state/run.other"; sleep 0.2; hear "free Open YouTube and"; check "but afterwards it does again" 4 '(( $(early) == 5 ))'; rm -f "$RUN/speaking"; sleep 0.2
   types "/quit"; within 6 'gone $WINDOW'
   OFFHAND_AHEAD=0 INSTANT=1 open_window ahead_off; hear "free Open YouTube and"; sleep 1.2; check "OFFHAND_AHEAD=0 switches it off" 1 '(( $(early) == 0 ))'; types "/quit"; within 6 'gone $WINDOW'
 )
@@ -239,7 +247,7 @@ setups_part() (   # "set up for calc". The tools are in dry-run mode and only wr
   types "wait here"; within 6 'shows "Working on it."'; n=$(tasks); says "Set up for lab"; check "during a task it belongs to that task" 6 '(( $(tasks) == n + 1 )) && [[ $(last_task) == *"Set up for lab" ]]'
 )
 
-parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups) expected=137
+parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups) expected=142
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

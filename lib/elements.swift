@@ -126,7 +126,9 @@ func about(_ window: Node?, near: Node?) -> [String: Any] {
     if r == "AXWindow" { break }
     n = m.parent
   }
-  if let p = page { out["page"] = String((p.text(kAXTitleAttribute) + " " + p.text(kAXURLAttribute)).prefix(400)) }
+  if let p = page {   // the address also by itself: a page can write whatever it likes into its title
+    out["page"] = String((p.text(kAXTitleAttribute) + " " + p.text(kAXURLAttribute)).prefix(400)); out["url"] = String(p.text(kAXURLAttribute).prefix(2000))
+  }
   out["dialog"] = sheet != nil
   out["words"] = String(texts(of: sheet ?? page ?? window, most: 40).joined(separator: " | ").prefix(1500))
   return out
@@ -259,7 +261,8 @@ func answer(_ args: [String]) -> [String: Any] {
 // with your other devices. If you copy something yourself meanwhile, that stays.
 // (The idea, and offering the data only on demand, come from DeepSeek Harness, see THIRD-PARTY.md.)
 //   in    the number of bytes, a line break, the text; then "go" right before Cmd+V is pressed. The end of the input means: never mind
-//   out   "ready"; then "taken", "untouched" (no app wanted it) or "unsure" (somebody read it before it was pasted: a fixed wait)
+//   out   "ready"; after "go" either "go" (it is still on the clipboard, so paste now) or "replaced" (you have copied something else just then);
+//         then "taken", "untouched" (no app wanted it), "unsure" (somebody read it before it was pasted: a fixed wait) or "replaced"
 final class Offer: NSObject, NSPasteboardItemDataProvider {
   let text: String
   private let lock = NSLock()
@@ -301,12 +304,15 @@ func lendClipboard() -> Never {
   }
   say("ready")
   let began = Date()
+  var told = false                                     // has "go" been answered?
   while true {
     RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.005))
     let (go, end) = word.lock.withLock { (word.pressed, word.over) }, now = Date()
     if end || go == nil && now.timeIntervalSince(began) > 3 { giveBack(); say("cancelled"); exit(0) }
     guard let go else { continue }
     let taken = offer.takenAt
+    if board.changeCount != mine && (taken == nil || !told) { say("replaced"); exit(0) }   // what would be pasted now is yours, and not the text
+    if !told { told = true; say("go") }
     // Whoever took it before "go" can't have been the app. Then nobody can tell when the app does, so a fixed time has to do.
     if let taken, taken <= go { if now.timeIntervalSince(go) > 0.45 { giveBack(); say("unsure"); exit(0) }; continue }
     if let taken, now.timeIntervalSince(taken) > 0.05, now.timeIntervalSince(go) > 0.15 { giveBack(); say("taken"); exit(0) }

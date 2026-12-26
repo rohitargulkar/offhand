@@ -196,6 +196,19 @@ signs_part() (   # when does a task count as stuck? x: a step didn't work, .: it
   [[ "$(<"$d/a/out")" == *'📋 quit Safari, open Notes, press cmd+n, type "Milk" ↵, click "Done"'*'🚪 quit everything except Claude, Terminal'* && "$(<"$d/a/usage")" == "6 "* && ! -e $d/a/STOP ]] && print "ok    a plan says what it does, and counts as 5 steps, and quitting as one" || print -r -- "FAIL  a plan: $(<"$d/a/out") $(<"$d/a/usage")"
   print -rl -- "$click" "$click" "$click" "$plan" | OFFHAND_STEPS=6 OFFHAND_USAGE_FILE=$d/b/usage osascript -l JavaScript "$F/lib/printer.js" "$d/b/session" "$d/b/STOP" --plain > "$d/b/out" 2>&1
   [[ "$(<"$d/b/STOP")" == "paused after 3 steps" && "$(<"$d/b/usage")" == "3 "* ]] && print "ok    5 more steps aren't begun if only 3 are left" || print -r -- "FAIL  the limit: $(<"$d/b/STOP") $(<"$d/b/usage")"
+  # Finding 20 of the review of 26 December 2026: also if it is the first thing that the AI does. And 0 steps left isn't the same as no limit.
+  left() {   # left NAME STEPS WANTED EVENTS...
+    local name=$1 steps=$2 wanted=$3 d="$T/left-$RANDOM" got; shift 3; mkdir -p "$d"
+    print -rl -- "$@" | OFFHAND_STEPS=$steps OFFHAND_USAGE_FILE=$d/usage osascript -l JavaScript "$F/lib/printer.js" "$d/session" "$d/STOP" --plain > "$d/out" 2>&1
+    got="$(cat "$d/STOP" 2>/dev/null) $(cut -d' ' -f1 "$d/usage" 2>/dev/null)"; [[ $got == "$wanted" ]] && print -r -- "ok    $name" || print -r -- "FAIL  $name: $got, not $wanted"
+  }
+  local tool='{"type":"item.started","item":{"type":"mcp_tool_call","id":"1","tool":"do_plan","arguments":{"steps":[{"keys":"tab"},{"keys":"tab"},{"keys":"tab"},{"keys":"tab"},{"keys":"tab"}]}}}' ask='{"type":"assistant","message":{"content":[{"type":"tool_use","id":"7","name":"mcp__mac__ask_user","input":{"question":"OK?"}}]}}'
+  left "5 steps at once aren't begun as the first ones, either, if only 3 are left" 3 "paused after 0 steps " "$plan"
+  left "the same with ChatGPT" 4 "paused after 0 steps 0" "$tool"
+  left "if there are just enough, they are" 5 " 5" "$plan"
+  left "without any left, not even one" 0 "paused after 0 steps " "$click"
+  left "but a question always" 0 " 1" "$ask"
+  left "and nothing at all means no limit" "" " 6" "$plan" "$click"
   # The AI's answers are counted for the tools: what came in the same answer as the step before it was sent without a look.
   turns() {   # turns NAME WANTED EVENTS...
     local name=$1 wanted=$2 d="$T/turns" got=none; shift 2; mkdir -p "$d"; print -r -- 9 > "$d/turn"   # from the last task
@@ -226,7 +239,7 @@ stuck_part() (   # Claude: Opus takes over from Sonnet when that is stuck
   does "greedy job"; check "and may only think harder" 1 '[[ "$(run_nr 1)" == "run $SONNET low"* && "$(run_nr 2)" == "run $SONNET medium resume"* ]] && (( $(runs) == 2 ))'
 )
 
-parts=(words claude gpt launch rules handover effort signs stuck) expected=212
+parts=(words claude gpt launch rules handover effort signs stuck) expected=218
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

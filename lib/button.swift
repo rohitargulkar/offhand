@@ -2,7 +2,7 @@
 // it appears only when there is something to read, and a click opens a slim field to type into.
 //   button RUN_DIR LAUNCHER_PID                    the button; ends when Offhand does
 //   button --render FILE.png RUN_DIR [dark] [open] [TEXT]     only draws it into a file: nothing appears on the screen
-//   button --do stop|talk|send [WORDS] RUN_DIR     what a click does, for tests
+//   button --do stop|listen|deaf|send [WORDS] RUN_DIR     what a click does, for tests
 // Tests compile it with -D RENDER_ONLY. The code that shows it isn't even in that program.
 //
 // It has no power and no state of its own: it reads the small files in RUN_DIR that the launcher, the listener and the printer
@@ -28,13 +28,23 @@ struct Files {
     remove("voice-task")
     if has("busy") { write("STOP", "you clicked Stop") }
   }
-  func toggleListening() { write("listen.request", "talk\n") }
-  /// False if words that you have said are still waiting there: then try again in a moment.
-  func send(_ words: String) -> Bool {
+  /// On or off, and not "the other one": what the menu says may be a moment old.
+  func listen(_ on: Bool) { write("listen.request", on ? "talk on\n" : "talk off\n") }
+  /// False if words that you have said are still waiting there: then try again in a moment. The file says when you sent them (`at`), so that a stop
+  /// after that still counts for them.
+  func send(_ words: String, at: Date = Date()) -> Bool {
     if has("voice-task") { return false }
-    write("voice-task", words); return true
+    write("voice-task.new", words)
+    try? FileManager.default.setAttributes([.modificationDate: at], ofItemAtPath: dir + "/voice-task.new")
+    do { try FileManager.default.moveItem(atPath: dir + "/voice-task.new", toPath: dir + "/voice-task"); return true } catch { remove("voice-task.new"); return false }
   }
+  /// When everything was stopped last, by whatever: the button, the corner of the screen, Esc or your voice.
+  var halted: Date { Date(timeIntervalSince1970: (text("halted").split(separator: " ").first.flatMap { Double($0) } ?? 0) / 1000) }
+  /// What was waiting before that must not start after it.
+  func stillWanted(_ waiting: [Waiting]) -> [Waiting] { let h = halted; return waiting.filter { $0.at > h } }
 }
+
+struct Waiting { let words: String, at: Date }     // typed into the button, and not yet handed over
 
 enum Mood: String {
   case idle = "👋", listening = "👂", thinking = "🤔", working = "🛠️", typing = "✍️", showing = "👉", asking = "❓", paused = "⏸️", stopping = "🛑", trouble = "⚠️"
@@ -369,7 +379,7 @@ final class Stage: NSHostingView<Corner> {
 @MainActor final class Keeper: NSObject, NSWindowDelegate {
   let files: Files, launcher: pid_t, model = Model(), panel: Panel, stage: Stage, guide: Guide
   var anchor = NSPoint.zero                          // the bottom right corner of the round button
-  var waiting: [String] = [], since = Date.distantPast, asideUntil = Date.distantPast, told = "", ticks = 0, focus = false
+  var waiting: [Waiting] = [], since = Date.distantPast, asideUntil = Date.distantPast, told = "", ticks = 0, focus = false
   let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
   init(_ files: Files, _ launcher: pid_t) {
@@ -437,7 +447,8 @@ final class Stage: NSHostingView<Corner> {
     // The AI wants to click right here: out of the way for a moment.
     if files.has("aside") { files.remove("aside"); asideUntil = Date().addingTimeInterval(1.5); close(); panel.orderOut(nil); tellPlace() }
     else if !panel.isVisible && Date() > asideUntil { panel.orderFrontRegardless(); tellPlace() }
-    if let next = waiting.first, files.send(next) { waiting.removeFirst() }
+    if !waiting.isEmpty { waiting = files.stillWanted(waiting) }
+    if let next = waiting.first, files.send(next.words, at: next.at) { waiting.removeFirst() }
     // No flicker: thinking, working and answering take turns quickly, so each emoji stays for a moment. The text is never late.
     var next = Status(files)
     let calm = [Mood.thinking, .working, .typing], old = model.status
@@ -479,7 +490,7 @@ final class Stage: NSHostingView<Corner> {
   func submit() {
     let words = model.draft.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     guard !words.isEmpty else { return }
-    model.draft = ""; waiting.append(words); close()
+    model.draft = ""; waiting.append(Waiting(words: words, at: Date())); close()
   }
   func stop() { waiting = []; files.stop(); close() }
   func windowDidResignKey(_ notification: Notification) { close() }     // you clicked somewhere else; what you typed is kept
@@ -487,17 +498,18 @@ final class Stage: NSHostingView<Corner> {
   func menu() -> NSMenu {
     let menu = NSMenu(); menu.autoenablesItems = false
     func add(_ title: String, _ action: Selector, _ on: Bool = true) { let i = NSMenuItem(title: title, action: action, keyEquivalent: ""); i.target = self; i.isEnabled = on; menu.addItem(i) }
-    add(model.status.listening ? "Stop Listening" : "Listen Hands-Free", #selector(listen))
+    if model.status.listening { add("Stop Listening", #selector(deaf)) } else { add("Listen Hands-Free", #selector(listen)) }
     add("Stop Task", #selector(stopTask), model.status.busy)
     add("New Conversation", #selector(fresh), !model.status.busy)
     menu.addItem(.separator())
     add("Quit Offhand", #selector(quit), !model.status.busy)
     return menu
   }
-  @objc func listen() { files.toggleListening() }
+  @objc func listen() { files.listen(true) }
+  @objc func deaf() { files.listen(false) }
   @objc func stopTask() { stop() }
-  @objc func fresh() { waiting.append("/new") }
-  @objc func quit() { waiting.append("/quit") }
+  @objc func fresh() { waiting.append(Waiting(words: "/new", at: Date())) }
+  @objc func quit() { waiting.append(Waiting(words: "/quit", at: Date())) }
 }
 #endif
 
@@ -510,7 +522,10 @@ final class Stage: NSHostingView<Corner> {
       let files = Files(dir: dir)
       switch arguments[1] {
       case "stop": files.stop()
-      case "talk": files.toggleListening()
+      case "listen": files.listen(true)
+      case "deaf": files.listen(false)
+      case "wanted":                                   // seconds ago: what of this is still wanted?
+        print(files.stillWanted(arguments[2].split(separator: " ").map { Waiting(words: String($0), at: Date().addingTimeInterval(-(Double($0) ?? 0))) }).map(\.words).joined(separator: " "))
       default: print(files.send(arguments[2]) ? "sent" : "waits")
       }
       return

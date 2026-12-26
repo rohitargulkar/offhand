@@ -66,12 +66,15 @@ sketch m3-low '{"id":"3","shape":"circle","x":300,"y":385,"w":120,"h":30,"text":
 sketch m4-corner '{"id":"4","shape":"arrow","x":580,"y":20,"w":16,"h":16,"text":"In a corner, the words stay on the screen","wait":true}'
 state none; print "no mark" > "$R/mark"; "$T/button" --sketch "$images/m5.png" "$R"; check "a file that isn't a mark draws nothing, and doesn't crash" '[[ -s $images/m5.png ]]'
 R=$T/clicks; mkdir "$R"
-"$T/button" --do talk "$R"; check "Listen Hands-Free asks the listener to switch" '[[ "$(<"$R/listen.request")" == talk ]]'
+"$T/button" --do listen "$R"; check "Listen Hands-Free asks the listener to switch it on" '[[ "$(<"$R/listen.request")" == "talk on" ]]'
+"$T/button" --do deaf "$R"; check "Stop Listening asks for off, and never for the other one" '[[ "$(<"$R/listen.request")" == "talk off" ]]'
 said=$("$T/button" --do send "open Notes" "$R"); check "a typed task goes to Offhand" '[[ $said == sent && "$(<"$R/voice-task")" == "open Notes" ]]'
+check "the file says when it was sent" '(( $(/usr/bin/stat -f %m "$R/voice-task") >= $(date +%s) - 3 )) && [[ ! -e $R/voice-task.new ]]'
+print "$(( $(date +%s) * 1000 - 50000 )) Esc held down" > "$R/halted"; said=$("$T/button" --do wanted "900 90 20 0" "$R"); check "what still waits in the button from before a stop is dropped, the rest isn't" '[[ $said == "20 0" ]]'; rm -f "$R/halted"
 said=$("$T/button" --do send "second" "$R"); check "and never replaces words that are still waiting there" '[[ $said == waits && "$(<"$R/voice-task")" == "open Notes" ]]'
 "$T/button" --do stop "$R"; check "Stop also drops a task that hasn't begun" '[[ ! -e $R/voice-task && "$(<"$R/halted")" == <->" you clicked Stop" ]]'
 check "and leaves nothing behind that would stop the next one" '[[ ! -e $R/STOP ]]'
 print 1 > "$R/busy"; "$T/button" --do stop "$R"; check "Stop stops a running task" '[[ "$(<"$R/STOP")" == "you clicked Stop" ]]'
 "$T/button" "$R" $$ > "$T/said"; code=$?; check "this build refuses to show the button" '(( code == 3 ))'
 
-if (( failed == 0 && passed == 42 )); then print "PASS: $passed checks"; else print "FAIL: $passed ok, $failed failed, 42 expected"; exit 1; fi
+if (( failed == 0 && passed == 45 )); then print "PASS: $passed checks"; else print "FAIL: $passed ok, $failed failed, 45 expected"; exit 1; fi

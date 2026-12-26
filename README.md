@@ -115,6 +115,7 @@ More effort only took longer. Haiku got stuck on a fake virus warning, so it is 
 
 Everything you say in a conversation goes along word for word when the AI, the model or the conversation changes. Old pictures don't.
 
+- **Not kept:** the notes that the AI takes for itself in the middle of a long job. They may quote anything from your screen, so they are only for going on with that job, and no other AI gets them.
 - **Rules:** sentences that begin with "Never", "Always", "From now on" or "Rule:" count until you take them back, also after a restart. Offhand says when it keeps one.
 - **After a restart:** "carry on" brings the last conversation back, for 24 hours. Nothing goes on by itself. (The file is deleted the next time Offhand starts after that.)
 - **Claude and ChatGPT:** `/gpt` and `/claude` take the conversation along, so the other company sees it, too. `/gpt fresh` starts without it.
@@ -245,7 +246,7 @@ offhand (zsh launcher)
  └─ lib/watcher.js   emergency stop (top-left corner / held Esc)
 ```
 
-**The safety check.** The AI is told to ask before anything hard to undo. The tools also check by themselves: a click on a button such as "Send", "Delete" or "Pay", "Continue" on a checkout page, Return in a chat or in Terminal, a shortcut that deletes, or a switch in System Settings needs your Yes, whatever the AI thinks, unless your own words for the task ask for it. Offhand takes those from what you typed or said, never from the screen or the AI. A Yes to the AI's own question counts for one such step, within two minutes. Offhand never types into password or code fields, never types card numbers, and refuses some destructive Terminal commands completely. It goes by English words on the screen, so it can miss things: it is a second line of defence, not a guarantee.
+**The safety check.** The AI is told to ask before anything hard to undo. The tools also check by themselves: a click on a button such as "Send", "Delete" or "Pay", "Continue" on a checkout page, Return in a chat or in Terminal, a shortcut that deletes, or a switch in System Settings needs your Yes, whatever the AI thinks, unless your own words for the task ask for it. Offhand takes those from what you typed or said, never from the screen or the AI. A Yes to the AI's own question counts for one such step, within two minutes, and only if the question was about doing that: "May I open the email “Pay invoice”?" is no Yes to paying. "Delete this note" means one note, "delete two photos" two, and "delete invoice 2025" one, whatever its number is. "Remind me to delete it" is no order to delete. If an app then asks "Delete 14 notes?", that is more than you said, so you are asked. A button that is hard to undo is clicked once, never twice, and a key that deletes is never held down. Offhand never types into password or code fields, never types card numbers, and refuses some destructive Terminal commands completely. It goes by English words on the screen, so it can miss things: it is a second line of defence, not a guarantee.
 
 **A look before anything hard to undo.** A click can miss, and then a message would go to somebody else, or the wrong note would be deleted. So Offhand never sends, deletes or buys anything unseen: not in one go with the step before it, and not as the first thing in a task. The AI gets a picture first, and does it if everything is right. You aren't asked anything for that. Text needs no such look if it can't change who gets it: the message itself, and what goes into the fields of a web form.
 
@@ -255,7 +256,7 @@ offhand (zsh launcher)
 
 **In the background (an experiment, off at first).** After `/background on`, you can say "in the background, ...": Offhand then works in one window that may be behind the others, while you use another app. All checks count there as well. It waits only if you use the same app. There is no dragging and no menu bar, and some apps ignore such clicks. macOS has no official way to do this, so an update can end it. `./test/background-live-test.sh` shows whether it works on your Mac.
 
-**Pasting.** Text goes through your clipboard. Offhand notices when the app has taken it, and gives you your clipboard back right after that. If no app takes it, the AI hears that, and doesn't press Return.
+**Pasting.** Text goes through your clipboard. Offhand notices when the app has taken it, and gives you your clipboard back right after that. If no app takes it, or if you copy something yourself at that moment, the AI hears that, and doesn't press Return. Right before a Return that sends, pays or runs something, Offhand looks once more whether it is still the same window and field.
 
 **Speed.** As soon as you begin to speak, or to type into the round button, Claude's program starts and waits for your words. After an action, Offhand looks at the screen until it holds still, and the last look is also the picture for the AI. The checks before an action run side by side. An app counts as open as soon as it is in front. The AI may send two steps together if the second is certain; if the first doesn't work, the second isn't done. `/speed` shows how long each kind of action takes, from the file `~/.offhand/times`, which says nothing about what you did. The time that you take to answer a question isn't counted.
 
@@ -263,7 +264,7 @@ offhand (zsh launcher)
 
 **Several steps in one go.** For short jobs in an app that it knows, such as a new note, an appointment, a sum or a form, the AI can write down up to 12 steps at once: open an app, press a shortcut, click something by its name, type, wait for words. Offhand does them one after the other and shows the AI one picture at the end, which saves some of the seconds in which it would only look and say "go on". Every step goes through all the checks, and the first one that isn't certain ends the plan. Text only goes into a field that macOS confirms. Nothing that is hard to undo is done in a plan, except sending what you have asked for in a window that the AI has already seen. After a click on anything but a field, such as another chat, Return waits until it has looked. In Terminal and System Settings, there are no plans. On the pretend Mac, with 33 everyday tasks, those with a plan took about 10 % less time, and all of them together about 4 %.
 
-**Quitting apps.** "Quit Safari and Notes", or "quit everything except Claude and Terminal", is one step: Offhand asks macOS which apps are open, and asks these to quit, as Cmd+Q would. An app with unsaved work stays open and asks you first. It never quits the app that it runs in, nor Finder, nor one that you have locked.
+**Quitting apps.** "Quit Safari and Notes", or "quit everything except Claude and Terminal", is one step: Offhand asks macOS which apps are open, and asks these to quit, as Cmd+Q would. An app with unsaved work stays open and asks you first. If a name after "except" fits no app, nothing is quit until that is clear. It never quits the app that it runs in, nor Finder, nor one that you have locked.
 
 **Buttons by name.** `lib/elements.swift` asks macOS for the names of the buttons and fields in the app in front, so that the AI can press "Search" instead of aiming at a picture. It uses the same permission as clicking, and is compiled once with Apple's Command Line Tools. Without them, or in apps that don't tell their names, Offhand goes by the screenshots as before.
 
@@ -271,7 +272,7 @@ offhand (zsh launcher)
 
 **Instant commands.** "Scroll down", "again", "open Safari", "quit Spotify" and "open YouTube", and by voice also "next tab", "new tab", "zoom in" and "go back", work at once and without the AI. So do plain searches on YouTube, Google, Wikipedia, Google Maps, Google Images, Amazon, Reddit and GitHub: "search YouTube for black holes", "look up otters on Wikipedia", "google pancake recipes". With a second step, such as "and play the first one", the AI does it. `OFFHAND_INSTANT=0 offhand` switches that off.
 
-**It starts while you are speaking.** Say "open YouTube and look for cats", and YouTube is already opening, behind your windows, when you say "and". Only opening an app or a well-known website is done that early, and only if it comes first. The rest waits until you have finished. `OFFHAND_AHEAD=0 offhand` switches that off.
+**It starts while you are speaking.** Say "open YouTube and look for cats", and YouTube is already opening, behind your windows, when you say "and". Only opening an app or a well-known website is done that early, and only if it comes first. The rest waits until you have finished. It is a guess: if Offhand then finds that it has misheard you, or drops what you said, the page has been visited all the same. It opens nothing early right after a stop, or while another Offhand window is working. `OFFHAND_AHEAD=0 offhand` switches that off.
 
 Each action returns a fresh screenshot, so the AI sees the result straight away. Offhand takes it once the screen has reacted and holds still, not after a fixed time. Only waiting doesn't, if nothing on the screen has changed. Screenshots go to Claude at 1280×800 and to ChatGPT at about 1229×768, and clicks are scaled back to your screen. The Claude brain gets only the Mac tools, with Claude Code's own file and shell tools turned off. The ChatGPT brain runs in Codex's read-only sandbox, with its shell, web search, helper agents and your other Codex tools turned off.
 
@@ -308,6 +309,9 @@ How it differs from the real Skydive: this version works screenshot by screensho
 ./test/button-live-test.sh  # the real button for eleven seconds: typing, and whether it holds still; takes the keyboard for a moment
 ./test/shortcut-test.sh     # starting Offhand with the shortcut, without taking any key (10 s)
 ./test/ears-test.sh         # what hands-free mode hears, with sound files made on the spot (70 s)
+./test/paste-test.sh        # lending your clipboard to a text, with a clipboard of its own (10 s)
+./test/background-test.sh   # when a text may be typed a second way, without any app (5 s)
+python3 test/files-test.py  # finding, opening and moving files, in a throwaway home folder (30 s)
 ./test/wait-test.sh         # waiting until something on the screen changes, with a made-up screen (13 s)
 ./test/stress-test.sh       # many prompts in a row, stops at every moment, crashes (2 minutes)
 ```
@@ -319,4 +323,4 @@ osascript -l JavaScript test/make-fake-screen.js /tmp/fake.png
 OFFHAND_AUTO_ANSWER=Yes ./offhand --dry-run --fake-screen /tmp/fake.png "click the Continue button"
 ```
 
-In dry-run mode, actions are logged instead of performed, and the AI sees a fake checkout page instead of your screen.
+In dry-run mode, actions are logged instead of performed, and the AI sees a fake checkout page instead of your screen. `--fake-screen` always switches dry-run mode on, because clicks would otherwise land on your real screen, and the names of your real files aren't listed then.
