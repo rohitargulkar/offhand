@@ -264,7 +264,7 @@ offhand (zsh launcher)
 
 **Waiting for words.** Nobody can guess how long a page takes. So the AI says which words will show that its step has worked, such as "Search Wikipedia", and can send the next step along. Offhand looks about 5 times a second and goes on the moment the words are there: on the screen, read by macOS on this Mac in less than 0.1 seconds, or as the name of a field or button. If they don't come within 15 seconds, nothing that was sent along is done. Every step still goes through the safety check. `OFFHAND_WORDS=0 offhand` switches that off.
 
-**Instant commands.** "Scroll down", "again", "open Safari" and "open YouTube", and by voice also "next tab", "new tab", "zoom in" and "go back", work at once and without the AI. `OFFHAND_INSTANT=0 offhand` switches that off.
+**Instant commands.** "Scroll down", "again", "open Safari" and "open YouTube", and by voice also "next tab", "new tab", "zoom in" and "go back", work at once and without the AI. So do plain searches on YouTube, Google, Wikipedia, Google Maps, Google Images, Amazon, Reddit and GitHub: "search YouTube for black holes", "look up otters on Wikipedia", "google pancake recipes". With a second step, such as "and play the first one", the AI does it. `OFFHAND_INSTANT=0 offhand` switches that off.
 
 **It starts while you are speaking.** Say "open YouTube and look for cats", and YouTube is already opening, behind your windows, when you say "and". Only opening an app or a well-known website is done that early, and only if it comes first. The rest waits until you have finished. `OFFHAND_AHEAD=0 offhand` switches that off.
 
