@@ -56,7 +56,7 @@ Nothing to install: the screen and mouse tools are written in the JavaScript tha
 The usual model is Claude Sonnet at low effort, see [Model and effort](#model-and-effort).
 
 In interactive mode you can type a task or say it (see below). Follow-ups remember the conversation, so "now email that to me" works. These commands also work:
-`/hands-free` switches hands-free mode on or off, `/pause 3` sets its pause, `/voice` opens the listening box, `/gpt` and `/claude` switch brains, `/new` starts fresh, `/help` lists everything, and `/quit` exits.
+Offhand listens in hands-free mode as soon as it starts (`/hands-free at start off` changes that for good, `--no-hands-free` for once; a second window doesn't listen as well). `/hands-free` switches it on or off, `/pause 3` sets its pause, `/voice` opens the listening box, `/gpt` and `/claude` switch brains, `/new` starts fresh, `/help` lists everything, and `/quit` exits.
 
 Keep the Terminal window small and to one side, because the AI sees everything on your main screen.
 

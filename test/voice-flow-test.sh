@@ -133,6 +133,7 @@ prepare() {   # prepare NAME [OPTION...]: the files for one Offhand window, in $
   export D T BUBBLE_LOG="$D/bubble" OFFHAND_CLAUDE="$T/brain" OFFHAND_CODEX="$T/brain" OFFHAND_STATE="$D/state" OFFHAND_LISTEN_TEST=1
   export OFFHAND_INSTANT=${INSTANT:-0}   # here even "open the calculator" is a task for the AI; limits-test.sh tests the instant commands
   unset OFFHAND_BUBBLE OFFHAND_VOICE OFFHAND_BRAIN OFFHAND_MODEL
+  export OFFHAND_HANDS_FREE=${LISTENS:-0}   # otherwise every window here would begin to listen, see listens_part
   command=("$A/offhand" --dry-run --fake-screen "$A/lib/prompt.md" "${@[2,-1]}")
 }
 started() {   # wait for the window, and for its listener if it has one
@@ -280,6 +281,16 @@ asking_part() (   # "Can I ...?": the question appears in this window, and the t
   types "/always forget 2"; check "and takes one back" 3 'shows "Offhand asks again before it may: send on canvas.example.edu" && (( $(wc -l < "$D/state/always") == 2 )) && ! grep -q canvas "$D/state/always"'
   types "Always ask me before you send something"; check "a rule to be asked ends all of it" 6 'shows "also about what you had allowed for good" && [[ ! -e $D/state/always ]] && free'
   printf 'run\tTerminal\t\tdeskdive\n' > "$D/state/always"; types "/always forget"; check "or all at once" 3 '[[ ! -e $D/state/always ]]'
+)
+listens_part() (   # hands-free mode is on from the start, unless you don't want that
+  export OFFHAND_EARS=$T/ears; ears_here; LISTENS=1 open_window listens; check "it listens as soon as it has started" 6 'heard "hands-free: listening" && shows "or just talk"'
+  says "remember this"; within 6 '(( $(tasks) == 1 )) && free'; first=$RUN w1=$WINDOW d1=$D; D2=$T/listens2; mkdir "$D2"; : > "$D2/tasks"; : > "$D2/bubble"; mkfifo "$D2/in"
+  D=$D2 BUBBLE_LOG=$D2/bubble "${command[@]}" < "$D2/in" > "$D2/out" 2>&1 & second=$!; exec 4> "$D2/in"; check "a second window doesn't listen as well, and says so" 10 'grep -q "Another Offhand window is already listening" "$D2/out" && (( $(grep -c "^on" "$d1/ears-log") == 1 )) && [[ ! -s $D2/ears-log ]]'
+  exec 4>&-; within 8 '! kill -0 $second 2>/dev/null'
+  types "/hands-free at start off"; check "it can be switched off for good" 3 'shows "starts without listening" && [[ -e $D/state/starts-quiet ]]'; print press > "$RUN/listen.request"; within 20 'heard "microphone is off" && [[ ! -e $RUN/ears ]]'; types "/restart"; within 20 'shows "Our conversation goes on"'; sleep 1.5
+  check "/restart leaves it off if you had switched it off" 1 '(( $(grep -c "^on" "$D/ears-log") == 1 ))'; within 8 '(( $(grep -c ready "$D/state/listen.log") >= 3 ))'; types "/quit"; within 6 'gone $WINDOW'
+  "${command[@]}" < /dev/null > "$D/out" 2>&1; check "then the next start is quiet" 1 '(( $(grep -c "^on" "$D/ears-log") == 1 )) && shows "press Cmd+Comma and talk"'
+  mkfifo "$D/in2"; "${command[@]}" < "$D/in2" > "$D/out" 2>&1 & WINDOW=$!; exec 3> "$D/in2"; within 10 'shows /quit'; types "/hands-free at start on"; check "and on again" 3 'shows "listens as soon as it starts" && [[ ! -e $D/state/starts-quiet ]]'; types "/quit"; within 6 'gone $WINDOW'
 )
 restart_part() (   # /restart: the same window and the same conversation, with the newest version. And by itself when there is one.
   export OFFHAND_EARS=$T/ears OFFHAND_VERSION_FILE=$T/restart.version OFFHAND_VERSION_EVERY=1; print one > "$OFFHAND_VERSION_FILE"; ears_here
@@ -533,7 +544,7 @@ early_part() (   # the AI's program starts when you begin to speak, and waits fo
   types ""; says "stop"; within 6 free; speak; within 3 waiting; types "/quit"; check "closing Offhand ends one that is still waiting" 5 'gone $WINDOW && ! waiting && ! pgrep -f "$D/state" > /dev/null'
 )
 
-parts=(early spoken talking stopping just_before button_stop asking restart limits afresh questions quick hands_free listening ends typed piped one_task two_windows leaving) expected=151
+parts=(early spoken talking stopping just_before button_stop asking listens restart limits afresh questions quick hands_free listening ends typed piped one_task two_windows leaving) expected=157
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   slot; [[ $part == leaving ]] && wait   # that part starts up to 3 windows by itself

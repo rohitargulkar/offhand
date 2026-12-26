@@ -34,7 +34,7 @@ case ${(L)${OFFHAND_BUBBLE:-1}} in 0|off|no|false) bubble=0 ;; *) bubble=1 ;; es
 case ${(L)${OFFHAND_BUTTON:-1}} in 0|off|no|false) button=0 ;; *) button=1 ;; esac
 case ${(L)${OFFHAND_VOICE:-1}} in 0|off|no|false) voice=0 ;; *) voice=1 ;; esac
 interactive=0
-hands_free=0
+hands_free=""   # listen from the start? 1 or 0; empty: as you have set it, see starts_listening
 SESSION_ID="" SESSION_BRAIN="" BRAIN_PID="" ACCOUNT="" RUN=""
 LISTENER="" LISTENER_SINCE=0 LISTENER_CRASHES=0
 PICKED=0 HANDLED=0 GOES_ON="" WHY=""   # when the current task was read, and the last stop dealt with; whether it follows an interrupted one
@@ -66,7 +66,7 @@ Offhand (local): an AI that sees your screen and uses your mouse and keyboard.
   offhand --effort high      how hard the AI thinks: low, medium, high, xhigh or max
   offhand --no-bubble      don't show the AI's words beside the round button, only in this window
   offhand --no-button        don't show the round button in the corner of the screen
-  offhand --hands-free       start listening right away: just talk, and pause when you're done
+  offhand --no-hands-free    don't listen from the start (/hands-free at start off: never do; on: the usual)
   offhand --pause 3          hands-free: how many seconds of silence end what you say (now $(pause_length))
   offhand --noise 5          hands-free: speech below 5 of 15 bars is background noise (now $(noise_level); 0: off)
   offhand --shortcut on      let Cmd+Comma start Offhand too when no window is open (off: undo, status: check)
@@ -549,6 +549,24 @@ start_afresh() {   # a long conversation: begin a new one that knows everything 
   SESSION_ID="" SIZE=0
 }
 FRESH_WHY=""   # why the next conversation is a new one, if not because of its length
+# Hands-free mode is on from the start (Rohit, 26 December 2026). Only in a window that listens at all, and only in one at a time: two would both do what you say.
+starts_listening() { (( voice )) && [[ ${OFFHAND_HANDS_FREE:-1} != 0 && ! -e $STATE/starts-quiet ]] && print 1 || print 0; }
+listen_now() {
+  (( voice )) || return 0
+  local other pid
+  for other in $STATE/run.*/ears(N); do
+    [[ $other == $RUN/ears ]] && continue
+    pid=$(cat "${other:h}/pid" 2>/dev/null); [[ $pid == <1-> ]] && kill -0 $pid 2>/dev/null || continue
+    say "${c_dim}Another Offhand window is already listening, so this one isn't. /hands-free switches it on here, too.${c_off}"; return 0
+  done
+  print "talk on" > "$RUN/listen.request"
+}
+listen_at_start() {   # /hands-free at start [on|off]
+  case $1 in
+    *off|*no) : > "$STATE/starts-quiet"; say "From now on, Offhand starts without listening. Cmd+Comma or /hands-free switches it on." ;;
+    *) rm -f "$STATE/starts-quiet"; say "From now on, Offhand listens as soon as it starts." ;;
+  esac
+}
 toggle_hands_free() {
   (( voice )) || { say "Voice is off in this window (--no-voice)."; return; }
   print talk > "$RUN/listen.request"
@@ -1088,7 +1106,7 @@ use_ahead() {   # use_ahead LINE: something was opened for this task. Bring it t
 
 banner() {
   say "${c_bold}👋 Offhand${c_off}  ${c_dim}$(brain_label) · $ACCOUNT${c_off}"
-  say "${c_dim}Type here or in the corner button$( (( voice )) && print ', or press Cmd+Comma and talk'). Stop: mouse to the top-left corner. /help · /quit${c_off}"
+  say "${c_dim}Type here or in the corner button$( (( voice )) && { (( hands_free )) && print ', or just talk (Cmd+Comma turns listening off)' || print ', or press Cmd+Comma and talk'; }). Stop: mouse to the top-left corner. /help · /quit${c_off}"
 }
 
 switch_brain() {
@@ -1122,12 +1140,13 @@ apply_setting() {   # after setting_words
 print_prompt() { print -n -- "${c_cyan}👋 ${c_off}"; }
 
 repl() {
+  [[ -n $hands_free ]] || hands_free=$(starts_listening)
   if (( CAME_BACK )); then
     say "${c_dim}♻️  $([[ $WHY_BACK == new ]] && print 'This is the new version of Offhand.' || print 'Offhand has restarted.') Our conversation goes on.${c_off}"
     bubble end "♻️ $([[ $WHY_BACK == new ]] && print 'Updated' || print 'Restarted'). I still know what we were doing."; CAME_BACK=0 WHY_BACK=""
   else banner; load_memory; fi
   local line word first note ended heard rules took_from
-  (( hands_free )) && toggle_hands_free
+  (( hands_free )) && listen_now
   while true; do
     print_prompt
     [[ -t 0 ]] && stty pendin 2>/dev/null   # the terminal shows a half-typed line again
@@ -1163,6 +1182,7 @@ repl() {
       /memory|/forget) (( SPOKEN )) || { memory_words "$word" && do_memory "$line"; }; continue ;;
       /voice|/talk) open_listener; continue ;;
       /hands-free|/handsfree) toggle_hands_free; continue ;;
+      /hands-free*start*|/handsfree*start*) (( SPOKEN )) || listen_at_start "$word"; continue ;;
       /pause*) set_pause "${word#/pause}"; continue ;;
       /noise*) (( SPOKEN )) || set_noise "${word#/noise}"; continue ;;
       /help|/\?) usage; continue ;;
@@ -1338,6 +1358,7 @@ main() {
       --no-button) button=0 ;;
       --no-voice) voice=0 ;;
       --hands-free) hands_free=1 ;;
+      --no-hands-free) hands_free=0 ;;
       --pause) set_pause "${2:-}"; exit $? ;;
       --noise) set_noise "${2:-}"; exit $? ;;
       --shortcut) "$LIB/offhand-shortcut" "${2:-status}"; exit $? ;;
