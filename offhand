@@ -910,6 +910,30 @@ typeset -A SITES=(youtube www.youtube.com google www.google.com gmail mail.googl
   "google docs" docs.google.com "google drive" drive.google.com "google calendar" calendar.google.com
   chatgpt chatgpt.com claude claude.ai netflix www.netflix.com wikipedia www.wikipedia.org github github.com reddit www.reddit.com)
 
+# Searching there is just another address. %s stands for the words.
+typeset -A SEARCHES=(youtube 'www.youtube.com/results?search_query=%s' google 'www.google.com/search?q=%s' wikipedia 'en.wikipedia.org/w/index.php?search=%s'
+  "google maps" 'www.google.com/maps/search/%s' "google images" 'www.google.com/search?udm=2&q=%s' amazon 'www.amazon.com/s?k=%s' reddit 'www.reddit.com/search/?q=%s' github 'github.com/search?q=%s')
+typeset -A SITE_NAMES=(youtube YouTube google Google wikipedia Wikipedia "google maps" "Google Maps" "google images" "Google Images" amazon Amazon reddit Reddit github GitHub)
+
+url_words() {   # as a part of an address, byte by byte
+  emulate -L zsh; setopt no_multibyte
+  local s=$1 c out="" ; integer i
+  for (( i = 1; i <= $#s; i++ )); do c=${s[i]}; [[ $c == [A-Za-z0-9._~-] ]] && out+=$c || out+=%$(printf '%02X' "'$c"); done
+  print -r -- "$out"
+}
+search_words() {   # search_words SENTENCE: is it only a search on one of these sites? Then this sets SITE and WORDS.
+  emulate -L zsh; setopt extended_glob
+  local s=$1 site='(youtube|google maps|google images|google|wikipedia|amazon|reddit|github)(\.com|\.org)?'
+  SITE="" WORDS=""
+  if [[ $s =~ "^(search|check) (on )?$site for (.+)\$" ]]; then SITE=$match[3] WORDS=$match[5]
+  elif [[ $s =~ "^(open|go to) $site,? (and|then|and then) (search|look)( it)? (for|up) (.+)\$" ]]; then SITE=$match[2] WORDS=$match[8]
+  elif [[ $s =~ "^(search for|search|look up|look for|find) (.+) (on|in) $site\$" ]]; then SITE=$match[4] WORDS=$match[2]
+  elif [[ $s =~ '^google (.+)$' && $s != google\ (maps|images|docs|drive|calendar|chrome|it)* ]]; then SITE=google WORDS=$match[1]
+  else return 1; fi
+  # A second step, or something that only the conversation or the screen can tell: that is for the AI.
+  [[ ${#WORDS} -le 80 && $WORDS == *[[:alnum:]]* && $WORDS != *[,\;:]* ]] || return 1
+  [[ " $WORDS " != *" "(and|then|but|or|it|its|that|this|them|those|these|they|he|she|him|her|his|my|me|mine|our|we|us|same|here|there|one|ones|tell|video|videos)" "* ]]
+}
 find_app() {   # find_app NAME: prints the name of the one installed app that you mean; fails if there is none, or no clear one
   setopt local_options extended_glob null_glob
   local -a dirs=(/Applications /Applications/Utilities /System/Applications /System/Applications/Utilities "$HOME/Applications") found
@@ -945,6 +969,10 @@ instant() {   # instant LINE: is it one of them? Then this sets TOOL, ARGS and D
     elif [[ $s == 'zoom out' ]]; then m='cmd+-' DONE="Zoomed out"
     elif [[ $s == 'go back' ]]; then m='cmd+[' DONE="Went back"; fi
     [[ -n $DONE ]] && { TOOL=press_key ARGS="{\"keys\":\"$m\"}"; return 0; }
+  fi
+  local SITE WORDS
+  if search_words "$s"; then
+    TOOL=open_url ARGS="{\"url\":\"https://${SEARCHES[$SITE]/\%s/$(url_words "$WORDS")}\"}" DONE="Searched ${SITE_NAMES[$SITE]} for “$WORDS”"; return 0
   fi
   if [[ $s =~ '^open (the |my )?([a-z0-9][a-z0-9 .+-]*)$' && ${#s} -le 50 ]]; then
     app=${match[2]%(" app"|" application")}
@@ -1147,7 +1175,7 @@ repl() {
         0) say "${c_green}⚡ $DONE.${c_off}"; bubble end "⚡ $DONE."
            [[ $TOOL == scroll ]] && LAST_SCROLL=$ARGS LAST_SCROLL_AT=$EPOCHREALTIME
            QUICK+="\"$line\" " TALK+="${TALK:+$'\n'}User: $line"$'\n'"(Offhand did this at once, without you.)"
-           rm -f "$RUN/busy"; continue ;;
+           AHEAD="" AHEAD_PID=""; rm -f "$RUN/busy"; continue ;;
         130) say "${c_yellow}Stopped.${c_off} Nothing else happens until you give another task."; bubble end "■ Stopped"
            drop_typed; rm -f "$RUN/busy"; continue ;;
         2) say "${c_yellow}That took too long, and may or may not have worked.${c_off} Say it again if not."; bubble end "That took too long. Say it again if it didn't work."
