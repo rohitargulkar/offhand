@@ -16,7 +16,7 @@ trap 'rm -rf "$T"' EXIT
 source "$F/test/refuse.zsh" && (( $+functions[refuse] )) || exit 2
 
 A="$T/a copy"
-mkdir -p "$A/lib" && cp -p "$F/offhand" "$A/" && cp -p "$F"/lib/{mac-mcp.js,printer.js,watcher.js,prompt.md,choice.zsh,{memory,apps}.zsh} "$A/lib/" || exit 1
+mkdir -p "$A/lib" && cp -p "$F/offhand" "$A/" && cp -p "$F"/lib/{mac-mcp.js,printer.js,watcher.js,prompt.md,choice.zsh,{memory,apps,setups}.zsh} "$A/lib/" || exit 1
 from="$F/test/voice-flow-test.sh"
 piece() { local s=$(sed -n "$1" "$from"); [[ -n $s ]] || refuse "voice-flow-test.sh has changed: $1"; print -r -- "$s"; }
 piece '/bubble.js" <<.EOF.$/,/^EOF$/p' | sed '1d;$d' > "$A/lib/bubble.js"
@@ -221,7 +221,25 @@ ahead_part() (   # "open YouTube and ...": it opens while you are still speaking
   OFFHAND_AHEAD=0 INSTANT=1 open_window ahead_off; hear "free Open YouTube and"; sleep 1.2; check "OFFHAND_AHEAD=0 switches it off" 1 '(( $(early) == 0 ))'; types "/quit"; within 6 'gone $WINDOW'
 )
 
-parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead) expected=124
+setups_part() (   # "set up for calc". The tools are in dry-run mode and only write down what they would open.
+  mkdir -p "$T/apps3/Notes.app" "$T/apps3/Mail.app" "$T/setups/home/Documents/School/Calc 3"; export OFFHAND_APPS=$T/apps3 OFFHAND_TEST_APPS=1 HOME="$T/setups/home"; INSTANT=1 open_window setups; local F="$D/state/setups"
+  dry() { grep -o "DRY .*" "$RUN/actions.log" 2>/dev/null; }; opened() { local n=$(dry | wc -l); print $(( n )); }
+  says "Set up for calc."; check "one that doesn't exist yet: it says how to make it" 4 'shows "There is no setup called \"calc\" yet" && free && (( $(tasks) == 0 && $(opened) == 0 ))'
+  says "When I say set up for calc, open Notes, Google Docs and my Calc 3 folder."; check "you teach it with one sentence, and nothing opens yet" 4 '[[ $(wc -l < "$F") -eq 3 ]] && shows "Saved \"calc\": Notes, docs.google.com, Documents/School/Calc 3" && (( $(tasks) == 0 && $(opened) == 0 ))'
+  check "it isn't kept as a rule for the AI" 1 '[[ ! -s $D/state/rules ]]'
+  says "Set up for my calc class."; check "then it opens everything, in that order, without the AI" 8 '[[ "$(dry)" == "DRY open app Notes"$'"'\\n'"'"DRY open https://docs.google.com"$'"'\\n'"'"DRY open the file Documents/School/Calc 3" ]] && shows "Set up for calc: Notes, docs.google.com, Documents/School/Calc 3." && free && (( $(tasks) == 0 ))'
+  says "Add Mail and Canvas to my calc setup"; check "adding to it, and it says what it doesn't know" 4 'grep -qx "calc.app.Mail" "$F" && shows "I don'"'"'t know what to open for: Canvas" && (( $(wc -l < "$F") == 4 ))'
+  types "/setup calc + canvas.example.edu/Course?id=5"; check "an address can be typed" 4 'grep -qF "https://canvas.example.edu/Course?id=5" "$F" && (( $(wc -l < "$F") == 5 ))'
+  types "/setup lab = Mail"; types "/setup"; check "/setup shows them all" 4 'shows "📌 lab: Mail" && shows "canvas.example.edu/Course?id=5"'
+  print "no app Mail" > "$D/state/apps"; n=$(opened); says "Set up for lab"; check "a locked app stays locked, and it says that it didn't open" 6 'shows "This didn'"'"'t open: Mail" && free && (( $(opened) == n ))'; : > "$D/state/apps"
+  n=$(opened); says "Set up for calc and play some music."; check "with more in the sentence it is for the AI, which hears what the setup means" 6 '[[ $(last_task) == *"My setup \"calc\" means opening: Notes, "*"Set up for calc and play some music." ]] && free && (( $(opened) == n ))'
+  types "When I say goodbye, wave"; check "\"when I say\" something else is a task as before" 6 '[[ $(last_task) == *"When I say goodbye, wave" ]] && free'
+  n=$(opened); halts "Esc held down"; says "Set up for calc"; check "a stop just before it wins" 4 'shows "Stopped before it began" && free && (( $(opened) == n ))'
+  sleep 0.6; says "Forget my calc setup."; check "forgetting one leaves the others" 4 '[[ "$(<"$F")" == "lab"*"Mail" ]] && shows "Forgot the setup \"calc\""'
+  types "wait here"; within 6 'shows "Working on it."'; n=$(tasks); says "Set up for lab"; check "during a task it belongs to that task" 6 '(( $(tasks) == n + 1 )) && [[ $(last_task) == *"Set up for lab" ]]'
+)
+
+parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups) expected=137
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

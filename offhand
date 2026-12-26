@@ -27,7 +27,7 @@ CLAUDE_BIN=${OFFHAND_CLAUDE:-${commands[claude]:-$HOME/.local/bin/claude}}
 CODEX_BIN=${OFFHAND_CODEX:-${commands[codex]:-/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex}}
 
 brain=${OFFHAND_BRAIN:-claude}   # claude | gpt
-source "$LIB/choice.zsh" && source "$LIB/memory.zsh" && source "$LIB/apps.zsh" || exit 1
+source "$LIB/choice.zsh" && source "$LIB/memory.zsh" && source "$LIB/apps.zsh" && source "$LIB/setups.zsh" || exit 1
 dry_run=0
 fake_screen=""
 case ${(L)${OFFHAND_BUBBLE:-1}} in 0|off|no|false) bubble=0 ;; *) bubble=1 ;; esac
@@ -88,6 +88,7 @@ Some simple commands work at once, without the AI: "scroll down", "again", "open
 /background on lets Offhand work in a window behind the others while you do something else (an experiment).
 /lock Robinhood or /lock robinhood.com: Offhand can't use that app or website any more ("never touch Robinhood" does the same).
 /unlock takes it back, but only typed. /apps shows which apps it may use; /apps ask on makes it ask before it uses one for the first time.
+"When I say set up for calc, open Notes, Google Docs and my Calc folder": from then on, "set up for calc" opens them all at once. /setup shows them.
 /usage shows what this window has used of your plan so far, and /speed how long each kind of action takes. After 40 steps in one task, or 300 in one
 window, Offhand pauses and asks. /limit 60 changes that, /limit off never pauses. For one long job, e.g.
 overnight: /long 500, then the job. Only you can allow that, by typing yes.
@@ -1120,6 +1121,7 @@ repl() {
       /apps*) (( SPOKEN )) || set_apps "${line#*[aA]pps}"; continue ;;
       /unlock*) (( SPOKEN )) || unlock_it "${line#*[uU]nlock}"; continue ;;
       /lock*) (( SPOKEN )) || { lock_it "${line#*[lL]ock}" && NOTE+=$LOCKED_NOTE; }; continue ;;
+      /setup*) (( SPOKEN )) || set_setup "${line#*[sS]etup}"; continue ;;
       /model*) (( SPOKEN )) || set_model "${line#*[mM]odel}"; continue ;;
       /effort*) (( SPOKEN )) || set_effort "${line#*[eE]ffort}"; continue ;;
       /limit*) (( SPOKEN )) || set_limit "${line#*limit}"; continue ;;
@@ -1140,6 +1142,7 @@ repl() {
       continue
     fi
     heard=$line ASKS="" TOOK_BACK="" TO_LOCK="" TO_UNLOCK=""
+    [[ -z $GOES_ON ]] && setup_words "$line" && continue   # before the rules: "when I say" isn't one
     if setting_words "$line" || memory_words "$line" || lock_words "$line"; then
       if [[ -n $TO_UNLOCK ]]; then
         if (( SPOKEN )); then say "Only you can unlock that, by typing: /unlock $TO_UNLOCK"; bubble end "🔒 To unlock $TO_UNLOCK, type /unlock $TO_UNLOCK"; else unlock_it "$TO_UNLOCK"; fi
@@ -1168,6 +1171,16 @@ repl() {
       bubble end "■ Stopped: ${WHY:-stop}"
       rm -f "$RUN/busy"
       continue
+    fi
+    if [[ -z $GOES_ON ]] && wants_setup "$line"; then
+      if [[ -z $SETUP ]]; then
+        say "There is no setup called \"$SETUP_ASKED\" yet. Say or type: when I say set up for $SETUP_ASKED, open Notes, Google Docs and my $SETUP_ASKED folder"
+        bubble end "No setup \"$SETUP_ASKED\" yet. Say: when I say set up for $SETUP_ASKED, open … and …"
+      elif open_setup; then
+        say "${c_green}⚡ $DONE.${c_off}"; bubble end "⚡ $DONE."
+        QUICK+="\"$line\" " TALK+="${TALK:+$'\n'}User: $line"$'\n'"(Offhand did this at once, without you. $DONE.)"
+      else say "${c_yellow}Stopped.${c_off} Nothing else happens until you give another task."; bubble end "■ Stopped"; drop_typed; fi
+      AHEAD="" AHEAD_PID=""; rm -f "$RUN/busy"; continue
     fi
     if [[ -z $GOES_ON ]] && (( ${OFFHAND_INSTANT:-1} )) && instant "$line"; then   # not in the middle of a task: there the AI goes on with it
       run_instant
@@ -1202,6 +1215,7 @@ repl() {
     [[ -n $TO_LOCK ]] || learn_rules "$heard"
     if [[ -z $SESSION_ID && $NOTE != *"The user's own rules."* ]]; then rules=$(rules_text); [[ -n $rules ]] && NOTE="($rules) $NOTE"; fi
     [[ -n $QUICK && $NOTE != "(Our conversation got long"* ]] && NOTE+="(Since your last task, I also said ${QUICK% }, and Offhand did that at once, without you.) "
+    NOTE+=$(setups_text "$line")
     (( SPOKEN )) && [[ -z $GOES_ON ]] && use_ahead "$line" && NOTE+=$AHEAD_NOTE
     note=$NOTE NOTE="" QUICK=""    # only the AI sees the note
     save_memory "$heard"

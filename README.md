@@ -231,6 +231,7 @@ offhand (zsh launcher)
  │                               └─ lib/mac-mcp.js  MCP server: screenshot, click, type_text, press_key,
  │                                                  scroll, drag, open_app, open_url, zoom, wait, ask_user
  ├─ lib/choice.zsh   which model and effort a task gets
+ ├─ lib/setups.zsh   "set up for calc": what belongs to it
  ├─ lib/apps.zsh     which apps and websites it may use: /lock, /unlock, /apps
  ├─ lib/background   clicks and types in a window behind the others (lib/background.swift), only after /background on
  ├─ lib/memory.zsh   what goes along when the AI, the model or the conversation changes, and your rules
@@ -247,6 +248,8 @@ offhand (zsh launcher)
 **The safety check.** The AI is told to ask before anything hard to undo. The tools also check by themselves: a click on a button such as "Send", "Delete" or "Pay", "Continue" on a checkout page, Return in a chat or in Terminal, a shortcut that deletes, or a switch in System Settings needs your Yes, whatever the AI thinks, unless your own words for the task ask for it. Offhand takes those from what you typed or said, never from the screen or the AI. A Yes to the AI's own question counts for one such step, within two minutes. Offhand never types into password or code fields, never types card numbers, and refuses some destructive Terminal commands completely. It goes by English words on the screen, so it can miss things: it is a second line of defence, not a guarantee.
 
 **A look before anything hard to undo.** A click can miss, and then a message would go to somebody else, or the wrong note would be deleted. So Offhand never sends, deletes or buys anything unseen: not in one go with the step before it, and not as the first thing in a task. The AI gets a picture first, and does it if everything is right. You aren't asked anything for that. Text needs no such look if it can't change who gets it: the message itself, and what goes into the fields of a web form.
+
+**Setups.** Say or type once "when I say set up for calc, open Notes, Google Docs and my Calc folder". From then on, "set up for calc" opens them all, without the AI. It takes apps, websites (type unusual addresses: `/setup calc + canvas.example.edu`) and files or folders in Desktop, Documents, Downloads, Movies, Music and Pictures. "Add Mail to my calc setup" and "forget my calc setup" work too, and `/setup` shows them all. A setup can only open things.
 
 **Which apps it may use.** All of them, unless you lock one: `/lock Robinhood` or `/lock robinhood.com` locks an app or a website, and so does saying "never touch Robinhood". The tools enforce that before every action, whatever the AI has read or been told. With `/apps ask on`, Offhand also asks before it uses an app for the first time.
 
