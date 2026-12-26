@@ -103,6 +103,14 @@ func act(_ a: [String]) -> [String: Any] {
   }
 }
 
+func hasArrived(_ text: String, _ before: String?, _ now: String?) -> Bool { now != nil && now != before && now!.contains(text) }
+/// Is it certain that the first way of entering the text did nothing, so that it may be typed key by key instead? If macOS says that it has been taken,
+/// only a field that can be read, looks as before and didn't contain these words already proves that. (Chrome says yes to everything.)
+func nothingHappened(_ taken: Bool, _ text: String, _ before: String?, _ now: String?) -> Bool {
+  if !taken { return now == before }
+  guard let before, let now else { return false }
+  return now == before && !before.contains(text)
+}
 /// Puts the text where the cursor of this app is, and looks whether it has arrived. Never into a password field.
 func type(_ pid: pid_t) -> [String: Any] {
   let text = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
@@ -112,12 +120,13 @@ func type(_ pid: pid_t) -> [String: Any] {
   let field = f as! AXUIElement, role = get(field, kAXRoleAttribute) as? String ?? ""
   guard ["AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"].contains(role) else { return ["error": "no field"] }
   guard get(field, kAXSubroleAttribute) as? String != "AXSecureTextField" else { return ["error": "password"] }
-  func value() -> String { get(field, kAXValueAttribute) as? String ?? "" }
+  func value() -> String? { get(field, kAXValueAttribute) as? String }     // nil: this app doesn't say. That isn't the same as an empty field
   let before = value(), start = String(text.prefix(60))
-  func arrived() -> Bool { for _ in 0..<12 { let now = value(); if now != before && now.contains(start) { return true }; usleep(30_000) }; return false }
+  func arrived() -> Bool { for _ in 0..<12 { let now = value(); if hasArrived(start, before, now) { return true }; usleep(30_000) }; return false }
   if stopped() { return ["error": "stopped"] }
-  if AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute as CFString, text as CFString) == .success, arrived() { return ["done": "text"] }
-  guard value() == before else { return ["done": "unsure"] }          // something has arrived: never type it a second time
+  let taken = AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute as CFString, text as CFString) == .success
+  if taken, arrived() { return ["done": "text"] }
+  guard nothingHappened(taken, start, before, value()) else { return ["done": "unsure"] }   // never type it a second time
   guard !text.contains(where: \.isNewline) else { return ["error": "no way"] }   // as keys, a line break would be Return
   var pieces: [[UniChar]] = [[]]
   for c in text { let u = Array(String(c).utf16); if pieces[pieces.count - 1].count + u.count > 16 { pieces.append([]) }; pieces[pieces.count - 1] += u }   // never through an emoji
@@ -133,8 +142,10 @@ func type(_ pid: pid_t) -> [String: Any] {
   return ["done": arrived() ? "text" : "unsure"]
 }
 
+#if !FIXTURE
 @main struct Main { static func main() {
   DispatchQueue.global().asyncAfter(deadline: .now() + 6) { print("{\"done\":\"unsure\"}"); fflush(stdout); exit(1) }   // never hold everything up
   let answer = act(Array(CommandLine.arguments.dropFirst()))
   print((try? JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) } ?? "{\"error\":\"json\"}")
 } }
+#endif

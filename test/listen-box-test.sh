@@ -214,6 +214,16 @@ hands_free_off_part() (
   do_ press; do_ release; check "from then on, Cmd+Comma opens the box" '(( $(seen "opened \(press\)") == 1 ))'
   do_ esc; leave hands_free_off
 )
+stop_listening_part() (   # finding 13 of the review of 26 December 2026: "Stop Listening" in the button's menu
+  ears=$T/ears; box stop_listening
+  do_ hold 0.3; do_ "say do not send this" 0.2; do_ "talk off" 0.3; check "while you hold a key to talk: it ends that, and sends nothing" '(( $(seen "^[^ ]+ cancelled: Stop Listening") == 1 )) && [[ ! -e $R/voice-task && ! -e $D/listening ]]'
+  do_ "let go" 0.3; check "and doesn't switch hands-free mode on" '(( $(seen "hands-free: on") == 0 )) && [[ ! -e $R/voice-task ]]'
+  do_ "talk off" 0; do_ "talk off" 0.3; check "nor if nothing listens, however often" '(( $(seen "hands-free: on") == 0 && $(seen "opened") == 1 ))'
+  do_ "talk on" 0.3; check "\"Listen Hands-Free\" switches it on" '(( $(seen "hands-free: on") == 1 ))'; do_ "talk on" 0.3; check "only once" '(( $(seen "hands-free: on") == 1 && $(seen "hands-free: off") == 0 ))'
+  do_ "talk off" 0; do_ "talk off" 0; do_ "talk off" 0.5; check "three times off, also while it is still going off, leaves it off" '(( $(seen "hands-free: on") == 1 && $(seen "the microphone is off") == 1 )) && ! pgrep -P 1 -f "${T#/private}/ears" > /dev/null'
+  do_ "talk on" 0; do_ "talk off" 0.8; check "off right after on: it goes off as well" '(( $(seen "hands-free: on") == 2 && $(seen "the microphone is off") == 2 ))'
+  leave stop_listening
+)
 hands_free_stop_part() (   # the emergency stop while no task runs, or when one is just about to start
   ears=$T/ears; box hands_free_stop
   corner="pointer 1 $(( $(/usr/bin/osascript -l JavaScript -e 'ObjC.import("Cocoa"); Number($.NSScreen.screens.objectAtIndex(0).frame.size.height)') - 1 ))"
@@ -342,7 +352,7 @@ in_use_part() (   # another app, such as a call, uses the microphone when hands-
   leave in_use
 )
 
-parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off hands_free_stop press task two_windows unclear in_use fresh beside) expected=149
+parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off stop_listening hands_free_stop press task two_windows unclear in_use fresh beside) expected=157
 slow_parts=(late_0 late_2 late_5 late_10 no_answer stuck)   # one after the other, these would take minutes
 for part in $wanted; do (( ${parts[(Ie)$part]} || ${slow_parts[(Ie)$part]} )) || { print -u2 "listen-box-test: there is no part $part. There are: $parts $slow_parts"; exit 2; }; done
 (( $#wanted )) && { parts=(${parts:*wanted}) slow_parts=(${slow_parts:*wanted}) expected=0; }
