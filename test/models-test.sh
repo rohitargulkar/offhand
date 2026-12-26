@@ -168,13 +168,18 @@ effort_part() (   # the AI asks for more or less, with a model that you have cho
 )
 
 signs_part() (   # when does a task count as stuck? x: a step didn't work, .: it did, n: you said No, l: locked by you, u: you were busy
+  # and a plan: p: a step in it didn't work, q: it only needs a look, P: locked by you
   signs() {
     local d="$T/signs-$1-$2-${4:-}" c i=0 text got=no; mkdir -p "$d"
     for c in ${(s::)2}; do
       case $c in x) text='There is nothing named X in the front window, so nothing was clicked.' ;; n) text="Nothing was done, because the user didn't agree to it." ;;
-        l) text='Nothing was done: the user has locked X, so you must not use it.' ;; u) text='The user was using the mouse or keyboard for so long that this was not done.' ;; *) text='Done: click.' ;; esac
-      print -r -- '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"'$((++i))'","name":"mcp__mac__click","input":{}}]}}'
-      print -r -- '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"'$i'","is_error":'$([[ $c == . ]] && print false || print true)',"content":[{"type":"text","text":"'$text'"}]}]}}'
+        l) text='Nothing was done: the user has locked X, so you must not use it.' ;; u) text='The user was using the mouse or keyboard for so long that this was not done.' ;;
+        p) text='Done: open app X. Never do that again. Not done: click Y, type Z. Why it ended there, an error: Y isn'"'"'t there. Go on from this picture.' ;;
+        q) text='Nothing was done. Not done: press return. Why it ended there: this step is hard to undo, so look at the picture first. Go on from this picture.' ;;
+        P) text='Nothing was done. Not done: click Y. Why it ended there, an error: the user has locked X, so you must not use it. Go on from this picture.' ;;
+        *) text='Done: click.' ;; esac
+      print -r -- '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"'$((++i))'","name":"mcp__mac__'$([[ $c == [pqP] ]] && print do_plan || print click)'","input":{}}]}}'
+      print -r -- '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"'$i'","is_error":'$([[ $c == [.pqP] ]] && print false || print true)',"content":[{"type":"text","text":"'$text'"}]}]}}'
     done | OFFHAND_REQUEST_FILE=$d/request OFFHAND_HANDOVER=$1 OFFHAND_STEPS=${4:-} osascript -l JavaScript "$F/lib/printer.js" "$d/session" "$d/STOP" --plain > "$d/out" 2>&1
     [[ -s $d/request ]] && got=${"$(<"$d/request")"#up$'\t'}
     [[ $got == $3 ]] && print -r -- "ok    ${1:-no} rule, steps $2: $3" || print -r -- "FAIL  ${1:-no} rule, steps $2: $got, not $3"
@@ -183,6 +188,14 @@ signs_part() (   # when does a task count as stuck? x: a step didn't work, .: it
   signs stuck xx no;        signs stuck xxx $three;    signs stuck x.x..x $three;  signs stuck x.....xx $three
   signs stuck x......xx no; signs stuck nnnn no;       signs stuck lnux no;        signs stuck ${(l:30::.:)} no
   signs stuck xxx no 8;     signs "" xxxxxx no;        signs 1 xx $two;            signs 1 nn no
+  signs stuck ppp $three;   signs stuck p.q.xp $three; signs stuck qqqq no;        signs stuck PPPP no
+  # A plan says what it does, and counts as so many steps. If that is more than are left, it isn't begun.
+  local d="$T/plan" plan='{"type":"assistant","message":{"content":[{"type":"tool_use","id":"9","name":"mcp__mac__do_plan","input":{"steps":[{"open_app":"Notes"},{"keys":"cmd+n"},{"type":"Milk","enter":true},{"click":"Done"},{"wait_for":"Saved"}]}}]}}' click='{"type":"assistant","message":{"content":[{"type":"tool_use","id":"1","name":"mcp__mac__click","input":{"x":1,"y":1}}]}}'
+  mkdir -p "$d/a" "$d/b"
+  print -r -- "$plan" | OFFHAND_USAGE_FILE=$d/a/usage osascript -l JavaScript "$F/lib/printer.js" "$d/a/session" "$d/a/STOP" --plain > "$d/a/out" 2>&1
+  [[ "$(<"$d/a/out")" == *'📋 open Notes, press cmd+n, type "Milk" ↵, click "Done", wait for "Saved"'* && "$(<"$d/a/usage")" == "5 "* && ! -e $d/a/STOP ]] && print "ok    a plan says what it does, and counts as 5 steps" || print -r -- "FAIL  a plan: $(<"$d/a/out") $(<"$d/a/usage")"
+  print -rl -- "$click" "$click" "$click" "$plan" | OFFHAND_STEPS=6 OFFHAND_USAGE_FILE=$d/b/usage osascript -l JavaScript "$F/lib/printer.js" "$d/b/session" "$d/b/STOP" --plain > "$d/b/out" 2>&1
+  [[ "$(<"$d/b/STOP")" == "paused after 3 steps" && "$(<"$d/b/usage")" == "3 "* ]] && print "ok    5 more steps aren't begun if only 3 are left" || print -r -- "FAIL  the limit: $(<"$d/b/STOP") $(<"$d/b/usage")"
   # The AI's answers are counted for the tools: what came in the same answer as the step before it was sent without a look.
   turns() {   # turns NAME WANTED EVENTS...
     local name=$1 wanted=$2 d="$T/turns" got=none; shift 2; mkdir -p "$d"; print -r -- 9 > "$d/turn"   # from the last task
@@ -213,7 +226,7 @@ stuck_part() (   # Claude: Opus takes over from Sonnet when that is stuck
   does "greedy job"; check "and may only think harder" 1 '[[ "$(run_nr 1)" == "run $SONNET low"* && "$(run_nr 2)" == "run $SONNET medium resume"* ]] && (( $(runs) == 2 ))'
 )
 
-parts=(words claude gpt launch rules handover effort signs stuck) expected=206
+parts=(words claude gpt launch rules handover effort signs stuck) expected=212
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

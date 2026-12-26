@@ -1,4 +1,4 @@
-# What to try in the new version (about 12 minutes)
+# What to try in the new version (about 15 minutes)
 
 Right-click the round button, choose **Quit Offhand**, and start it again with `offhand`.
 
@@ -55,6 +55,15 @@ Take somebody who doesn't mind a test message. Your own number works, too.
 1. Open Messages, and click on the chat of **somebody else**.
 2. Type: `Text NAME that this is a test`. It should open the right chat first, and only then send.
 3. Click on the chat of somebody else again, and type: `Tell NAME it worked`. It should go to NAME, and not to the chat that is open.
+
+## 9. Short jobs in one go
+
+Such a job is one line with 📋 in the Offhand window, for example `📋 open Notes, press cmd+n, type "Milk"`.
+
+1. `Make a new note that says milk, eggs and bread`. It should be a new note, with all three in it.
+2. `Put lunch with Kim tomorrow at 1 in my calendar`. Check the day and the time. Then: `Delete that lunch`.
+3. `Solve 4*8 in calculator`, twice in a row. The second time shouldn't take longer, although the old result is still there.
+4. With two people who don't mind: `Text NAME and NAME that this is a test`. Each of them should get it once.
 
 ## If something is worse than before
 

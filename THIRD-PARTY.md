@@ -41,6 +41,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## OpenSkydive (Mars)
+
+https://github.com/Mars-CRM-Agent/OpenSkydive, version 23846b88191189e53ea63d40de6684d4c1fe5a44, MIT License, Copyright (c) 2026 OpenSkydive contributors
+
+Only the idea, with code of our own: the AI writes down a whole row of steps at once, and each one is checked before the next (`do_plan` in
+`lib/mac-mcp.js`).
+
 ## DeepSeek Harness
 
 https://github.com/deepseek-ai/deepseek-harness, read on 24 December 2026
