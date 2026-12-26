@@ -8,7 +8,7 @@
 // It has no power and no state of its own: it reads the small files in RUN_DIR that the launcher, the listener and the printer
 // write, and a click writes the same files as the shortcuts do. If it crashes, everything else goes on.
 //   reads   busy, STOP, phase (thinking, working, typing, asking), sign (the listener's line), said (Offhand's words, one
-//           piece after another, from bubble.js), hold, mark (a circle or an arrow to show you)
+//           piece after another, from bubble.js), hold, mark (a circle or an arrow to show you), question ("Can I ...?", see lib/asking.zsh)
 //   writes  voice-task (a task), halted and STOP (stop), listen.request (hands-free), button (its process and place), marked (where you clicked), ../listening
 import AppKit
 import SwiftUI
@@ -64,8 +64,19 @@ enum Mood: String {
   }
 }
 
+/// A question that Offhand waits with, from the file "question" (see lib/asking.zsh): what "always" would mean, if it is possible, and the question.
+struct Question: Equatable {
+  var text = "", always = "", own = false
+  init?(_ file: String) {
+    let parts = file.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false), head = parts[0].split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
+    guard parts.count == 2, ["check", "own", "careful"].contains(String(head[0])) else { return nil }
+    text = String(parts[1]); always = head.count > 1 ? String(head[1]) : ""; own = head[0] == "own"
+  }
+}
+
 struct Status: Equatable {
   var mood = Mood.idle, line = "", spoken = false, busy = false, listening = false, model = ""
+  var question: Question?
   init() {}
   init(_ files: Files) {
     let sign = files.text("sign"), stop = files.text("STOP"), phase = files.text("phase")
@@ -91,7 +102,8 @@ struct Status: Equatable {
     } else if sign.contains("begin with “") { line = "Sound is playing. Begin with “Offhand”." }
     else if sign.hasPrefix("🎤 Listening") || sign.hasPrefix("💭") || sign.hasPrefix("🖱") { line = "" }
     else if let space = sign.firstIndex(of: " ") { line = String(sign[space...]).trimmingCharacters(in: .whitespaces) }
-    if mood == .asking { line = "Please answer the question." }
+    if busy && mood != .stopping, let q = Question(files.text("question")) { question = q; mood = .asking; line = q.text; spoken = false }
+    else if mood == .asking { line = "Please answer the question." }
     else if busy && files.has("hold") { mood = .paused; line = "Go ahead, I’ll wait." }     // you are using the mouse or the keyboard
     else if line.isEmpty { line = said }             // your own words come first
   }
@@ -117,7 +129,7 @@ struct Mark: Codable, Equatable {
   @Published var right = false                       // the button is near the left edge: the text goes to its right
   @Published var top = false                         // and near the top edge: the text grows downwards
   var beside = CGSize.zero                           // not published: nothing is drawn because of it
-  var press: () -> Void = {}, submit: () -> Void = {}, stop: () -> Void = {}
+  var press: () -> Void = {}, submit: () -> Void = {}, stop: () -> Void = {}, answer: (String) -> Void = { _ in }
 }
 
 enum Look {
@@ -125,7 +137,7 @@ enum Look {
   static let surface = Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.19, alpha: 0.97) : NSColor(white: 1, alpha: 0.97) })
   static let edge = Color.primary.opacity(0.10)
   static let room = 14.0                            // around it all, for the shadow
-  static let stage = CGSize(width: longest + 8 + size + 2 * room, height: 200)   // the window. It never changes its size: see Corner.
+  static let stage = CGSize(width: longest + 8 + size + 2 * room, height: 220)   // the window. It never changes its size: see Corner.
 }
 
 struct Surface<S: Shape>: ViewModifier {
@@ -160,7 +172,8 @@ struct Corner: View {
 
   /// One line is level with the middle of the button; more lines grow away from the edge of the screen.
   @ViewBuilder var text: some View {
-    if model.open { field.padding(model.top ? .top : .bottom, 5).transition(.opacity) }
+    if let q = status.question { asking(q).padding(model.top ? .top : .bottom, 5).transition(.opacity) }
+    else if model.open { field.padding(model.top ? .top : .bottom, 5).transition(.opacity) }
     else if !status.line.isEmpty { line.padding(model.top ? .top : .bottom, 6).transition(.opacity) }
   }
 
@@ -193,16 +206,44 @@ struct Corner: View {
       .transaction { $0.animation = nil }              // new words are simply there: a text that slides or stretches can't be read
   }
 
+  /// "Can I ...?", and the answers to click. Anything else is typed into the field, or said.
+  func asking(_ q: Question) -> some View {
+    VStack(alignment: .leading, spacing: 9) {
+      Text(q.text).font(.system(size: 13)).foregroundStyle(.primary).lineLimit(6).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
+      if model.open { typing("What should I do?") }
+      else {
+        HStack(spacing: 6) {
+          chip(q.always.isEmpty ? "Yes" : "Just this time", true) { model.answer("yes") }
+          if !q.always.isEmpty { chip("Always", false) { model.answer("always") }.help("Never asks again about \(q.always)") }
+          chip("Other…", false, model.press)
+        }
+      }
+    }
+    .frame(width: Look.longest - 26, alignment: .leading)
+    .padding(.horizontal, 13).padding(.vertical, 10)
+    .modifier(Surface(shape: RoundedRectangle(cornerRadius: 16)))
+    .background(GeometryReader { g in Color.clear.preference(key: Beside.self, value: g.size) })
+    .transaction { $0.animation = nil }
+  }
+  func chip(_ name: String, _ first: Bool, _ action: @escaping () -> Void) -> some View {
+    Text(name).font(.system(size: 12, weight: .medium)).foregroundStyle(first ? Color.white : .primary)
+      .padding(.horizontal, 11).padding(.vertical, 5).background(first ? Color.accentColor : Color.primary.opacity(0.09), in: Capsule()).contentShape(Capsule())
+      .onTapGesture(perform: action).accessibilityElement().accessibilityLabel(name).accessibilityAddTraits(.isButton).accessibilityAction(.default, action)
+  }
+
   var field: some View {
+    typing(status.busy ? "Say something new" : "Ask Offhand")
+    .padding(.leading, 14).padding(.trailing, 5).frame(width: Look.field, height: 34)
+    .modifier(Surface(shape: Capsule()))
+    .background(GeometryReader { g in Color.clear.preference(key: Beside.self, value: g.size) })
+  }
+  func typing(_ hint: String) -> some View {
     HStack(spacing: 6) {
-      TextField(status.busy ? "Say something new" : "Ask Offhand", text: $model.draft)
+      TextField(hint, text: $model.draft)
         .textFieldStyle(.plain).font(.system(size: 13)).onSubmit(model.submit)
       if status.busy && model.draft.isEmpty { round("stop.fill", "Stop", .red, model.stop) }
       else { round("arrow.up", "Send", model.draft.allSatisfy(\.isWhitespace) ? .gray.opacity(0.35) : .accentColor, model.submit) }
     }
-    .padding(.leading, 14).padding(.trailing, 5).frame(width: Look.field, height: 34)
-    .modifier(Surface(shape: Capsule()))
-    .background(GeometryReader { g in Color.clear.preference(key: Beside.self, value: g.size) })
   }
 
   func round(_ symbol: String, _ name: String, _ color: Color, _ action: @escaping () -> Void) -> some View {
@@ -396,6 +437,7 @@ final class Stage: NSHostingView<Corner> {
     model.press = { [unowned self] in press() }
     model.submit = { [unowned self] in submit() }
     model.stop = { [unowned self] in stop() }
+    model.answer = { [unowned self] words in waiting.append(Waiting(words: words, at: Date())); close() }
     anchor = place(savedPlace())
     fit(); look()
     NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { _ in MainActor.assumeIsolated { self.fit() } }   // so that a quick click arrives

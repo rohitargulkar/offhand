@@ -27,7 +27,7 @@ CLAUDE_BIN=${OFFHAND_CLAUDE:-${commands[claude]:-$HOME/.local/bin/claude}}
 CODEX_BIN=${OFFHAND_CODEX:-${commands[codex]:-/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex}}
 
 brain=${OFFHAND_BRAIN:-claude}   # claude | gpt
-source "$LIB/choice.zsh" && source "$LIB/memory.zsh" && source "$LIB/apps.zsh" && source "$LIB/setups.zsh" || exit 1
+source "$LIB/choice.zsh" && source "$LIB/memory.zsh" && source "$LIB/apps.zsh" && source "$LIB/setups.zsh" && source "$LIB/asking.zsh" || exit 1
 dry_run=0
 fake_screen=""
 case ${(L)${OFFHAND_BUBBLE:-1}} in 0|off|no|false) bubble=0 ;; *) bubble=1 ;; esac
@@ -87,6 +87,8 @@ Some simple commands work at once, without the AI: "scroll down", "again", "open
 "new tab", "zoom in" and "go back".
 /background on lets Offhand work in a window behind the others while you do something else (an experiment).
 /lock Robinhood or /lock robinhood.com: Offhand can't use that app or website any more ("never touch Robinhood" does the same).
+Before something risky that you didn't ask for, Offhand asks "Can I …?" here and in the bubble. Answer "yes" (this time), "always" (it never asks that again), or say
+what to do instead. /always shows what is allowed for good, and /always forget takes it back.
 /unlock takes it back, but only typed. /apps shows which apps it may use; /apps ask on makes it ask before it uses one for the first time.
 "When I say set up for calc, open Notes, Google Docs and my Calc folder": from then on, "set up for calc" opens them all at once. /setup shows them.
 /usage shows what this window has used of your plan so far, and /speed how long each kind of action takes. After 40 steps in one task, or 300 in one
@@ -202,6 +204,7 @@ mcp_env_pairs() {   # NAME=VALUE lines for the tool server's environment
   print -r -- "OFFHAND_STATE=$STATE"
   print -r -- "OFFHAND_TIMES=$STATE/times"   # for /speed
   print -r -- "OFFHAND_LOOK_FIRST=1"
+  can_ask_here && print -r -- "OFFHAND_ASK_HERE=1"   # questions appear here and in the bubble, see lib/asking.zsh
   [[ -z $fake_screen && -e $STATE/background ]] && print -r -- "OFFHAND_BACKGROUND=$LIB/background"   # /background on
   [[ -n ${OFFHAND_SHARE:-} ]] && print -r -- "OFFHAND_SHARE=$OFFHAND_SHARE"
   [[ -n ${OFFHAND_WORDS:-} ]] && print -r -- "OFFHAND_WORDS=$OFFHAND_WORDS"
@@ -626,6 +629,7 @@ next_task() {   # waits for a typed line or a spoken task; sets REPLY and SPOKEN
       print -r -- "🎤 $REPLY"
       return 0
     fi
+    if (( $#EARLIER )); then REPLY=$EARLIER[1] PICKED=$EPOCHREALTIME BY_FILE=0; EARLIER[1]=(); return 0; fi   # typed during a task, before it asked something
     GOES_ON=""
     [[ -e $RUN/busy ]] && rm -f "$RUN/busy"   # it was no task after all, such as "effort high"
     release_work
@@ -644,6 +648,7 @@ next_task() {   # waits for a typed line or a spoken task; sets REPLY and SPOKEN
 drop_typed() {   # after a stop: what was typed during the task must not start by itself
   drop_older
   HANDLED=$EPOCHREALTIME   # what you type from here on is new
+  EARLIER=()
   local settings="" part dropped=""
   if [[ -t 0 ]]; then
     settings=$(stty -g) && stty -icanon min 0 time 0 || return 0   # hand over half a line too
@@ -695,7 +700,7 @@ run_task() {
 
   /usr/bin/osascript -l JavaScript "$LIB/watcher.js" "$RUN/STOP" $$ "$RUN/halted" $goes < /dev/null &
   watcher=$!
-  rm -f "$RUN/usage" "$RUN/answer" "$RUN/explained" "$RUN/phase" "$RUN/mark" "$RUN/marked" "$RUN/hold"
+  rm -f "$RUN/usage" "$RUN/answer" "$RUN/explained" "$RUN/phase" "$RUN/mark" "$RUN/marked" "$RUN/hold" "$RUN/question" "$RUN/reply"
   [[ $task == "(This is my spoken answer"* ]] || rm -f "$RUN/said-yes"   # that yes was only for the question
   local fresh=$FRESH_DURING ; (( ${#TALK} < 30000 && ! STAY )) || fresh=""   # as in start_afresh
   MAY_CHANGE=1; rm -f "$RUN/request"
@@ -713,7 +718,8 @@ run_task() {
   fi
 
   while kill -0 $BRAIN_PID 2>/dev/null; do
-    if [[ ! -e $RUN/STOP && -s $RUN/voice-task ]]; then   # you said something during the task
+    if answer_here; then :   # it has asked you something, and waits
+    elif [[ ! -e $RUN/STOP && -s $RUN/voice-task ]]; then   # you said something during the task
       if means_stop "$(<"$RUN/voice-task")"; then
         print -r -- "you said \"$(<"$RUN/voice-task")\"" > "$RUN/STOP"   # from here on like the emergency stop
         rm -f "$RUN/voice-task"
@@ -741,6 +747,7 @@ run_task() {
   rc=$?
   BRAIN_PID="" MAY_CHANGE=0
   stop_tools
+  rm -f "$RUN/question" "$RUN/reply"; ASKED_NOW=""   # tools that were ended while they waited can't take it back themselves
   wait $printer 2>/dev/null
   kill $watcher 2>/dev/null
   wait $watcher 2>/dev/null
@@ -1137,6 +1144,7 @@ repl() {
       /usage) show_usage; continue ;;
       /speed) show_speed; continue ;;
       /background*) (( SPOKEN )) || set_background "${line#*[bB]ackground}"; continue ;;
+      /always*) (( SPOKEN )) || set_always "${line#*[aA]lways}"; continue ;;
       /apps*) (( SPOKEN )) || set_apps "${line#*[aA]pps}"; continue ;;
       /unlock*) (( SPOKEN )) || unlock_it "${line#*[uU]nlock}"; continue ;;
       /lock*) (( SPOKEN )) || { lock_it "${line#*[lL]ock}" && NOTE+=$LOCKED_NOTE; }; continue ;;

@@ -214,6 +214,14 @@ hands_free_off_part() (
   do_ press; do_ release; check "from then on, Cmd+Comma opens the box" '(( $(seen "opened \(press\)") == 1 ))'
   do_ esc; leave hands_free_off
 )
+question_part() (   # hands-free, while Offhand waits with a question: your next words are the answer
+  ears=$T/ears; box question; on press; print $launcher > "$R/busy"; print -r -- "2026-01-01T00:00:00Z ASK x" > "$R/actions.log"
+  printf 'check\tsending in Mail\nCan I click “Send”?\n' > "$R/question"; sleep 0.3; check "the sign says that you can just say it" '(( $(seen "sign: .*asking you something. Just say it") >= 1 ))'
+  hears prompt "Yes." 0.3; check "a spoken answer arrives at once, although a task is running" '[[ "$(<"$R/voice-task")" == "Yes." ]] && (( $(seen "hands-free: an answer of 4") == 1 ))'; rm -f "$R/voice-task"
+  printf 'careful\t\nCan I click “Pay”?\n' > "$R/question"; sleep 0.3; hears prompt "Yes." 0.4; check "but not about money: that could be anybody in the room" '[[ ! -e $R/voice-task ]] && (( $(seen "not sent, a question is open") == 1 && $(seen "sign: .*hold your talk key") >= 1 ))'
+  do_ hold 0.3; do_ "say yes" 0.2; do_ "let go" 0.3; check "with the talk key it is certain that it was you" '[[ "$(<"$R/voice-task")" == yes ]]'; rm -f "$R/voice-task" "$R/question" "$R/busy"
+  leave question
+)
 stop_listening_part() (   # finding 13 of the review of 26 December 2026: "Stop Listening" in the button's menu
   ears=$T/ears; box stop_listening
   do_ hold 0.3; do_ "say do not send this" 0.2; do_ "talk off" 0.3; check "while you hold a key to talk: it ends that, and sends nothing" '(( $(seen "^[^ ]+ cancelled: Stop Listening") == 1 )) && [[ ! -e $R/voice-task && ! -e $D/listening ]]'
@@ -352,7 +360,7 @@ in_use_part() (   # another app, such as a call, uses the microphone when hands-
   leave in_use
 )
 
-parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off stop_listening hands_free_stop press task two_windows unclear in_use fresh beside) expected=157
+parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off question stop_listening hands_free_stop press task two_windows unclear in_use fresh beside) expected=162
 slow_parts=(late_0 late_2 late_5 late_10 no_answer stuck)   # one after the other, these would take minutes
 for part in $wanted; do (( ${parts[(Ie)$part]} || ${slow_parts[(Ie)$part]} )) || { print -u2 "listen-box-test: there is no part $part. There are: $parts $slow_parts"; exit 2; }; done
 (( $#wanted )) && { parts=(${parts:*wanted}) slow_parts=(${slow_parts:*wanted}) expected=0; }
