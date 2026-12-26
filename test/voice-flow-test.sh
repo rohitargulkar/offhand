@@ -239,6 +239,10 @@ stopping_part() (   # stopping by voice, in the window and with the emergency st
   within 6 'free'; types "/new"; types "fresh start"
   check "but what was typed during the task doesn't" 6 'shows "What you typed during the task was dropped." && [[ $(tail -n 2 "$D/tasks") == "$STOPPED Now the news."$'\''\n'\''"fresh start" ]]'
   check "/new starts a conversation without the old one" 1 '! grep -qx talk-1 "$D/args"'
+  within 6 free; types "hello again"; within 6 '[[ $(last_task) == *"hello again" ]] && free && [[ $(bubble | tail -n 1) == "end ✅ All done." ]]'
+  says "Stop."; check "\"stop\" after a task ends the answer that is still being shown" 3 '[[ $(bubble | tail -n 1) == "end ■ Stopped." ]]'
+  types "and hello"; within 6 '[[ $(last_task) == *"and hello" ]] && free && [[ $(bubble | tail -n 1) == "end ✅ All done." ]]'; halts "you said \"stop\""
+  check "so does a stop that only the listener or the watcher has noticed" 3 '[[ $(bubble | tail -n 1) == "end ■ Stopped." ]]'
 )
 
 halts() { local -i ms="EPOCHREALTIME * 1000 + ${2:-0}"; print -r -- "$ms $1" > "$RUN/halted"; }   # what the listening box and the watcher do
@@ -544,7 +548,7 @@ early_part() (   # the AI's program starts when you begin to speak, and waits fo
   types ""; says "stop"; within 6 free; speak; within 3 waiting; types "/quit"; check "closing Offhand ends one that is still waiting" 5 'gone $WINDOW && ! waiting && ! pgrep -f "$D/state" > /dev/null'
 )
 
-parts=(early spoken talking stopping just_before button_stop asking listens restart limits afresh questions quick hands_free listening ends typed piped one_task two_windows leaving) expected=157
+parts=(early spoken talking stopping just_before button_stop asking listens restart limits afresh questions quick hands_free listening ends typed piped one_task two_windows leaving) expected=159
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   slot; [[ $part == leaving ]] && wait   # that part starts up to 3 windows by itself

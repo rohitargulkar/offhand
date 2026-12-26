@@ -385,6 +385,17 @@ bubble() {   # bubble MODE TEXT: show TEXT there; MODE is live (stays up), end (
   print -r -- "$1"$'\n'"$2" > "$RUN/bubble.tmp" && mv -f "$RUN/bubble.tmp" "$RUN/bubble"
 }
 
+# A "stop" while no task runs means the answer that is still being shown, piece by piece. It used to go on, however often you said it (26 December).
+HALT_SEEN=""
+hush() {   # hush [now]: ends it, and shows that the stop was heard. Without "now": only if there has been a stop since the last look
+  local at="" shown=""
+  if [[ ${1:-} != now ]]; then
+    [[ -s $RUN/halted ]] && at=$(<"$RUN/halted"); [[ $at == "$HALT_SEEN" ]] && return 0
+    HALT_SEEN=$at
+    [[ -s $RUN/bubble ]] && shown=$(<"$RUN/bubble"); [[ $shown == *$'\n'"■"* ]] && return 0   # it says so already
+  fi
+  bubble end "■ Stopped."
+}
 start_bubble() {   # hands the words to the button, a bit at a time; it outlives Ctrl+C to show "Stopped"
   (( bubble )) || return 0
   ( trap '' INT HUP; exec /usr/bin/osascript -l JavaScript "$LIB/bubble.js" "$RUN/bubble" $$ ) \
@@ -656,7 +667,7 @@ next_task() {   # waits for a typed line or a spoken task; sets REPLY and SPOKEN
     release_work
     zselect -t 5 -r 0           # wait up to 0.05 s for a typed line (a half-typed one stays in the terminal)
     if (( $? == 1 )); then   # nothing yet
-      check_listener; open_ahead
+      check_listener; open_ahead; hush
       if time_to_update; then REPLY=/restart WHY_BACK=new PICKED=$EPOCHREALTIME BY_FILE=0; return 0; fi
       if you_are_speaking; then warm_up; WARM_AT=$SECONDS; elif [[ -n $WARM_PID ]] && (( SECONDS - WARM_AT > 45 )); then cool_down; fi
       continue
@@ -1212,7 +1223,7 @@ repl() {
     [[ ${(L)first} == /help ]] && word=/help
     if (( SPOKEN )); then
       word=$(bare_word "$line")   # Dictation may write "Quit."
-      means_stop "$line" && { say "${c_dim}Nothing is running.${c_off}"; continue; }
+      means_stop "$line" && { say "${c_dim}Nothing is running.${c_off}"; hush now; continue; }
     fi
     [[ -z $word ]] && continue
     means_restart "$word" && { do_restart "$WHY_BACK"; WHY_BACK=""; continue; }
