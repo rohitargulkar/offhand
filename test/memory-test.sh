@@ -23,7 +23,7 @@ again() { exec 3>&-; within 6 'gone $WINDOW'; rm -f "$D/in"; mkfifo "$D/in"; : >
 got() { [[ "$(<"$D/tasks")" == *"$1"* ]]; }
 
 words_part() (   # rules, secrets and words that point back, without starting anything
-  brain=claude; source "$F/lib/choice.zsh"; source "$F/lib/memory.zsh"
+  brain=claude; source "$F/lib/choice.zsh"; source "$F/lib/memory.zsh"; source "$F/lib/apps.zsh"
   rules() { same "rules in \"$1\"" "$(find_rules "$1")" "$2"; }
   rules "Never send anything without asking." "Never send anything without asking."
   rules "Open Mail. From now on, use Safari! Thanks." "From now on, use Safari!"
@@ -79,7 +79,7 @@ rules_part() (
   task "go on now"; check "and the AI hears so" 1 'got "(I have taken back this rule, so it no longer counts: \"From now on, use Safari.\")"'
   task "Rule: be quick."; says "Forget that rule."; within 3 'shows "Forgotten: Rule: be quick."'; says "Effort high."
   check "a setting right after it doesn't do it again" 3 'shows "effort: high (you chose this)" && [[ "$(<"$D/state/rules")" == "Never send anything." ]]'
-  print "Never from another window." >> "$D/state/rules"; task "Never use Safari."; check "rules from another window aren't lost" 1 '(( $(wc -l < "$D/state/rules") == 3 ))'
+  print "Never from another window." >> "$D/state/rules"; task "Never use Safari at night."; check "rules from another window aren't lost" 1 '(( $(wc -l < "$D/state/rules") == 3 ))'
   says "Forget the rule about safari."; within 3 '(( $(wc -l < "$D/state/rules") == 2 ))'; says "Forget the rule about another."; within 3 '(( $(wc -l < "$D/state/rules") == 1 ))'
   types "/new"; : > "$D/tasks"; task "something new"; check "/new keeps your rules" 1 'got "- Never send anything." && ! got Safari'
   says "What do you remember?"; check "\"what do you remember?\" shows them" 3 'shows "  📌 Never send anything." && shows "everything you said: 1 messages"'

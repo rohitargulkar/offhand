@@ -1,0 +1,74 @@
+# What to try in the new version (about 15 minutes)
+
+Right-click the round button, choose **Quit Offhand**, and start it again with `offhand`.
+
+First the comparison, if you have 5 minutes: [the otter search on the old and the new version](hand-tests-words.md). Then these.
+
+## 1. Pasting
+
+1. Copy a sentence of your own somewhere (Cmd+C).
+2. Type: `Open Notes, make a new note and write a shopping list with five things`
+3. The list should be right, with nothing of your own sentence in it. Then press Cmd+V somewhere: your sentence should still be there.
+
+## 2. The lock
+
+1. Type `/lock` and the name of your trading app or its website, for example `/lock robinhood.com`.
+2. Open it yourself, and type: `Click on the search field`. It should say that this is locked, and do nothing.
+3. `/apps` shows what is locked.
+
+## 3. Questions only when they matter
+
+1. Open a test note in Notes and type: `Delete this note`. It should do it without a question.
+2. Open another one and type: `Clean up my notes`. Before it deletes anything, it should ask. Type `no` and press Return.
+
+## 4. Does the background work on this Mac?
+
+Run this in Terminal. It opens a small window behind the others, and doesn't touch your mouse:
+
+```bash
+~/offhand-more/test/background-live-test.sh
+```
+
+If a line says FAIL, show it to Claude, and skip the rest.
+
+## 5. The background with a real app
+
+1. Type `/background on`. Open Notes, and then put another window in front of it.
+2. Type: `In the background, make a new note in Notes and write hello`
+3. Go on using your Mac meanwhile. Notes should stay behind, your mouse should stay yours, and the note should be there at the end.
+
+## 6. Speed
+
+After a few normal tasks, type `/speed`. "checking" and "doing" should be lower than before for clicks and typing.
+
+## 7. Sonnet instead of Opus
+
+1. Type `/model`. It should say **Sonnet 5.6** and **low**.
+2. Do a few of your usual tasks, best on real websites: the pretend Mac on which Sonnet was tested is tidier than those.
+3. If it gets stuck, it should say "🔁 Switching to Opus 5.6" by itself, and go on.
+4. Is something worse than before? Type `/model opus` and give the same task again. Then tell Claude which task it was.
+
+## 8. A message to the right person
+
+Take somebody who doesn't mind a test message. Your own number works, too.
+
+1. Open Messages, and click on the chat of **somebody else**.
+2. Type: `Text NAME that this is a test`. It should open the right chat first, and only then send.
+3. Click on the chat of somebody else again, and type: `Tell NAME it worked`. It should go to NAME, and not to the chat that is open.
+
+## 9. Short jobs in one go
+
+Such a job is one line with 📋 in the Offhand window, for example `📋 open Notes, press cmd+n, type "Milk"`.
+
+1. `Make a new note that says milk, eggs and bread`. It should be a new note, with all three in it.
+2. `Put lunch with Kim tomorrow at 1 in my calendar`. Check the day and the time. Then: `Delete that lunch`.
+3. `Solve 4*8 in calculator`, twice in a row. The second time shouldn't take longer, although the old result is still there.
+4. With two people who don't mind: `Text NAME and NAME that this is a test`. Each of them should get it once.
+
+## If something is worse than before
+
+This brings the old version back. Quit Offhand and start it again afterwards:
+
+```bash
+ln -sfn ~/offhand-faster/offhand ~/.local/bin/offhand
+```

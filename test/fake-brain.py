@@ -116,6 +116,12 @@ elif "stuck" in task:
     do("no_such_tool", "nonsense")
     time.sleep(1)
     scroll(3)
+elif "jammed" in task:
+    for _ in range(3):
+        do("no_such_tool", "nonsense")
+        scroll(1)
+    time.sleep(1)
+    scroll(3)
 elif "endless" in task:
     scroll(30)
 elif "lazy" in task:

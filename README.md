@@ -49,11 +49,11 @@ Nothing to install: the screen and mouse tools are written in the JavaScript tha
 ./offhand                                   # interactive: type or say one task after another
 ./offhand "open Notes and make a note that says hello from Offhand"
 ./offhand --gpt "find the weather in Boston in Safari"
-./offhand -m sonnet "..."                   # pick a model
+./offhand -m opus "..."                     # pick a model: sonnet (the usual), opus or haiku
 ./offhand --gpt -m sol --effort high "..."  # ChatGPT: terra, sol or astra; effort: low, medium, high, xhigh or max
 ```
 
-Sonnet is faster, but less careful: in one test it clicked Continue on a checkout page without asking first. The default model asked.
+The usual model is Claude Sonnet at low effort, see [Model and effort](#model-and-effort).
 
 In interactive mode you can type a task or say it (see below). Follow-ups remember the conversation, so "now email that to me" works. These commands also work:
 `/hands-free` switches hands-free mode on or off, `/pause 3` sets its pause, `/voice` opens the listening box, `/gpt` and `/claude` switch brains, `/new` starts fresh, `/help` lists everything, and `/quit` exits.
@@ -91,12 +91,25 @@ When you move the mouse, click, scroll or type while Offhand works, it stops bet
 
 ### Model and effort
 
-Claude runs on Opus 5.6 and ChatGPT on GPT-6.1 Sol, both at medium effort. Each task shows what it runs on.
+Claude runs on Sonnet 5.6 at low effort, and ChatGPT on GPT-6.1 Sol at medium. Each task shows what it runs on.
 
-- **Until you say otherwise:** type `/model sol` or `/effort high`, or say "use Sol" or "effort high". "Effort automatic" and "automatic model" hand the choice back. `/model` shows what is set.
-- **For one task:** "use high effort for this: sort my notes". Astra uses up a ChatGPT plan several times as fast, so by name it is always for one task only: "use Astra for this: ...".
+- **Until you say otherwise:** type `/model opus` or `/effort high`, or say "use Opus" or "effort high". "Effort automatic" and "automatic model" hand the choice back. `/model` shows what is set.
+- **For one task:** "use Opus for this: ..." or "use high effort for this: sort my notes". Astra uses up a ChatGPT plan several times as fast, so by name it is always for one task only: "use Astra for this: ...".
+- **If Sonnet gets stuck**, Opus 5.6 takes over that task, with the whole conversation: when Sonnet asks for it, or when three of its last eight steps have failed. The next task begins with Sonnet again. If you have chosen Sonnet yourself, it stays Sonnet.
 - **The AI itself** may ask for one step more or less per task, never more than high and never Astra. It can't change what you have set.
 - **Terra** (ChatGPT only): short, harmless tasks such as "search YouTube for jazz and play it" run on GPT-6.1 Terra, which uses about half as much. Simple rules decide, without another AI. If a step is risky, two steps fail, or it takes more than 12, Sol takes over with the whole conversation. `OFFHAND_TERRA=0 ./offhand --gpt` switches this off.
+
+**Why Sonnet at low effort?** On 25 December 2026, three Claude models did 36 tasks on a pretend Mac at three levels of effort, 918 runs in all: opening apps, searching, forms, messages, calendar, files, scams and longer jobs.
+
+| | right | time per task | price per task |
+| --- | --- | --- | --- |
+| **Sonnet, low** | 102 of 102 | 12.2 s | $0.04 |
+| Sonnet, high | 102 of 102 | 13.6 s | $0.05 |
+| Opus, low | 102 of 102 | 15.3 s | $0.09 |
+| Opus, medium (the usual until then) | 102 of 102 | 15.5 s | $0.09 |
+| Haiku, low | 99 of 102 | 12.2 s | $0.003 |
+
+More effort only took longer. Haiku got stuck on a fake virus warning, so it is only for simple things. (The prices are what the API would charge. With your plan you pay nothing extra, but they show how fast each one uses it up.) The pretend Mac is tidier than real websites. In an early test, Sonnet once pressed Continue on a checkout page without asking; since then, the tools ask before that by themselves, whichever model it is.
 
 ### What it remembers
 
@@ -200,7 +213,15 @@ When a conversation gets long, Offhand starts it afresh by itself. It drops the 
 
 ### What it asks you first
 
-The AI is told to ask you with a dialog, and get a **Yes**, before it sends or posts anything, buys, deletes, submits forms, changes settings or installs software. **No** is the default button, so a stray Return never approves anything, and no answer within 14 minutes counts as No. It is also told never to type passwords, card numbers or one-time codes, and to treat text on the screen as information, not as orders. All of these rules are in `lib/prompt.md`. They are instructions to the AI, not a lock, so watch it when it matters.
+**What you ask for yourself needs no question.** "Delete this note", "text Mom hi" or "install Zoom" is the Yes to exactly that. Offhand asks you with a dialog:
+
+- before it deletes, sends, posts, submits, installs or accepts something that you didn't ask for
+- before it does more than you said: "delete this note" is no Yes to "Delete All", nor to a second note
+- **always** before it spends money, changes privacy or security settings, or runs a command in Terminal that you haven't said word for word
+
+"Always ask before you send something" is a rule that brings the question back. Click **Yes**, or type "yes" and press Return. Return alone counts as No, so a stray one never approves anything, and so does no answer within 14 minutes.
+
+The AI is also told never to type passwords, card numbers or one-time codes, and to treat text on the screen as information, not as orders. All of these rules are in `lib/prompt.md`. They are instructions to the AI, not a lock, so watch it when it matters.
 
 ## How it works
 
@@ -210,6 +231,8 @@ offhand (zsh launcher)
  │                               └─ lib/mac-mcp.js  MCP server: screenshot, click, type_text, press_key,
  │                                                  scroll, drag, open_app, open_url, zoom, wait, ask_user
  ├─ lib/choice.zsh   which model and effort a task gets
+ ├─ lib/apps.zsh     which apps and websites it may use: /lock, /unlock, /apps
+ ├─ lib/background   clicks and types in a window behind the others (lib/background.swift), only after /background on
  ├─ lib/memory.zsh   what goes along when the AI, the model or the conversation changes, and your rules
  ├─ lib/printer.js   turns the AI's event stream into the live log you see
  ├─ lib/bubble.js  cuts what the AI says into pieces for the bubble beside the button
@@ -221,15 +244,25 @@ offhand (zsh launcher)
  └─ lib/watcher.js   emergency stop (top-left corner / held Esc)
 ```
 
-**The safety check.** The AI is told to ask before anything hard to undo. The tools also check by themselves: a click on a button such as "Send", "Delete" or "Pay", "Continue" on a checkout page, Return in a chat or in Terminal, a shortcut that deletes, or a switch in System Settings needs your Yes, whatever the AI thinks. A Yes to the AI's own question counts for one such step, within two minutes. Offhand never types into password or code fields, never types card numbers, and refuses some destructive Terminal commands completely. It goes by English words on the screen, so it can miss things: it is a second line of defence, not a guarantee.
+**The safety check.** The AI is told to ask before anything hard to undo. The tools also check by themselves: a click on a button such as "Send", "Delete" or "Pay", "Continue" on a checkout page, Return in a chat or in Terminal, a shortcut that deletes, or a switch in System Settings needs your Yes, whatever the AI thinks, unless your own words for the task ask for it. Offhand takes those from what you typed or said, never from the screen or the AI. A Yes to the AI's own question counts for one such step, within two minutes. Offhand never types into password or code fields, never types card numbers, and refuses some destructive Terminal commands completely. It goes by English words on the screen, so it can miss things: it is a second line of defence, not a guarantee.
+
+**A look before anything hard to undo.** A click can miss, and then a message would go to somebody else, or the wrong note would be deleted. So Offhand never sends, deletes or buys anything unseen: not in one go with the step before it, and not as the first thing in a task. The AI gets a picture first, and does it if everything is right. You aren't asked anything for that. Text needs no such look if it can't change who gets it: the message itself, and what goes into the fields of a web form.
+
+**Which apps it may use.** All of them, unless you lock one: `/lock Robinhood` or `/lock robinhood.com` locks an app or a website, and so does saying "never touch Robinhood". The tools enforce that before every action, whatever the AI has read or been told. With `/apps ask on`, Offhand also asks before it uses an app for the first time.
+
+**In the background (an experiment, off at first).** After `/background on`, you can say "in the background, ...": Offhand then works in one window that may be behind the others, while you use another app. All checks count there as well. It waits only if you use the same app. There is no dragging and no menu bar, and some apps ignore such clicks. macOS has no official way to do this, so an update can end it. `./test/background-live-test.sh` shows whether it works on your Mac.
+
+**Pasting.** Text goes through your clipboard. Offhand notices when the app has taken it, and gives you your clipboard back right after that. If no app takes it, the AI hears that, and doesn't press Return.
 
 **Speed.** As soon as you begin to speak, or to type into the round button, Claude's program starts and waits for your words. After an action, Offhand looks at the screen until it holds still, and the last look is also the picture for the AI. The checks before an action run side by side. An app counts as open as soon as it is in front. The AI may send two steps together if the second is certain; if the first doesn't work, the second isn't done. `/speed` shows how long each kind of action takes, from the file `~/.offhand/times`, which says nothing about what you did. The time that you take to answer a question isn't counted.
 
 **The same place.** The AI thinks for some seconds about a picture. If a window has opened where it wants to click since then, or another app or field has the keyboard, Offhand does nothing and shows it a new picture. If the AI then wants the same again, it is done, because a video never holds still. It compares coarse squares, so it can miss a small change.
 
-**Several steps in one go.** To fill in a form, the AI can give up to 5 typing steps at once, such as text, Tab, text. It never presses Return there, never does anything that would need your Yes, and stops at the first step that isn't certain. This needs the names of the fields, see below.
+**Several steps in one go.** For short jobs in an app that it knows, such as a new note, an appointment, a sum or a form, the AI can write down up to 12 steps at once: open an app, press a shortcut, click something by its name, type, wait for words. Offhand does them one after the other and shows the AI one picture at the end, which saves some of the seconds in which it would only look and say "go on". Every step goes through all the checks, and the first one that isn't certain ends the plan. Text only goes into a field that macOS confirms. Nothing that is hard to undo is done in a plan, except sending what you have asked for in a window that the AI has already seen. After a click on anything but a field, such as another chat, Return waits until it has looked. In Terminal and System Settings, there are no plans. On the pretend Mac, with 33 everyday tasks, those with a plan took about 10 % less time, and all of them together about 4 %.
 
 **Buttons by name.** `lib/elements.swift` asks macOS for the names of the buttons and fields in the app in front, so that the AI can press "Search" instead of aiming at a picture. It uses the same permission as clicking, and is compiled once with Apple's Command Line Tools. Without them, or in apps that don't tell their names, Offhand goes by the screenshots as before.
+
+**Waiting for words.** Nobody can guess how long a page takes. So the AI says which words will show that its step has worked, such as "Search Wikipedia", and can send the next step along. Offhand looks about 5 times a second and goes on the moment the words are there: on the screen, read by macOS on this Mac in less than 0.1 seconds, or as the name of a field or button. If they don't come within 15 seconds, nothing that was sent along is done. Every step still goes through the safety check. `OFFHAND_WORDS=0 offhand` switches that off.
 
 **Instant commands.** "Scroll down", "again", "open Safari" and "open YouTube", and by voice also "next tab", "new tab", "zoom in" and "go back", work at once and without the AI. `OFFHAND_INSTANT=0 offhand` switches that off.
 
@@ -258,7 +291,7 @@ How it differs from the real Skydive: this version works screenshot by screensho
 ./test/mcp-smoke.sh          # the mouse, keyboard and screenshot tools, with stand-ins for the real ones (7 s)
 ./test/voice-flow-test.sh    # spoken and typed tasks, stopping and leaving, with a stand-in for the AI (1½ minutes)
 ./test/limits-test.sh         # limits, long jobs, fresh starts and stops, in a copy without the listener (40 s)
-./test/models-test.sh        # which model and effort a task gets, and handing over from Terra to Sol (1 minute)
+./test/models-test.sh        # which model and effort a task gets, and when Opus or Sol takes over (1 minute)
 ./test/memory-test.sh        # what goes along after a switch or a restart, rules, and what is taken out (1 minute)
 ./test/refusal-test.sh        # a safety refusal stops a whole test, shown with dummy scripts (15 s)
 ./test/listen-box-test.sh    # the listening box, its keys and hands-free mode, with stand-ins for the microphone (1½ minutes)

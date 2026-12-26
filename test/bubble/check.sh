@@ -11,7 +11,7 @@ rm -rf "$out"; mkdir -p "$out/app copy" || exit 1
 cp -p "$1/offhand" "$out/app copy/" && cp -Rp "$1/lib" "$out/app copy/" || exit 1
 perl "$here/log-it.pl" "$out/app copy/lib/bubble.js" || { print "FAIL  couldn't prepare the bubble"; exit 1; }
 # What the launcher puts up at the start of each task. Until it has the new bubble, it takes the old one down.
-start="live 👋 On it… Opus 5.6 · medium"
+start="live 👋 On it… Sonnet 5.6 · low"
 grep -qF 'bubble live "👋 On it… $(now_label)"' "$1/offhand" || { start=hide; print 'note: this launcher starts a task with "hide", not with "👋 On it…"'; }
 
 last=(); grep -qF '(( interactive )) && bubble hide' "$1/offhand" && last=(hide)   # the newer launcher takes the bubble down when you leave

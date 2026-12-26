@@ -16,7 +16,7 @@ trap 'rm -rf "$T"' EXIT
 source "$F/test/refuse.zsh" && (( $+functions[refuse] )) || exit 2
 
 A="$T/a copy"
-mkdir -p "$A/lib" && cp -p "$F/offhand" "$A/" && cp -p "$F"/lib/{mac-mcp.js,printer.js,watcher.js,prompt.md,choice.zsh,memory.zsh} "$A/lib/" || exit 1
+mkdir -p "$A/lib" && cp -p "$F/offhand" "$A/" && cp -p "$F"/lib/{mac-mcp.js,printer.js,watcher.js,prompt.md,choice.zsh,{memory,apps}.zsh} "$A/lib/" || exit 1
 from="$F/test/voice-flow-test.sh"
 piece() { local s=$(sed -n "$1" "$from"); [[ -n $s ]] || refuse "voice-flow-test.sh has changed: $1"; print -r -- "$s"; }
 piece '/bubble.js" <<.EOF.$/,/^EOF$/p' | sed '1d;$d' > "$A/lib/bubble.js"
@@ -162,7 +162,34 @@ voice_hint_part() (   # the tools know whether anybody listens in this window
   check "and the first click needs a look at the screen" 1 'grep -q OFFHAND_LOOK_FIRST "$D/args"'
 )
 
-parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint) expected=82
+locks_part() (   # /lock, /unlock and /apps, and the same by voice
+  mkdir -p "$T/apps2/Notes.app" "$T/apps2/Google Chrome.app" "$T/apps2/Robinhood.app"; export OFFHAND_APPS=$T/apps2; open_window locks; local F="$D/state/apps"
+  types "/lock robinhood"; check "/lock takes an app that is installed" 4 'shows "Locked: Robinhood" && grep -qx "no app Robinhood" "$F"'
+  types "/lock https://www.Coinbase.com/buy"; check "and a website by its address" 4 'grep -qx "no site coinbase.com" "$F"'
+  says "Never touch Chrome."; check "\"never touch Chrome\" locks it, and leaves no rule that would stay behind" 4 'grep -qx "no app Google Chrome" "$F" && ! grep -qs "Never touch Chrome" "$D/state/rules" && (( $(tasks) == 0 )) && free'
+  types "hello there"; check "the AI hears about it with the next task" 6 '[[ $(last_task) == *"hello there" ]] && grep -q "can.t use them: .*Robinhood.*coinbase.com" "$D/tasks" && free'
+  print -r -- "Never send anything." > "$D/state/rules"; says "Forget that rule."; check "\"forget that rule\" after a lock doesn't delete another rule instead" 4 'shows "Google Chrome is locked, which is more than a rule" && [[ "$(<"$D/state/rules")" == "Never send anything." ]] && grep -qx "no app Google Chrome" "$F" && free'
+  says "Forget the rule about Chrome."; check "\"forget the rule about Chrome\" says how to unlock it" 4 '(( $(grep -c "Google Chrome is locked, which is more" "$D/out") == 2 )) && grep -qx "no app Google Chrome" "$F" && free'
+  says "Forget everything."; check "\"forget everything\" keeps the locks, and says so" 6 'shows "Still locked: Robinhood, Google Chrome, coinbase.com" && [[ ! -e $D/state/rules ]] && grep -qx "no app Google Chrome" "$F" && free'
+  says "Unlock Chrome."; check "a voice can't take a lock away" 4 'shows "Only you can unlock that" && grep -qx "no app Google Chrome" "$F" && free'
+  types "/unlock chrome"; check "typing can" 4 'shows "Unlocked: Google Chrome" && ! grep -q Chrome "$F"'
+  types "lock the door in the game"; check "\"lock the door\" is a task like any other" 6 '[[ $(last_task) == *"lock the door in the game" ]] && free'
+  types "never use exclamation marks"; check "and so is a rule about something else" 6 '[[ $(last_task) == *"never use exclamation marks" ]] && ! grep -q exclam "$F" && free'
+  types "/apps"; check "no app needs a question, and /apps shows what is locked" 4 'shows "without asking" && shows "🔒 coinbase.com"'
+  types "/apps ask on"; check "/apps ask on brings the questions back" 4 'grep -qx "ask on" "$F" && shows "asks before it uses any other app"'
+  types "/apps ask off"; check "and /apps ask off ends them" 4 '! grep -q "ask o" "$F" && (( $(grep -c "without asking" "$D/out") == 2 ))'
+)
+
+own_words_part() (   # what you say yourself needs no question. So the tools get your own words, and only those of this task
+  open_window own_words; words() { local f=("$D"/state/run.*/asked(N)); [[ -n $f ]] && print -r -- "$(<$f[1])"; }
+  types "delete this note"; check "the tools get your own words" 6 '[[ "$(words)" == "delete this note" ]] && grep -q "OFFHAND_ASKED_FILE" "$D/args" && free'
+  check "and know which app Offhand itself runs in" 1 'grep -qE "\"OFFHAND_OWN_APP\":\"[0-9]{2,}\"" "$D/args"'
+  print "delete 1" > "$(print "$D"/state/run.*(N))/asked-done"
+  types "open safari and look at the news"; check "with the next task, those of the last one are gone" 6 '[[ "$(words)" == "open safari and look at the news" ]] && [[ -z "$(print "$D"/state/run.*/asked-done(N))" ]] && free'
+  types "wait for it"; within 6 '[[ $(last_task) == *"wait for it" ]] && ! free'; says "And delete the old one."
+  check "what you say during a task is added" 6 '[[ "$(words)" == "wait for it"$'"'\\n'"'"And delete the old one." ]]'; within 6 free
+)
+parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words) expected=100
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"
