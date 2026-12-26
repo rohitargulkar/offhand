@@ -125,7 +125,6 @@ struct Mark: Codable, Equatable {
   @Published var open = false
   @Published var draft = ""
   @Published var over = false
-  @Published var breath = false
   @Published var right = false                       // the button is near the left edge: the text goes to its right
   @Published var top = false                         // and near the top edge: the text grows downwards
   var beside = CGSize.zero                           // not published: nothing is drawn because of it
@@ -182,7 +181,7 @@ struct Corner: View {
       .id(status.mood).transition(.opacity)
       .frame(width: Look.size, height: Look.size)
       .modifier(Surface(shape: Circle()))
-      .overlay { if status.mood == .listening { Circle().stroke(Color.accentColor.opacity(model.breath ? 0.15 : 0.7), lineWidth: 2) } }
+      .overlay { if status.mood == .listening { Circle().stroke(Color.accentColor.opacity(0.6), lineWidth: 2) } }
       .scaleEffect(model.over ? 1.05 : 1)
       .contentShape(Circle())
       #if JITTER
@@ -503,7 +502,7 @@ final class Stage: NSHostingView<Corner> {
       if next.mood != old.mood { since = Date() }
       if appears && !still { withAnimation(.easeInOut(duration: 0.15)) { model.status = next } } else { model.status = next }
     }
-    if model.status.mood == .listening && !still && ticks % 12 == 0 { withAnimation(.easeInOut(duration: 1.1)) { model.breath.toggle() } }
+    // The ring while it listens stands still. It used to breathe, and that kept a whole processor core busy, all the time that hands-free mode is on.
     fit()
   }
 
