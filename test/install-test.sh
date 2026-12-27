@@ -10,7 +10,7 @@ shows() { grep -qF -- "$1" "$D/out"; }
 
 # The folder that somebody has unzipped: what share/pack.sh takes, from this folder as it is now
 UNZIPPED="$T/Downloads/Offhand"; mkdir -p "$UNZIPPED/docs"
-cp -Rp "$F"/{offhand,install.sh,uninstall.sh,lib,README.md,THIRD-PARTY.md} "$UNZIPPED/" && cp "$F"/docs/{interface.md,hand.svg} "$UNZIPPED/docs/" && print "1.0 (test)" > "$UNZIPPED/VERSION" || exit 1
+cp -Rp "$F"/{offhand,install.sh,uninstall.sh,lib,README.md,THIRD-PARTY.md,LICENSE} "$UNZIPPED/" && cp "$F"/docs/{interface.md,hand.svg} "$UNZIPPED/docs/" && print "1.0 (test)" > "$UNZIPPED/VERSION" || exit 1
 
 new_mac() {   # new_mac NAME CLAUDE GPT: an empty home folder, and an AI that is: yes, no (not signed in), old or missing
   D=$T/$1; mkdir -p "$D/home" "$D/bin"; export HOME=$D/home D; unset OFFHAND_STATE OFFHAND_BRAIN OFFHAND_MODEL ANTHROPIC_API_KEY OFFHAND_USE_API_KEY
@@ -40,7 +40,7 @@ fresh_part() (
   cp -Rp "$UNZIPPED" "$D/Offhand"; UNZIPPED=$D/Offhand; xattr -rw com.apple.quarantine "0081;0;Safari;" "$UNZIPPED"
   installs y n; check "files that macOS has marked as downloaded aren't installed if you don't trust them" 0 '(( code == 1 )) && nothing_there'
   installs y y y n "" ""       # go on, trusted, the line for the command, don't listen, the two pages
-  check "on a new Mac with Claude, it installs in one go" 0 '(( code == 0 )) && shows "Offhand is installed." && [[ -x $(app)/offhand && -L $HOME/.local/bin/offhand ]]'
+  check "on a new Mac with Claude, it installs in one go" 0 '(( code == 0 )) && shows "Offhand is installed." && [[ -x $(app)/offhand && -s $(app)/LICENSE && -L $HOME/.local/bin/offhand ]]'
   check "the command starts it, and knows its version" 0 '[[ "$("$HOME/.local/bin/offhand" --version)" == "Offhand 1.0 (test)" ]]'
   check "all five parts are ready" 0 '() { (( $# == 5 )) } "$HOME"/.offhand/(elements|screen|background|button|ears)-<->-<->'
   check "it doesn't listen unless you want that" 0 '[[ -e $HOME/.offhand/starts-quiet ]]'
@@ -91,10 +91,10 @@ uninstall_part() (
   check "a source folder is never taken off" 0 '[[ ! -e $F/.git ]] || { "$F/offhand" --uninstall > "$D/out" 2>&1 <<< $'\''y\ny'\''; shows "nothing to undo" && [[ -e $F/offhand ]]; }'
 )
 pack_part() (
-  D=$T/pack; mkdir -p "$D/out-folder"; G=/Library/Developer/CommandLineTools/usr/bin/git; R=$D/repo; mkdir "$R"; cp -Rp "$F"/{offhand,install.sh,uninstall.sh,lib,README.md,THIRD-PARTY.md,docs,share,test} "$R/"
+  D=$T/pack; mkdir -p "$D/out-folder"; G=/Library/Developer/CommandLineTools/usr/bin/git; R=$D/repo; mkdir "$R"; cp -Rp "$F"/{offhand,install.sh,uninstall.sh,lib,README.md,THIRD-PARTY.md,LICENSE,docs,share,test} "$R/"
   cd "$R" && $G init -q && $G config user.name "Kim Testperson" && $G config user.email "kim.testperson@example.com" && $G add -A && $G commit -qm one || exit 1
   ./share/pack.sh "$D/out-folder" > "$D/out" 2>&1; check "the zip file is made" 0 '() { (( $# == 1 )) } "$D"/out-folder/Offhand-*.zip'
-  mkdir "$D/unzipped"; /usr/bin/unzip -q "$D"/out-folder/*.zip -d "$D/unzipped"; check "it has what is needed, and no tests or notes" 0 '[[ -x $D/unzipped/Offhand/install.sh && -x $D/unzipped/Offhand/offhand && -s "$D/unzipped/Offhand/START HERE.txt" && -s $D/unzipped/Offhand/VERSION && ! -e $D/unzipped/Offhand/test && ! -e $D/unzipped/Offhand/.git && ! -e $D/unzipped/Offhand/CONTRIBUTING.md ]] && () { (( $# == 2 )) } "$D"/unzipped/Offhand/docs/*'
+  mkdir "$D/unzipped"; /usr/bin/unzip -q "$D"/out-folder/*.zip -d "$D/unzipped"; check "it has what is needed, and no tests or notes" 0 '[[ -x $D/unzipped/Offhand/install.sh && -x $D/unzipped/Offhand/offhand && -s "$D/unzipped/Offhand/START HERE.txt" && -s $D/unzipped/Offhand/VERSION && -s $D/unzipped/Offhand/LICENSE && ! -e $D/unzipped/Offhand/test && ! -e $D/unzipped/Offhand/.git && ! -e $D/unzipped/Offhand/CONTRIBUTING.md ]] && () { (( $# == 2 )) } "$D"/unzipped/Offhand/docs/*'
   print "# by Kim Testperson" >> lib/words.zsh; ./share/pack.sh "$D/out-folder" > "$D/out" 2>&1; check "not with changes that aren't committed" 0 'shows "NOT made: there are changes"'
   $G commit -qam two; rm "$D"/out-folder/*.zip; ./share/pack.sh "$D/out-folder" > "$D/out" 2>&1; check "not with your name in it" 0 'shows "NOT made: \"Kim" && ! () { (( $# )) } "$D"/out-folder/*.zip'
   $G revert --no-edit HEAD > /dev/null; print '# mail me: somebody@gmail.com' >> lib/words.zsh; $G commit -qam three; ./share/pack.sh "$D/out-folder" > "$D/out" 2>&1; check "nor with a mail address" 0 'shows "something private seems to be in: lib/words.zsh"'

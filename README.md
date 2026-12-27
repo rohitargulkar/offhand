@@ -349,3 +349,7 @@ OFFHAND_AUTO_ANSWER=Yes ./offhand --dry-run --fake-screen /tmp/fake.png "click t
 ```
 
 In dry-run mode, actions are logged instead of performed, and the AI sees a fake checkout page instead of your screen. `--fake-screen` always switches dry-run mode on, because clicks would otherwise land on your real screen, and the names of your real files aren't listed then.
+
+## License
+
+MIT, see [LICENSE](LICENSE): you may use, change and pass on Offhand, for free, as long as the licence stays with it. It comes without any warranty. Parts and ideas from other projects, with their licences, are in [THIRD-PARTY.md](THIRD-PARTY.md).

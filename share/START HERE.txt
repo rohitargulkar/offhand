@@ -60,3 +60,8 @@ Remove it:       offhand --uninstall
 IF SOMETHING DOESN'T WORK
 
 Type   offhand --doctor   . It checks your account and the permissions, and says what is missing.
+
+
+MAY I PASS IT ON?
+
+Yes. You may use it, change it and give it to others, for free (MIT licence, see the file LICENSE). It comes without any warranty.
