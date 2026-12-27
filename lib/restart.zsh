@@ -57,7 +57,7 @@ do_restart() {   # do_restart WHY: only comes back if it can't
   local file talk=0 pid i
   sound_version || { say "${c_yellow}The version in Offhand's folder has an error, so this window stays as it is.${c_off}"; return 1; }
   if [[ -z $fake_screen ]]; then   # parts that have to be compiled first: while this window still works
-    for i in elements screen button ears; do [[ -x $LIB/$i ]] && OFFHAND_STATE=$STATE "$LIB/$i" --prepare < /dev/null > /dev/null 2>&1; done
+    for i in elements screen button voice ears; do [[ -x $LIB/$i ]] && OFFHAND_STATE=$STATE "$LIB/$i" --prepare < /dev/null > /dev/null 2>&1; done
   fi
   [[ -e $RUN/ears ]] && talk=1
   file=$(umask 077; mktemp "$STATE/restart.XXXXXX") || return 1

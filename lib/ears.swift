@@ -3,7 +3,7 @@
 //   ears --check                               say whether the speech model is here and the microphone is allowed
 //
 // lib/ears compiles and starts this. Hands-free mode talks to it, one command or event per line:
-//   commands  pause SECONDS, level BARS (what is quieter counts as background noise), working on|off (only while a task runs is a stop word special), mute on|off, quit.
+//   commands  ignore PID (that program is Offhand's own voice), speaking on|off (it speaks now, so a stop word is for it), pause SECONDS, level BARS (what is quieter counts as background noise), working on|off (only while a task runs is a stop word special), mute on|off, quit.
 //             The end of the input also means quit, so the microphone never stays on after Offhand is gone.
 //   events    ready, mic, loud, words, early (the prompt, if nothing more comes), prompt, stop, dropped, sound, problem, closed; a tab comes before the text.
 //
@@ -148,6 +148,7 @@ struct Background {
   }
 }
 
+var ownVoice: pid_t = -1      // lib/voice, which says Offhand's answers: lib/listen.js knows what it is saying
 /// Is another app playing sound? Asking needs no permission.
 func otherAppPlays() -> Bool {
   if let pretend = ENV["OFFHAND_EARS_SOUND"] { return access(pretend, F_OK) == 0 }
@@ -163,7 +164,7 @@ func otherAppPlays() -> Bool {
   guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &apps) == noErr else { return false }
   return apps.prefix(Int(size) / MemoryLayout<AudioObjectID>.size).contains { app in
     var plays: UInt32 = 0, pid: pid_t = 0
-    return read(app, kAudioProcessPropertyIsRunningOutput, &plays) && plays != 0 && read(app, kAudioProcessPropertyPID, &pid) && pid != getpid()
+    return read(app, kAudioProcessPropertyIsRunningOutput, &plays) && plays != 0 && read(app, kAudioProcessPropertyPID, &pid) && pid != getpid() && pid != ownVoice
   }
 }
 
@@ -438,7 +439,7 @@ final class Recogniser {
 actor Ears {
   private struct Phrase { var text: String, start: Double, end: Double, said: Double, sure: Double, cut: Bool }
 
-  private var pause: Double, level: Double, working = false, muted = false
+  private var pause: Double, level: Double, working = false, muted = false, speaking = false
   private var background = Background()
   private var now = 0.0                           // seconds of sound so far: the clock for everything here
   private var voiceFrom = -9.0, voiceTo = -9.0    // the latest stretch of sound that stands out
@@ -463,6 +464,9 @@ actor Ears {
     switch (words.first, words.last) {
     case ("pause", let seconds?): if let s = Double(seconds), s.isFinite { pause = min(max(s, 0.5), 10) }
     case ("level", let bars?): if let b = Double(bars), b.isFinite { level = min(max(b, 0), 15) }
+    case ("ignore", let program?): ownVoice = pid_t(program) ?? -1
+    case ("speaking", "on"): speaking = true
+    case ("speaking", "off"): speaking = false
     case ("working", "on"): working = true
     case ("working", "off"): working = false
     case ("mute", "on"): muted = true; await settle(); forget(); early = []
@@ -577,7 +581,7 @@ actor Ears {
       return events.send("dropped", "someone talked for five minutes without a pause")
     }
     if recogniser != nil {
-      if quiet >= PHRASE_GAP { await settle(); if let text = draft() { tellHow(current().text); events.send("early", text) } } else if working && quiet >= WORD_GAP && !peeked && voiceTo - voiceFrom < 3 {
+      if quiet >= PHRASE_GAP { await settle(); if let text = draft() { tellHow(current().text); events.send("early", text) } } else if (working || speaking) && quiet >= WORD_GAP && !peeked && voiceTo - voiceFrom < 3 {
         peeked = true; await peek()
       } else if now - newsAt >= (guess.isEmpty && phrases.isEmpty ? 15 : max(1.2, wait() - 1)) && now - voiceFrom >= 1.2 { return await endInNoise() }
     }
@@ -637,7 +641,7 @@ actor Ears {
       }
       sentences += parts; before = phrase
     }
-    guard working || stops > 0 else { return (sentences.joined(separator: " "), "", 0) }
+    guard working || speaking || stops > 0 else { return (sentences.joined(separator: " "), "", 0) }
     var kept: [String] = [], stop = "", count = 0
     for sentence in sentences {
       if let n = fits(stopAlone, sentence) {
@@ -653,7 +657,7 @@ actor Ears {
   private func lookForStop(_ found: (text: String, stop: String, stops: Int)) {
     guard found.stops > stops else { return }
     stops = found.stops; shown = ""
-    if working { events.send("stop", found.stop.trimmingCharacters(in: CharacterSet(charactersIn: " ,;:-"))) }
+    if working || speaking { events.send("stop", found.stop.trimmingCharacters(in: CharacterSet(charactersIn: " ,;:-"))) }
   }
 
   /// Report what's new in the words so far.

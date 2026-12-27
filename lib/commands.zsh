@@ -20,6 +20,8 @@ command_words() {   # command_words LINE: is it one of them? Then this sets COMM
     COMMAND="pause $v"
   elif [[ $s =~ '^(what|what is|what'\''s) (the |my )?(noise|noise level|noise filter)( (at|on|set to))?$' ]]; then COMMAND="noise"
   elif [[ $s =~ '^turn (on|off) background( mode)?$' || $s =~ '^turn background( mode)? (on|off)$' || $s =~ '^background mode (on|off)$' ]]; then COMMAND="background $([[ $s == *off* ]] && print off || print on)"
+  elif [[ $s =~ '^((please )?(talk|speak) to me( again)?|(say|speak) your answers( out loud| aloud)?|answer (me )?(out loud|aloud|with (a|your) voice)|(turn |switch )?(your |the )?voice on|(turn|switch) on (your |the )?voice)$' ]]; then COMMAND="speak on"
+  elif [[ $s =~ '^(stop (talking|speaking)( to me)?|(don'\''t|do not) (talk|speak)( to me)?( any more)?|be quiet|(turn |switch )?(your |the )?voice off|(turn|switch) off (your |the )?voice)$' ]]; then COMMAND="speak off"
   elif [[ $s =~ '^(always )?listen to (everything|everyone|all of it|every sentence)$' ]]; then COMMAND="listen always"
   elif [[ $s =~ '^(only listen|listen only) (to|for|when i say|if i say) (your name|the name|offhand|off hand)$' ]]; then COMMAND="listen name"
   elif [[ $s =~ '^listen (normally|as usual|like before)$' ]]; then COMMAND="listen smart"
@@ -37,6 +39,7 @@ do_command() {   # after command_words, for those without a slash. The bubble sa
     noise*) set_noise "$rest" && bubble end "🎚 Noise filter: $( (( $(noise_level) )) && print "$(noise_level) of 15" || print off)" || bubble end "The noise filter goes from 0 to 15. It is $(noise_level) now." ;;
     pause*) set_pause "$rest" && bubble end "⏱ Pause: $(pause_length)" || bubble end "The pause can be 0.5 to 10 seconds. It is $(pause_length) now." ;;
     background*) set_background "$rest" && bubble end "Background: $rest" ;;
+    speak*) set_speaks "$rest"; [[ $rest == off ]] && bubble end "🔇 I only show my answers now. “Talk to me” brings my voice back." || { bubble end "🔊 I say my answers now."; aloud "I say my answers now." } ;;
     listen*) set_listens "$rest"; case $rest in always) bubble end "👂 I listen to everything now." ;; name) bubble end "👂 I only react when you begin with “Offhand”." ;; *) bubble end "👂 I listen as usual." ;; esac ;;
     usage) show_usage; bubble end "$TASKS tasks and $STEPS steps in this window. The rest is in the Offhand window." ;;
     speed) show_speed; bubble end "The times are in the Offhand window." ;;

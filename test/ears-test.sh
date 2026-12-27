@@ -108,6 +108,7 @@ job hear fast1 1 3 '' scroll; job hear fast2 1 3 '' song2; job hear fast3 1 3 ''
 job hear slow1 1 3.5 '' opens; job hear slow2 1 6 '' downand
 job hear quick 1 4 'print pause 1' weather
 job hear stop 1 1.5 'print working on' stop
+job hear hush 1 2.5 'print speaking on' stop
 job hear instead 1 4.7 'print working on' instead
 job hear loud2 4 3.5 '' loud2
 job hear loud 4 3.5 '' loud
@@ -140,6 +141,7 @@ want='prompt:Yes./prompt:Undo that./prompt:Louder./dropped:only a filler word/';
 want='stop:Stop./'; is "while working, \"stop\" is reported, and isn't a prompt" stop
 end=$(/usr/bin/perl end.pl stop.wav)
 took=$(( $(at stop stop) - end )); check "it is reported within 0.7 seconds (measured: ${took[1,4]})" '(( took > 0 && took < 0.7 ))'
+want='stop:Stop./'; is "while Offhand itself is speaking, \"stop\" counts as well" hush
 want='stop:*top./stop:*top*/stop:*top./stop:Never mind./'; is "so are \"okay stop\", \"no no stop\", \"Offhand, stop\" and \"never mind\"" stops
 want='prompt:Open the page about bus stops./prompt:Don*t stop the music./'; is "\"bus stops\" and \"don't stop\" are normal words" normal
 want='stop:Stop*/prompt:Open Safari instead./'; is "what follows \"stop\" is the next prompt" instead

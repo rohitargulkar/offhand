@@ -102,8 +102,8 @@ ok "It is in ${APP/#$HOME/~}."
 [[ $brain == gpt ]] && print gpt > "$STATE/brain" || rm -f "$STATE/brain"
 if have_tools; then
   print -rn -- "  Getting its parts ready (about a minute) … "; bad=()
-  for part in elements screen background button ears; do ( [[ $part == ears && ${MACOS%%.*} -lt 26 ]] || OFFHAND_STATE=$STATE "$APP/lib/$part" --prepare < /dev/null > /dev/null 2>&1 ) & done; wait
-  for part in elements screen background button ears; do made=("$STATE"/$part-<->-<->); [[ -n $made || $part == ears && ${MACOS%%.*} -lt 26 ]] || bad+=($part); done
+  for part in elements screen background button voice ears; do ( [[ $part == ears && ${MACOS%%.*} -lt 26 ]] || OFFHAND_STATE=$STATE "$APP/lib/$part" --prepare < /dev/null > /dev/null 2>&1 ) & done; wait
+  for part in elements screen background button voice ears; do made=("$STATE"/$part-<->-<->); [[ -n $made || $part == ears && ${MACOS%%.*} -lt 26 ]] || bad+=($part); done
   if (( $#bad )); then say; note "These parts couldn't be made: $bad. Offhand works without them, but not as well. Updating macOS and Apple's tools may help."; else say "done."; fi
 fi
 link=$BIN/offhand

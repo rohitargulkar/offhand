@@ -216,7 +216,7 @@ var LONG = 'The quick brown fox jumps over the lazy dog, again and again \u{1F98
 function dryRunChecks() {
   return tools('in dry-run mode, no tool touches anything', function (mac) {
     mac.want(mac.inside.CFG.dryRun, 'OFFHAND_DRY_RUN is ignored');
-    var known = Object.keys(ACTIONS).concat('screenshot', 'zoom', 'wait', 'click_element', 'menu', 'list_elements', 'do_plan', 'quit_app', 'close_tabs', 'point', 'guide', 'find_files', 'open_file', 'move_files').sort().join(), has = mac.inside.TOOLS.map(function (t) { return t.name; }).sort().join();
+    var known = Object.keys(ACTIONS).concat('screenshot', 'zoom', 'wait', 'click_element', 'menu', 'list_elements', 'do_plan', 'quit_app', 'close_tabs', 'read_aloud', 'point', 'guide', 'find_files', 'open_file', 'move_files').sort().join(), has = mac.inside.TOOLS.map(function (t) { return t.name; }).sort().join();
     mac.want(known === has, 'the test knows the tools ' + known + ' but there are ' + has);
     Object.keys(ACTIONS).forEach(function (tool) { mac.call(tool, ACTIONS[tool]); });
     mac.call('type_text', { text: 'hello', method: 'keys' }); mac.call('do_plan', { steps: [{ type: 'hello' }, { keys: 'tab' }, { keys: 'cmd+n' }, { open_app: 'Notes' }, { open_url: 'example.com' }] });
@@ -1413,6 +1413,10 @@ function elementChecks() {
     var r = mac.call('open_url', { url: 'example.com' }); mac.want(/^ERROR Nothing was done: Google Chrome has another window in use \("My mail"\)/.test(r) && !opened(mac), r);
     mac.inside.bg = Object.assign({}, mac.win, { app: 'Notes' }); mac.pass(3); r = mac.call('open_url', { url: 'example.com' }); mac.want(/^ERROR Nothing was done: you are working in the background in Notes/.test(r) && !opened(mac), r);
   });
+  named('what the user wants read out goes to Offhand\'s voice, word for word', { app: 'Safari' }, function (mac) {
+    var r = mac.call('read_aloud', { text: 'First line.\nSecond \u201Cline\u201D.' }), file = Object.keys(mac.files).filter(function (f) { return /\/aloud$/.test(f); })[0];
+    mac.want(/being read aloud/.test(r) && file && mac.files[file] === 'read\nFirst line.\nSecond \u201Cline\u201D.' && !did(mac), r + JSON.stringify(mac.files[file] || Object.keys(mac.files))); mac.want(/^ERROR text is empty/.test(mac.call('read_aloud', { text: ' ' })), 'nothing');
+  });
   behind('in front, the address bar works as before', TAB, function (mac) {
     mac.ui.app = 'Google Chrome'; var r = mac.call('type_text', { text: 'otters', press_return: true }); mac.want(/^Done: type "otters" and press Return/.test(r), r);
   });
@@ -2432,8 +2436,8 @@ protocol_part() (
   } | $server > "$D/replies" 2> "$D/errors"
   code=$pipestatus[2] replies=("${(@f)$(<"$D/replies")}")
   check "MCP: the server introduces itself" "$(has "$replies[1]" '"id":"first"')" "$(has "$replies[1]" '"protocolVersion":"2025-06-18"')" "$(has "$replies[1]" '"name":"offhand-mac"')"
-  names=(screenshot zoom click click_element menu list_elements move_mouse drag scroll type_text press_key do_plan open_app quit_app close_tabs open_url wait click_when ask_user point guide find_files open_file move_files)
-  check "MCP: it lists its 24 tools" "$(is "$(grep -o '"name":"[a-z_]*","description"' <<< "$replies[2]" | cut -d'"' -f4 | tr '\n' ' ')" "$names ")" "$(is "$(grep -o '"inputSchema":{"type":"object"' <<< "$replies[2]" | grep -c .)" 24)"
+  names=(screenshot zoom click click_element menu list_elements move_mouse drag scroll type_text press_key do_plan open_app quit_app close_tabs open_url wait click_when ask_user read_aloud point guide find_files open_file move_files)
+  check "MCP: it lists its 25 tools" "$(is "$(grep -o '"name":"[a-z_]*","description"' <<< "$replies[2]" | cut -d'"' -f4 | tr '\n' ' ')" "$names ")" "$(is "$(grep -o '"inputSchema":{"type":"object"' <<< "$replies[2]" | grep -c .)" 25)"
   check "MCP: ping, also in two pieces" "$(is "$replies[3]" '{"jsonrpc":"2.0","id":3,"result":{}}')" "$(is "$replies[9]" '{"jsonrpc":"2.0","id":8,"result":{}}')"
   check "MCP: errors for an unknown method, a broken line, an unknown tool and missing arguments" "$(has "$replies[4]" '"id":4,"error":{"code":-32601')" \
     "$(has "$replies[5]" '"id":null,"error":{"code":-32700')" "$(has "$replies[6]" 'Unknown tool: no_such_tool"}],"isError":true')" "$(has "$replies[7]" 'x must be a number"}],"isError":true')"

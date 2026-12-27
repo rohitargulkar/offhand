@@ -84,6 +84,19 @@ chmod +x "$T/ears"
 # And one that is gone the moment it has said that no sound comes, like the real one when the MacBook is closed.
 print -r -- $'#!/bin/zsh\nprint ready; sleep 0.4; print "problem\tNo sound comes from the microphone. Check it."; print closed; exit 1' > "$T/ears-gone"; chmod +x "$T/ears-gone"
 
+# A stand-in for lib/voice: it writes down what it should say, and "speaks" for a second, or until it is told to be quiet.
+cat > "$T/speaker" <<'EOE'
+#!/bin/zsh
+zmodload zsh/zselect; until=0; zmodload zsh/datetime; print $'ready\tTest'
+while true; do
+  if zselect -t 5 -r 0; then read -r l || break; print -r -- "$l" >> "$TEST_BOX/voiced"
+    case $l in say*) (( until )) && print ends; print begins; until=$(( EPOCHREALTIME + ${$(<$TEST_BOX/long 2>/dev/null):-1} )) ;; quiet) (( until )) && print ends; until=0 ;; quit) break ;; esac
+  fi
+  (( until && EPOCHREALTIME > until )) && { print ends; until=0; }
+done
+EOE
+chmod +x "$T/speaker"
+
 seen() { local n=$(grep -cE -- "$1" "$D/log" 2>/dev/null); print ${n:-0}; }   # how often the log says this
 told() { grep -qE -- "$1" "$D/told" 2>/dev/null; }
 hears() { print -r -- "$1"$'\t'"$2" > "$D/hears.tmp" && mv -f "$D/hears.tmp" "$D/hears"; within 2 '[[ ! -e $D/hears ]]'; sleep ${3:-0.1}; }
@@ -206,6 +219,28 @@ hands_free_part() (
   check "if the task can take words, they go there at once" '[[ "$(<"$R/words")" == "Add two and three."* && ! -e $R/voice-task ]]'; rm -f "$R/words"
   print -r -- $'check\t\nCan I run it?' > "$R/question"; hears prompt "Not into the task."; sleep 0.4; check "but while it asks you something, your words are the answer" '[[ ! -e $R/words && "$(<"$R/voice-task")" == "Not into the task." ]]'; rm -f "$R/question" "$R/voice-task" "$R/takes-words"
   leave hands_free; check "the microphone goes off when Offhand does" 'told "^(quit|end of input)$" && ! pgrep -P 1 -f "${T#/private}/ears" > /dev/null'
+)
+voice_part() (   # it says its answers, and never takes its own voice for yours
+  ears=$T/ears; export OFFHAND_SPEAKER=$T/speaker; box voice; voiced() { grep -qxF -- "$1" "$D/voiced" 2>/dev/null; }; times_() { local n=$(grep -cxF -- "$1" "$D/voiced" 2>/dev/null); print ${n:-0}; }
+  aloud() { print -r -- "$1"$'\n'"$2" > "$R/a.tmp"; mv -f "$R/a.tmp" "$R/aloud"; }; quiet() { within 3 '[[ $(tail -n 1 "$R/voice-events") == ends ]]'; sleep 0.15; }; asks_() { print -r -- "$1" > "$R/q.tmp"; mv -f "$R/q.tmp" "$R/question"; }
+  aloud answer "Not heard."; sleep 0.4; check "without hands-free mode it says nothing" '[[ ! -e $R/aloud && ! -e $D/voiced ]]'
+  on press; aloud answer "I opened “Otter” in Chrome 🦦. See https://www.wikipedia.org/wiki/Otter for more."; check "it says the answer, in plain words" 'voiced "say I opened Otter in Chrome . See wikipedia.org for more."'
+  check "the ears know that it speaks, and which program that is" 'told "^speaking on" && told "^ignore [0-9]+"'; quiet; check "and when it has finished" 'told "^speaking off"'
+  print 4 > "$D/long"; aloud answer "The capital of France is Paris, and it is lovely there."; within 2 'voiced "say The capital of France is Paris, and it is lovely there."'; sleep 0.2
+  hears how 9 0.05; hears words "france is paris and it" 0.2; check "its own words don't show up as yours" '(( $(seen "sign: .*france is paris") == 0 )) && ! voiced quiet'
+  hears prompt "France is Paris and it is lovely." 0.3; check "and aren't sent" '[[ ! -e $R/voice-task ]] && (( $(seen "not sent, its own voice") == 1 ))'
+  hears how 9 0.05; hears words "open the news" 0.2; check "when you talk, it stops talking" 'voiced quiet'; hears prompt "Open the news." 0.3; check "and does what you say" '[[ "$(<"$R/voice-task")" == "Open the news." ]] && voiced sound'; rm -f "$R/voice-task"
+  aloud answer "One two three four five."; sleep 0.3; n=$(times_ quiet); hears stop "Stop." 0.3; check "\"stop\" silences it, and nothing else" '(( $(times_ quiet) > n )) && [[ ! -e $R/voice-task && -s $R/halted ]]'
+  aloud answer "Six seven eight nine ten."; sleep 0.3; n=$(times_ quiet); do_ "hold esc" 0.3; do_ "let go of esc"; check "so does Esc" '(( $(times_ quiet) > n ))'
+  quiet; print $launcher > "$R/busy"; sleep 0.2; asks_ $'check\tthis\nCan I send it to Kim?'; check "it asks its questions aloud" 'voiced "say Can I send it to Kim?"'
+  n=$(times_ quiet); hears prompt "Yes." 0.3; check "a yes is the answer, also while it still asks" '[[ "$(<"$R/voice-task")" == Yes. ]] && (( $(times_ quiet) > n ))'; rm -f "$R/voice-task" "$R/question" "$R/busy"; quiet
+  print off > "$D/speaks"; aloud answer "Nobody hears this."; asks_ $'check\tthis\nCan I?'; sleep 0.4; check "/speak off: it only shows what it says" '! voiced "say Nobody hears this." && ! voiced "say Can I?"'
+  aloud read "The whole story."; check "but what you want read out is read out" 'voiced "say The whole story."'; rm -f "$D/speaks" "$R/question"
+  aloud answer "Done."; sleep 0.3; check "and the answer doesn't talk over it" '! voiced "say Done."'; n=$(times_ quiet); do_ press; sleep 0.4; check "switching the microphone off doesn't end that, either" '(( $(times_ quiet) == n ))'
+  quiet; on press; hears sound on 0.3; aloud answer "Not over a film."; sleep 0.4; check "while a film plays, it only shows the answer" '! voiced "say Not over a film."'; hears sound off 0.2
+  aloud answer "$(printf 'This is sentence number %d of a long answer. ' {1..30})"; sleep 0.4; check "a long answer is cut at the end of a sentence" 'l=$(tail -n 1 "$D/voiced"); (( ${#l} < 420 )) && [[ $l == *"of a long answer." ]]'
+  within 2 'pgrep -f "${T#/private}/speaker" > /dev/null' || print "FAIL  there is no voice to end"; pkill -f "${T#/private}/speaker"; sleep 0.4; check "if the voice ends by itself, everything else goes on" '(( $(seen "voice: ended by itself") == 1 ))'; hears how 9 0.05; hears prompt "Open the mail." 0.3; check "and it still listens" '[[ "$(<"$R/voice-task")" == "Open the mail." ]]'; rm -f "$R/voice-task"
+  aloud read "Once more."; sleep 1.5; aloud read "Once more."; within 3 '(( $(times_ "say Once more.") == 1 ))' || print "FAIL  it didn't come back"; leave voice; check "its voice leaves with it" '! pgrep -f "${T#/private}/speaker" > /dev/null'
 )
 meant_part() (   # 26 December 2026: 96 of 237 sentences were the TV or somebody else in the room, and all of them went to the AI
   ears=$T/ears; export OFFHAND_CONVERSATION=3; box meant; print 4 > "$D/noise"
@@ -407,7 +442,7 @@ in_use_part() (   # another app, such as a call, uses the microphone when hands-
   leave in_use
 )
 
-parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free meant lid ears_gone hands_free_off question stop_listening hands_free_stop press task two_windows unclear in_use fresh beside) expected=197
+parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free voice meant lid ears_gone hands_free_off question stop_listening hands_free_stop press task two_windows unclear in_use fresh beside) expected=197
 slow_parts=(late_0 late_2 late_5 late_10 no_answer stuck)   # one after the other, these would take minutes
 for part in $wanted; do (( ${parts[(Ie)$part]} || ${slow_parts[(Ie)$part]} )) || { print -u2 "listen-box-test: there is no part $part. There are: $parts $slow_parts"; exit 2; }; done
 (( $#wanted )) && { parts=(${parts:*wanted}) slow_parts=(${slow_parts:*wanted}) expected=0; }

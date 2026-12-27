@@ -108,6 +108,7 @@ Offhand remembers what you say, also when the AI changes. Sentences like "Never 
 back. After a restart, "carry on" brings the last conversation back, for 24 hours. By voice or typed: "what do you remember?",
 "forget that rule", "forget everything".
 /gpt and /claude switch brains and take the conversation along (/gpt fresh: without it), /new starts a fresh conversation, /pause 3 sets the pause, /noise 5 the noise filter, /quit exits.
+In hands-free mode, Offhand says its answers. "Stop", "quiet" or Esc silences it; "stop talking to me" or /speak off: it only shows them, "talk to me" or /speak on: it says them again.
 Hands-free mode leaves out what doesn't sound as if it were for Offhand. /listen name: only sentences that begin with "Offhand" count; /listen always: all of them; /listen smart: the usual.
 You can also say these: "set noise 5", "set the pause to 3", "show usage", "start a fresh conversation".
 EOF
@@ -478,6 +479,9 @@ bubble() {   # bubble MODE TEXT: show TEXT there; MODE is live (stays up), end (
   print -r -- "$1"$'\n'"$2" > "$RUN/bubble.tmp" && mv -f "$RUN/bubble.tmp" "$RUN/bubble"
 }
 
+aloud() {   # aloud TEXT: what you should hear if you have spoken, since you may not be looking. lib/listen.js says it.
+  (( SPOKEN )) && [[ -n $RUN && -d $RUN ]] && print -r -- $'answer\n'"$1" > "$RUN/aloud.tmp" && mv -f "$RUN/aloud.tmp" "$RUN/aloud"; return 0
+}
 # A "stop" while no task runs means the answer that is still being shown, piece by piece. It used to go on, however often you said it (26 December).
 HALT_SEEN=""
 hush() {   # hush [now]: ends it, and shows that the stop was heard. Without "now": only if there has been a stop since the last look
@@ -578,6 +582,23 @@ set_listens() {   # /listen [smart|always|name]: which sentences count in hands-
     always) say "Hands-free: every sentence counts, also what is said in the room. /listen smart is the usual." ;;
     name) say "Hands-free: only sentences that begin with \"Offhand\" count. /listen smart is the usual." ;;
     *) say "Hands-free: in a conversation, nearly everything counts. After a minute and a half without one, only what sounds like a request, or begins with \"Offhand\"." ;;
+  esac
+}
+set_speaks() {   # /speak [on|off|NAME]: does Offhand say its answers to what you have spoken? See "its voice" in lib/listen.js
+  local now=on what=${${1##[[:space:]]#}%%[[:space:]]#}
+  mkdir -p "$STATE" || return 1
+  case ${(L)what} in
+    off|no) print off > "$STATE/speaks" ;;
+    on|yes) rm -f "$STATE/speaks" ;;
+    "") ;;
+    [[:alpha:]]*) print -r -- "on $what" > "$STATE/speaks" ;;
+    *) say "Like this: /speak on, /speak off, or the name of a voice, such as /speak Samantha."; return 2 ;;
+  esac
+  [[ -s $STATE/speaks ]] && now=$(<"$STATE/speaks")
+  case $now in
+    off) say "Offhand only shows its answers. /speak on: it also says them." ;;
+    *) say "In hands-free mode, Offhand says its answers to what you have spoken${${now#on}:+, with the voice${now#on} from the next start on}. \"Stop\", \"quiet\" or Esc silences it. /speak off: never."
+       say "${c_dim}Better voices are free: System Settings → Accessibility → Spoken Content → System voice → Manage Voices. Offhand takes the best one.${c_off}" ;;
   esac
 }
 set_noise() {   # hands-free: how loud you must speak, in bars of 15. Open windows notice the new value by themselves.
@@ -870,7 +891,7 @@ run_task() {
   local over="" back="" ; hands_over && over=1 ; gets_help && over=stuck ; (( LONG )) && [[ $EFFORT_BY == AI ]] && (( RAISED )) && back=20
   OFFHAND_REQUEST_FILE=$RUN/request OFFHAND_HANDOVER=$over OFFHAND_BACK_AFTER=$back \
   OFFHAND_FRESH_DURING=$fresh OFFHAND_SIZE=${resume:+$SIZE} \
-  OFFHAND_USAGE_FILE=$RUN/usage OFFHAND_STEPS=$(steps_left) OFFHAND_BUBBLE_FILE=$capfile /usr/bin/osascript -l JavaScript "$LIB/printer.js" "$RUN/session" "$RUN/STOP" $printer_style < "$RUN/events" &
+  OFFHAND_USAGE_FILE=$RUN/usage OFFHAND_STEPS=$(steps_left) OFFHAND_BUBBLE_FILE=$capfile OFFHAND_ALOUD=$SPOKEN /usr/bin/osascript -l JavaScript "$LIB/printer.js" "$RUN/session" "$RUN/STOP" $printer_style < "$RUN/events" &
   printer=$!
   rm -f "$RUN/words" "$RUN/takes-words" "$RUN/talk"
   if [[ $brain == gpt ]]; then
@@ -956,7 +977,7 @@ run_task() {
     say "${c_yellow}⏸ Paused to save your AI usage.${c_off} $why"
     if (( interactive )); then
       say "   Say or type \"continue\" to go on, or give another task. /limit changes when it pauses."
-      bubble end "⏸ Paused to save your AI usage. $why Say “continue” to go on."
+      bubble end "⏸ Paused to save your AI usage. $why Say “continue” to go on."; aloud "I have paused to save your AI usage. Say continue to go on."
     else
       say "   Run offhand without a task to be able to go on after a pause; /limit there changes when it pauses."
       bubble end "⏸ Paused to save your AI usage. $why"
@@ -972,7 +993,7 @@ run_task() {
   if (( rc != 0 )) && [[ ! -e $RUN/explained ]]; then
     say "${c_red}The $(brain_label) CLI exited with an error (code $rc).${c_off} Last lines of its log:"
     tail -n 12 "$RUN/brain.log" 2>/dev/null | sed 's/^/    /'
-    bubble end "✖ $(brain_label) hit an error. The details are in the Offhand window."
+    bubble end "✖ $(brain_label) hit an error. The details are in the Offhand window."; aloud "$(brain_label) hit an error."
   fi
   # The AI's last words fade by themselves, unless it ended without a result or the printer crashed.
   if (( bubble )) && [[ -s $RUN/bubble ]] && read -r mode < "$RUN/bubble" && [[ $mode == (live|first) ]]; then
@@ -1455,6 +1476,7 @@ repl() {
       /hands-free|/handsfree) toggle_hands_free; continue ;;
       /hands-free*start*|/handsfree*start*) (( SPOKEN )) || listen_at_start "$word"; continue ;;
       /pause*) set_pause "${word#/pause}"; continue ;;
+      /speak*) (( SPOKEN )) || set_speaks "${word#/speak}"; continue ;;
       /listen*) (( SPOKEN )) || set_listens "${word#/listen}"; continue ;;
       /noise*) (( SPOKEN )) || set_noise "${word#/noise}"; continue ;;
       /help|/\?) usage; continue ;;
@@ -1652,6 +1674,7 @@ main() {
   local permissions=""
   [[ -z $fake_screen ]] && { check_permissions > "$RUN/permissions" & permissions=$!; }
   [[ -z $fake_screen ]] && { OFFHAND_STATE=$STATE "$LIB/elements" --prepare < /dev/null > /dev/null 2>&1 &! }   # the first time, it is compiled
+  [[ -z $fake_screen && $voice == 1 ]] && { OFFHAND_STATE=$STATE "$LIB/voice" --prepare < /dev/null > /dev/null 2>&1 &! }
   [[ -z $fake_screen && ${OFFHAND_FEED:-1} != 0 ]] && { OFFHAND_STATE=$STATE "$LIB/screen" --prepare < /dev/null > /dev/null 2>&1 &! }
   [[ -z $fake_screen && ${OFFHAND_WORDS:-1} != 0 ]] && { /usr/bin/osascript -l JavaScript "$LIB/mac-mcp.js" --warm-words "$RUN" < /dev/null > /dev/null 2>&1 &! }   # tries out how macOS reads the words on the screen
   start_bubble

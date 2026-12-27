@@ -561,6 +561,18 @@ commands_part() (   # Offhand's own commands, spoken in plain words
   rm -f "$D/state/listens"; within 6 free; n=$(wc -l < "$D/bubble"); hears prompt "This is room talk."; check "what the AI says isn't for it leaves no answer in the bubble" 6 'free && shows "(not for Offhand)" && tail -n +$(( n + 1 )) "$D/bubble" | grep -q "^hide" && ! grep -q "wasn" "$D/bubble"'
   types "/quit"; within 6 'gone $WINDOW'
 )
+aloud_part() (   # Offhand says its answers, but only to what you have spoken (a stand-in for lib/voice writes them down)
+  export OFFHAND_EARS=$T/ears OFFHAND_SPEAKER=$T/speaker; ears_here
+  print -r -- $'#!/bin/zsh\nprint "ready\tTest"; while read -r l; do print -r -- "$l" >> "$TEST_VOICED"; [[ $l == say* ]] && print "begins\nends"; done' > "$T/speaker"; chmod +x "$T/speaker"; export TEST_VOICED=$T/voiced; : > "$TEST_VOICED"
+  open_window aloud --hands-free; within 5 'heard "hands-free: listening"'; voiced() { grep -qxF -- "$1" "$TEST_VOICED"; }; lines() { local n=$(grep -c '^say' "$TEST_VOICED"); print $(( n )); }
+  hears prompt "Tell me something."; check "the answer to what you have spoken is said" 6 'voiced "say All done."'; within 5 free
+  n=$(lines); types "typed this time"; within 6 '[[ $(last_task) == *"typed this time" ]] && free'; sleep 0.6; check "what you have typed is answered in writing" 1 '(( $(lines) == n ))'
+  hears prompt "This is room talk."; within 6 '[[ $(last_task) == *"room talk." ]] && free'; sleep 0.6; check "\"that wasn't for me\" is never said" 1 '(( $(lines) == n ))'
+  hears prompt "Ask and wait."; within 6 '[[ -e $RUN/takes-words ]] && grep -q "live Working" "$D/bubble"'; hears prompt "No, never mind that."; check "what you ask in the middle of a task is answered at once" 4 'voiced "say All right."'; within 6 free
+  hears prompt "Stop talking to me."; check "\"stop talking to me\"" 4 '[[ "$(<"$D/state/speaks")" == off ]]'; n=$(lines); hears prompt "Tell me more."; within 6 '[[ $(last_task) == *"Tell me more." ]] && free'; sleep 0.6; check "then it only shows its answers" 1 '(( $(lines) == n ))'
+  hears prompt "Talk to me."; check "\"talk to me\" brings the voice back, and it says so" 4 'voiced "say I say my answers now." && [[ ! -e $D/state/speaks ]]'
+  types "/quit"; within 6 'gone $WINDOW'
+)
 streaming_part() (   # what you say while a task runs goes to it between two steps (Rohit, 26 December 2026)
   export OFFHAND_EARS=$T/ears; ears_here
   open_window streaming --hands-free; within 5 'heard "hands-free: listening"'; brains() { local n=$(wc -l < "$D/brains"); print $(( n )); }
@@ -623,7 +635,7 @@ early_part() (   # the AI's program starts when you begin to speak, and waits fo
   types ""; says "stop"; within 6 free; speak; within 3 waiting; types "/quit"; check "closing Offhand ends one that is still waiting" 5 'gone $WINDOW && ! waiting && ! left_over'
 )
 
-parts=(early thinking spoken talking stopping just_before button_stop asking listens restart limits afresh questions quick hands_free commands streaming listening ends typed piped one_task two_windows leaving) expected=192
+parts=(early thinking spoken talking stopping just_before button_stop asking listens restart limits afresh questions quick hands_free commands aloud streaming listening ends typed piped one_task two_windows leaving) expected=199
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   slot; [[ $part == leaving ]] && wait   # that part starts up to 3 windows by itself

@@ -7,6 +7,7 @@ hears "noise level seven" "noise 7"; hears "noise off" "noise off"; hears "Turn 
 hears "what's my noise level" noise; hears "Set pause to 3" "pause 3"; hears "set the pause to two seconds" "pause 2"; hears "set pause to one and a half seconds" "pause 1.5"; hears "set pause 2.5" "pause 2.5"
 hears "pause" no; hears "pause 3" no; hears "Show usage" usage; hears "turn background mode on" "background on"; hears "turn off hands-free" "hands-free off"
 hears "Listen to everything." "listen always"; hears "Only listen to your name." "listen name"; hears "listen as usual" "listen smart"; hears "listen to the new album" no
+hears "Talk to me." "speak on"; hears "stop talking to me" "speak off"; hears "Be quiet." "speak off"; hears "voice off" "speak off"; hears "talk to me about otters" no; hears "talk to Claude" no
 hears "start a fresh conversation" /new; hears "switch your brain to ChatGPT" /gpt; hears "use Claude as your brain" /claude
 hears "switch to ChatGPT" no; hears "new chat" no; hears "search for noise 4" no; hears "set noise 4 in Logic" no; hears "set a timer for four minutes" no; hears "set limit 500" no; hears "unlock Robinhood" no; hears "always yes" no
 (( bad )) && { print FAIL; exit 1; }; print PASS
