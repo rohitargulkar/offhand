@@ -108,6 +108,7 @@ Offhand remembers what you say, also when the AI changes. Sentences like "Never 
 back. After a restart, "carry on" brings the last conversation back, for 24 hours. By voice or typed: "what do you remember?",
 "forget that rule", "forget everything".
 /gpt and /claude switch brains and take the conversation along (/gpt fresh: without it), /new starts a fresh conversation, /pause 3 sets the pause, /noise 5 the noise filter, /quit exits.
+Hands-free mode leaves out what doesn't sound as if it were for Offhand. /listen name: only sentences that begin with "Offhand" count; /listen always: all of them; /listen smart: the usual.
 You can also say these: "set noise 5", "set the pause to 3", "show usage", "start a fresh conversation".
 EOF
 }
@@ -562,6 +563,23 @@ set_pause() {   # hands-free: how long a silence ends what you say. Open windows
 }
 
 noise_level() { local n; [[ -s $STATE/noise ]] && read -r n < "$STATE/noise"; [[ $n == <0-15> ]] && print -r -- $n || print 5; }
+set_listens() {   # /listen [smart|always|name]: which sentences count in hands-free mode, see meant() in lib/listen.js. Open windows notice it by themselves.
+  local now=""
+  mkdir -p "$STATE" || return 1
+  case ${${(L)1}//[[:space:]]/} in
+    always|everything|all) print always > "$STATE/listens" ;;
+    name|offhand|onlyname) print name > "$STATE/listens" ;;
+    smart|normal|usual) rm -f "$STATE/listens" ;;
+    "") ;;
+    *) say "Like this: /listen smart, /listen always or /listen name."; return 2 ;;
+  esac
+  [[ -s $STATE/listens ]] && now=$(<"$STATE/listens")
+  case $now in
+    always) say "Hands-free: every sentence counts, also what is said in the room. /listen smart is the usual." ;;
+    name) say "Hands-free: only sentences that begin with \"Offhand\" count. /listen smart is the usual." ;;
+    *) say "Hands-free: in a conversation, nearly everything counts. After a minute and a half without one, only what sounds like a request, or begins with \"Offhand\"." ;;
+  esac
+}
 set_noise() {   # hands-free: how loud you must speak, in bars of 15. Open windows notice the new value by themselves.
   local n=${1//[[:space:]]/}
   [[ $n == (off|0) ]] && n=0
@@ -1437,6 +1455,7 @@ repl() {
       /hands-free|/handsfree) toggle_hands_free; continue ;;
       /hands-free*start*|/handsfree*start*) (( SPOKEN )) || listen_at_start "$word"; continue ;;
       /pause*) set_pause "${word#/pause}"; continue ;;
+      /listen*) (( SPOKEN )) || set_listens "${word#/listen}"; continue ;;
       /noise*) (( SPOKEN )) || set_noise "${word#/noise}"; continue ;;
       /help|/\?) usage; continue ;;
       help|\?) (( SPOKEN )) || { usage; continue; } ;;

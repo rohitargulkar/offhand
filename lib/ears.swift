@@ -449,7 +449,7 @@ actor Ears {
   private var phrases: [Phrase] = []              // the final words of this prompt,
   private var guess = "", newsAt = 0.0            // and those that may still change; when the last new words came
   private var guessed: [Substring] = []           // the words of the latest guess that aren't final yet
-  private var stops = 0, shown = ""
+  private var stops = 0, shown = "", told = ""
   private var playing = false, played: [(from: Double, to: Double)] = []      // when other apps made sound
 
   private var louds: [(at: Double, bars: Double)] = []        // the sound that stood out lately, and how loud it was
@@ -577,7 +577,7 @@ actor Ears {
       return events.send("dropped", "someone talked for five minutes without a pause")
     }
     if recogniser != nil {
-      if quiet >= PHRASE_GAP { await settle(); if let text = draft() { events.send("early", text) } } else if working && quiet >= WORD_GAP && !peeked && voiceTo - voiceFrom < 3 {
+      if quiet >= PHRASE_GAP { await settle(); if let text = draft() { tellHow(current().text); events.send("early", text) } } else if working && quiet >= WORD_GAP && !peeked && voiceTo - voiceFrom < 3 {
         peeked = true; await peek()
       } else if now - newsAt >= (guess.isEmpty && phrases.isEmpty ? 15 : max(1.2, wait() - 1)) && now - voiceFrom >= 1.2 { return await endInNoise() }
     }
@@ -665,6 +665,7 @@ actor Ears {
     if !all && found.stops < stops { return }
     if text == shown || (!all && shown.hasPrefix(text)) || !isWord(text) || !allowed(text) || !loudEnough() { return }
     shown = text
+    tellHow(text)
     events.send("words", text)
   }
 
@@ -688,6 +689,10 @@ actor Ears {
     return held.count > 1 ? held[1] : 0
   }
 
+  /// For lib/listen.js, which decides whether this is meant for Offhand: how loud it is, and whether it begins with the name.
+  private func how(_ text: String) -> String { "\(Int(loudest()))" + (fits(name, text) != nil ? " named" : "") }
+  private func tellHow(_ text: String) { let now = how(text); if now != told { told = now; events.send("how", now) } }
+
   /// What finish() would send if nothing more came. Offhand's AI may think about that already, but does nothing yet.
   private func draft() -> String? {
     guard !working, !muted, stops == 0, !phrases.isEmpty, wait() == pause, loudEnough() else { return nil }
@@ -700,7 +705,7 @@ actor Ears {
   private func finish() {
     let loud = loudEnough(), bars = Int(loudest())
     let (text, _, stopped) = current()
-    let sure = phrases.map(\.sure).reduce(0, +) / Double(phrases.count), ok = allowed(text)
+    let sure = phrases.map(\.sure).reduce(0, +) / Double(phrases.count), ok = allowed(text), manner = how(text)
     forget()
     if !isWord(text) { return }                   // it was only "stop", which has been reported, however quiet
     if !loud { return events.send("dropped", "too quiet: \(bars) of 15 bars, and \(Int(level.rounded())) are needed") }
@@ -710,11 +715,12 @@ actor Ears {
     if fits(filler, prompt) != nil { return events.send("dropped", "only a filler word") }
     if sure < 0.25 && stopped == 0 { return events.send("dropped", "too unclear") }
     events.send("loud", "\(bars) of 15 bars")
+    events.send("how", manner)
     events.send("prompt", prompt)
   }
 
   private func forget() {
-    phrases = []; guess = ""; shown = ""; stops = 0; louds = louds.filter { $0.at > now - 0.7 }
+    phrases = []; guess = ""; shown = ""; told = ""; stops = 0; louds = louds.filter { $0.at > now - 0.7 }
     if !playing { played = played.filter { $0.to > now } }
   }
 }

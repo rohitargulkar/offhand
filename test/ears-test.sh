@@ -41,7 +41,7 @@ hear() {
   for f; do files+=(--file $f.wav); done
   { eval "$commands"; sleep $seconds; } | OFFHAND_EARS_SPEED=$speed "$ears" $files 2> $name.err | /usr/bin/perl stamp.pl > $name.out
 }
-events() { grep -vE '^[0-9.]+ (preparing|ready|words|early|loud|closed)' $1.out | cut -d' ' -f2- | tr '\t\n' ':/'; }      # like "stop:Stop./prompt:Yes./"
+events() { grep -vE '^[0-9.]+ (preparing|ready|words|early|loud|how|closed)' $1.out | cut -d' ' -f2- | tr '\t\n' ':/'; }      # like "stop:Stop./prompt:Yes./"
 at() { grep -m1 "^[0-9.]* $2" $1.out | cut -d' ' -f1; }                                                      # when an event came
 check() { if eval "$2"; then print -r -- "ok    $1"; else print -r -- "FAIL  $1   ${3:+[$(eval "$3")]}"; fail=1; fi; }
 is() { local got=$(events $2); check "$1" '[[ $got == ${~want} ]]' 'print -r -- "$got"'; }
@@ -149,6 +149,7 @@ want=''; is "hiss, typing and bangs send nothing" noise1; is "hum, a tone and mu
 want='prompt:Open Safari and search for the weather in Boston./'; is "words over music are heard, and the prompt still ends" loud
 want='prompt:Open the calendar*hat do I have on Friday afternoon[.?]/'; is "so are two sentences" loud2
 want='sound:on/dropped:another app*/prompt:Open the calendar./prompt:Scroll down./stop:Stop./'; is "while another app plays, only the name or \"stop\" counts" other
+check "it tells how loud you were, and whether you began with the name" '(( $(grep -cE " how	[0-9]+ named$" other.out) >= 2 ))' 'grep " how" other.out'
 want='dropped:too quiet*/prompt:Undo that./dropped:too quiet*/'; is "a voice in the next room is ignored, yours isn't" family
 want='prompt:Open Safari*Boston./prompt:Undo that./prompt:Open Safari*cats./'; is "without the filter, all of it counts" all
 want='dropped:too quiet*/'; is "loud knocks don't make a far voice count" spikes

@@ -119,6 +119,7 @@ case $now in
     print -r -- "2026-01-01T00:00:00Z ASK Send \"Hi\" to Ann?"$'\n'"She is waiting."$'\n'"2026-01-01T00:00:01Z ANSWER Yes" >> "$D"/state/run.*/actions.log
     print -r -- '{"type":"assistant","message":{"usage":{"input_tokens":10,"cache_read_input_tokens":50000},"content":[]}}' ;;
   *trail*) words "The end is missing."; exit 0 ;;
+  *"room talk"*) words "That wasn't for me, I think."; print -r -- "$bye"; leave ;;
   *fail*) exit 3 ;;
 esac
 sleep 0.3; words "All done."; print -r -- "$bye"; leave
@@ -556,7 +557,9 @@ commands_part() (   # Offhand's own commands, spoken in plain words
   hears prompt "Set noise to six."; check "in the middle of a task it counts at once, and the task goes on" 3 '[[ "$(<"$D/state/noise")" == 6 && $(last_task) == "wait for me" && ! -e $RUN/STOP ]] && ! free'
   hears stop "Stop."; within 5 free; hears prompt "Start a fresh conversation."; check "so does a fresh conversation" 4 'shows "Fresh conversation"'
   hears prompt "Search for noise 4."; check "but a task that only mentions it is still a task" 6 '[[ $(last_task) == *"Search for noise 4." && "$(<"$D/state/noise")" == 6 ]]'
-  within 6 free; types "/quit"; within 6 'gone $WINDOW'
+  within 6 free; hears prompt "Only listen to your name."; check "\"only listen to your name\"" 4 '[[ "$(<"$D/state/listens")" == name ]] && grep -q "only react when you begin with" "$D/bubble"'
+  rm -f "$D/state/listens"; within 6 free; n=$(wc -l < "$D/bubble"); hears prompt "This is room talk."; check "what the AI says isn't for it leaves no answer in the bubble" 6 'free && shows "(not for Offhand)" && tail -n +$(( n + 1 )) "$D/bubble" | grep -q "^hide" && ! grep -q "wasn" "$D/bubble"'
+  types "/quit"; within 6 'gone $WINDOW'
 )
 streaming_part() (   # what you say while a task runs goes to it between two steps (Rohit, 26 December 2026)
   export OFFHAND_EARS=$T/ears; ears_here
@@ -620,7 +623,7 @@ early_part() (   # the AI's program starts when you begin to speak, and waits fo
   types ""; says "stop"; within 6 free; speak; within 3 waiting; types "/quit"; check "closing Offhand ends one that is still waiting" 5 'gone $WINDOW && ! waiting && ! left_over'
 )
 
-parts=(early thinking spoken talking stopping just_before button_stop asking listens restart limits afresh questions quick hands_free commands streaming listening ends typed piped one_task two_windows leaving) expected=190
+parts=(early thinking spoken talking stopping just_before button_stop asking listens restart limits afresh questions quick hands_free commands streaming listening ends typed piped one_task two_windows leaving) expected=192
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   slot; [[ $part == leaving ]] && wait   # that part starts up to 3 windows by itself

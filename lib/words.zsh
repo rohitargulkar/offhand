@@ -52,7 +52,7 @@ say_to_brain() {   # say_to_brain WORDS: to the task that is running
   message "$TALK_DIR" $SENT "(I say this while you are working.) $1"
   print -r -- $SENT > "$RUN/said-now.new" && mv -f "$RUN/said-now.new" "$RUN/said-now"
 }
-for_offhand() { ( means_restart "$1" || setting_words "$1" || memory_words "$1" || lock_words "$1" || [[ -n $(find_rules "$1") ]] ) > /dev/null 2>&1; }   # is it about Offhand itself, or a rule?
+for_offhand() { ( SPOKEN=1; means_restart "$1" || setting_words "$1" || memory_words "$1" || lock_words "$1" || [[ -n $(find_rules "$1") ]] ) > /dev/null 2>&1; }   # is it about Offhand itself, or a rule?
 hear_words() {   # called while a task runs. Fails if the task has to be interrupted for them: then they are in SAID
   local heard=""
   mv -f "$RUN/words" "$RUN/words-taken" 2>/dev/null || return 0
