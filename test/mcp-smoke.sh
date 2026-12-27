@@ -1164,6 +1164,7 @@ function readingChecks() {
   reads('one side: a part of one window, or the window that is there', { app: 'Claude', text: { text: 'Hello there.' } }, function (mac) {
     var r = mac.call('read_text', { side: 'left', from: 'end' }); mac.want(texts(mac)[0] === 'text ' + FRONT_APP + ' left end 10001 0 25 1440 875' && /, on the left: all of it/.test(r), texts(mac)[0] + ' ' + r);
     mac.ui.left = LEFT; mac.ui.right = RIGHT; mac.asked = []; r = mac.call('read_text', { side: 'right' }); mac.want(texts(mac)[0] === 'text 88 all start 10001 720 25 720 875' && /written in ChatGPT/.test(r), 'two windows: ' + texts(mac)[0] + ' ' + r);
+    var asks = []; mac.inside.CFG.ownApp = 4242; mac.inside.windowAt = function (p, not) { asks.push(not); return ONE; }; mac.call('read_text', { side: 'left' }); mac.want(asks.length === 2 && asks.every(function (n) { return n === 4242; }), 'it looks past the window that Offhand runs in: ' + asks);
     r = mac.call('read_text', { side: 'middle' }); mac.want(/^ERROR side must be left or right/.test(r), r);
   });
   reads('a long text in parts, from both ends, without a gap', {}, function (mac) {
@@ -1239,6 +1240,9 @@ function watchingChecks() {
   watches('finished, each time: again only after it has worked again', {}, function (mac) {
     mac.ui.text = function () { var busy = mac.now < 30 || mac.now > 200 && mac.now < 260; return { text: 'words ' + Math.floor(busy ? mac.now : mac.now < 100 ? 30 : 260), stop: busy }; }; mac.ui.text = (function (f) { return function () { var r = f(); if (mac.now >= 30 && mac.now <= 200) r.text = 'words 30'; return r; }; })(mac.ui.text);
     order(mac, { until: 'finished', each_time: true }); var at = goOn(mac, 900).filter(function (a) { return a[1] === 'hit'; }); mac.want(at.length === 2 && at[0][0] < 45 && at[1][0] >= 263 && at[1][0] < 275, JSON.stringify(at));
+  });
+  watches('finished: a button to stop something that is always there doesn\'t keep it waiting forever', {}, function (mac) {
+    mac.ui.text = function () { return { text: 'words ' + Math.floor(Math.min(mac.now, 30)), stop: true }; }; order(mac, { until: 'finished', each_time: true }); var at = goOn(mac, 2000).filter(function (a) { return a[1] === 'hit'; }); mac.want(at.length === 1 && at[0][0] >= 330 && at[0][0] < 345 && /probably finished/.test(at[0][2]), JSON.stringify(at));
   });
   watches('words that appear, and only once', {}, function (mac) {
     mac.ui.text = function () { return { text: 'Building ...' + (mac.now > 90 ? '\nAll 41 tests pass.' : '') }; }; var r = order(mac, { until: 'words', words: 'tests pass', say: 'The tests are through.' }), at = goOn(mac, 400); mac.want(at.length === 1 && at[0][0] >= 90 && at[0][0] <= 95 && at[0][2] === 'The tests are through.', r + JSON.stringify(at));
