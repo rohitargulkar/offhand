@@ -204,6 +204,13 @@ hands_free_part() (
   print -r -- $'check\t\nCan I run it?' > "$R/question"; hears prompt "Not into the task."; sleep 0.4; check "but while it asks you something, your words are the answer" '[[ ! -e $R/words && "$(<"$R/voice-task")" == "Not into the task." ]]'; rm -f "$R/question" "$R/voice-task" "$R/takes-words"
   leave hands_free; check "the microphone goes off when Offhand does" 'told "^(quit|end of input)$" && ! pgrep -P 1 -f "${T#/private}/ears" > /dev/null'
 )
+lid_part() (   # a closed MacBook has no microphone (26 December 2026: "this is what happened")
+  ears=$T/ears; export OFFHAND_LID=$T/lid.lid; box lid; print closed > "$T/lid.lid"
+  on press; hears problem "No sound comes from the microphone. Check it."; within 3 '(( $(seen "hands-free: the microphone is off") == 1 ))'; check "without sound, and with the MacBook closed, it goes off" '(( $(seen "hands-free: the microphone is off") == 1 ))'
+  sleep 4; check "it stays off as long as the MacBook is closed" '(( $(seen "hands-free: on") == 1 ))'; print open > "$T/lid.lid"; check "and comes back when you open it" 'sleep 1; (( $(seen "hands-free: on") == 2 ))'
+  print closed > "$T/lid.lid"; hears problem "No sound comes from the microphone. Check it."; within 3 '(( $(seen "hands-free: the microphone is off") == 2 ))'; check "closed again" '(( $(seen "hands-free: the microphone is off") == 2 ))'; do_ "talk off" 0.3; print open > "$T/lid.lid"; sleep 4; check "but not if you have switched it off meanwhile" '(( $(seen "hands-free: on") == 2 ))'
+  leave lid
+)
 hands_free_off_part() (
   ears=$T/ears; box hands_free_off
   on "tap mic"; do_ "hold mic" 0.3; check "you can still hold a key to talk, and it isn't heard twice" '(( $(seen "opened \(hold\)") == 1 )) && told "^mute on$"'
@@ -365,7 +372,7 @@ in_use_part() (   # another app, such as a call, uses the microphone when hands-
   leave in_use
 )
 
-parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off question stop_listening hands_free_stop press task two_windows unclear in_use fresh beside) expected=166
+parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free lid hands_free_off question stop_listening hands_free_stop press task two_windows unclear in_use fresh beside) expected=172
 slow_parts=(late_0 late_2 late_5 late_10 no_answer stuck)   # one after the other, these would take minutes
 for part in $wanted; do (( ${parts[(Ie)$part]} || ${slow_parts[(Ie)$part]} )) || { print -u2 "listen-box-test: there is no part $part. There are: $parts $slow_parts"; exit 2; }; done
 (( $#wanted )) && { parts=(${parts:*wanted}) slow_parts=(${slow_parts:*wanted}) expected=0; }
