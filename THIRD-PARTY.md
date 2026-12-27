@@ -111,3 +111,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Dardo, Benson, Jiwa, localdive, iCode Dive and Wingsuit
+
+https://github.com/manurueda/dardo, https://github.com/kenveroworks/benson, https://github.com/AryaBandhu/jiwa, https://github.com/EschatiaLabs/localdive, https://github.com/icodehq/icode-dive and https://github.com/loperdev/wingsuit, read on 26 December 2026.
+
+Only ideas, with code of our own: menu commands by their path (Dardo, Benson), asking the browser whether a page has loaded and the media keys (Benson), and ending a short command that is whole sooner than a sentence (Dardo, Jiwa, localdive).

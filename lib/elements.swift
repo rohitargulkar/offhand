@@ -10,11 +10,15 @@
 //   elements quit PID...                    ask these to quit, as Cmd+Q would. "left": those that are still there, because they ask something
 //   elements tabs PID                       the tabs of the browser window in front: titles, and which one is selected
 //   elements closetabs PID TITLE...         close these, each with its own close button, and say which ones are really gone
+//   elements menu PID PATH [press]          a command in the app's menus, such as "File > Export as PDF…": what it is called exactly; with "press", choose it
+//   elements page PID                       the address of the web page in front, and whether the browser says that it has loaded
+//   elements media KEY                      press a media key: "pause" and "next" only if an app is playing something, "play" only if none is
 //   elements clipboard                      lend the clipboard to a text, until an app has taken it: see "The clipboard" below
 // It prints one line of JSON; "error" is there if something went wrong. A password is never read.
 // The idea of pressing by name, and of checking the element again right before, comes from Open Skydive (see THIRD-PARTY.md).
 import AppKit
 import ApplicationServices
+import CoreAudio
 
 let textRoles: Set<String> = ["AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"]
 let pressRoles: Set<String> = ["AXButton", "AXCheckBox", "AXRadioButton", "AXMenuItem", "AXMenuButton", "AXPopUpButton", "AXLink",
@@ -218,6 +222,71 @@ func waitForPage(_ app: Node, _ most: Double) {   // only while there is a page 
   while Date() < until, let p = webPage(app), p.children.isEmpty, p.text(kAXURLAttribute).hasPrefix("http") { usleep(40_000) }
 }
 
+// MARK: - Menu commands, without opening the menus. (The idea is Dardo's and Benson's, see THIRD-PARTY.md.)
+func plainTitle(_ s: String) -> String {
+  s.lowercased().replacingOccurrences(of: "…", with: "").replacingOccurrences(of: "...", with: "").replacingOccurrences(of: "’", with: "'")
+    .filter { !"“”\"".contains($0) }.trimmingCharacters(in: .whitespaces)
+}
+func menuCommand(_ bar: Node?, _ path: String, _ press: Bool) -> [String: Any] {
+  guard let bar else { return ["error": "no menus"] }
+  let steps = path.components(separatedBy: ">").map(plainTitle).filter { !$0.isEmpty }
+  var items = Array(bar.children.dropFirst()), way: [String] = []      // never the Apple menu: it can restart the Mac
+  func names() -> [String] { items.filter { $0.enabled }.map { $0.text(kAXTitleAttribute) }.filter { !$0.isEmpty }.prefix(60).map { String($0.prefix(80)) } }
+  for (i, step) in steps.enumerated() {
+    let same = items.filter { plainTitle($0.text(kAXTitleAttribute)) == step }
+    guard same.count == 1, !late(2.5) else { return ["error": same.isEmpty ? "none" : "several", "in": way.joined(separator: " > "), "there": names()] }
+    let item = same[0], inside = item.children.first { $0.role == "AXMenu" }
+    way.append(item.text(kAXTitleAttribute))
+    if i + 1 < steps.count { items = inside?.children ?? []; continue }
+    if let inside { items = inside.children; return ["error": "menu", "in": way.joined(separator: " > "), "there": names()] }
+    guard item.enabled else { return ["error": "disabled", "path": way.joined(separator: " > ")] }
+    let found: [String: Any] = ["path": way.joined(separator: " > "), "name": way.last!]
+    if !press { return found }
+    if stopped() { return ["error": "stopped"] }
+    sent = true
+    let result = AXUIElementPerformAction(item.ref, kAXPressAction as CFString)
+    if result == .actionUnsupported || result == .notImplemented { return ["error": "none"] }
+    return found.merging(["done": result == .success ? "press" : "unsure"]) { a, _ in a }
+  }
+  return ["error": "menu", "in": "", "there": names()]
+}
+
+// MARK: - Music and videos
+func someAppPlays() -> Bool {   // as in lib/ears.swift. Asking needs no permission
+  func address(_ what: AudioObjectPropertySelector) -> AudioObjectPropertyAddress { AudioObjectPropertyAddress(mSelector: what, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain) }
+  var all = address(kAudioHardwarePropertyProcessObjectList), size: UInt32 = 0
+  let system = AudioObjectID(kAudioObjectSystemObject)
+  guard AudioObjectGetPropertyDataSize(system, &all, 0, nil, &size) == noErr else { return false }
+  var apps = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+  guard AudioObjectGetPropertyData(system, &all, 0, nil, &size, &apps) == noErr else { return false }
+  return apps.prefix(Int(size) / MemoryLayout<AudioObjectID>.size).contains { app in
+    var on: UInt32 = 0, pid: pid_t = 0, n = UInt32(4), m = UInt32(MemoryLayout<pid_t>.size)
+    var running = address(kAudioProcessPropertyIsRunningOutput), owner = address(kAudioProcessPropertyPID)
+    guard AudioObjectGetPropertyData(app, &running, 0, nil, &n, &on) == noErr, on != 0, AudioObjectGetPropertyData(app, &owner, 0, nil, &m, &pid) == noErr else { return false }
+    var name = [CChar](repeating: 0, count: 256); proc_name(pid, &name, 256)
+    return !String(cString: name).hasPrefix("ears-")                  // Offhand's own ears may hold the loudspeaker open
+  }
+}
+func mediaKey(_ key: String) -> [String: Any] {
+  guard let code = ["pause": 16, "play": 16, "next": 17, "previous": 18][key] else { return ["error": "usage"] }
+  let plays = someAppPlays()
+  if ProcessInfo.processInfo.environment["OFFHAND_MEDIA_ASK"] != nil { return ["plays": plays] }     // for tests: only looks
+  if plays == (key == "play") { return ["error": plays ? "plays" : "silent"] }                       // the same key pauses and plays, so it must not be pressed blindly
+  if stopped() { return ["error": "stopped"] }
+  guard AXIsProcessTrusted() else { return ["error": "permission"] }
+  sent = true
+  for down in [true, false] {
+    NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: NSEvent.ModifierFlags(rawValue: down ? 0xa00 : 0xb00), timestamp: 0, windowNumber: 0, context: nil,
+                       subtype: 8, data1: code << 16 | (down ? 0xa : 0xb) << 8, data2: -1)?.cgEvent?.post(tap: .cghidEventTap)
+    usleep(12_000)
+  }
+  if key == "play" {                                                 // did it begin? If not, the AI has to find something to play
+    for _ in 0..<30 { if someAppPlays() { return ["done": "press"] }; usleep(50_000) }
+    return ["error": "silent"]
+  }
+  return ["done": "press"]
+}
+
 // MARK: - Which apps are open, and quitting them. This needs no permission.
 func openApps() -> [[String: Any]] {   // not the helpers in the menu bar, and no parts of macOS
   let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -238,6 +307,7 @@ func quit(_ pids: [pid_t]) -> [String: Any] {   // politely: an app with unsaved
 func answer(_ args: [String]) -> [String: Any] {
   if args.first == "apps" { return ["apps": openApps()] }
   if args.first == "quit" { return quit(args.dropFirst().compactMap { Int32($0) }) }
+  if args.first == "media" { return mediaKey(args.count > 1 ? args[1] : "") }
   guard args.count >= 2, let pid = Int32(args[1]) else { return ["error": "usage"] }
   var app = Node(ref: pid == 0 ? AXUIElementCreateSystemWide() : AXUIElementCreateApplication(pid))
   AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.7)   // for everything this program asks
@@ -278,6 +348,12 @@ func answer(_ args: [String]) -> [String: Any] {
     return out
   case "tabs": return ["tabs": tabs(app).map(\.title), "selected": tabs(app).first { ($0.node.get(kAXValueAttribute) as? NSNumber)?.boolValue == true }?.title ?? ""]
   case "closetabs": return closeTabs(app, Array(args.dropFirst(2)))
+  case "menu": return menuCommand(app.node(kAXMenuBarAttribute), args.count > 2 ? args[2] : "", args.count > 3 && args[3] == "press")
+  case "page":
+    guard let p = webPage(app) else { return ["error": "no page"] }
+    var out: [String: Any] = ["url": String(p.text(kAXURLAttribute).prefix(2000))]
+    if let l = p.get("AXLoaded") as? Bool { out["loaded"] = l && ((p.get("AXLoadingProgress") as? NSNumber)?.doubleValue ?? 1) >= 1 }
+    return out
   case "list":
     waitForPage(app, 1)
     let all = everything(app)

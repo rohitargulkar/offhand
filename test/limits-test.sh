@@ -74,12 +74,15 @@ instant_part() (   # simple commands without the AI. The tools are in dry-run mo
   check "and the AI hears what was done without it" 1 '[[ $(last_task) == *"I also said \"Scroll down\" \"again\" \"Open Notes.\" \"open YouTube\" \"Search YouTube for black holes.\" \"Look up café & 50% \"x\" on Wikipedia\" \"Open YouTube and search for sea otters\" \"Next tab.\" \"Turn it down a bit.\" \"Again.\", and Offhand did that at once"* ]]'
   # Quitting needs the list of open apps, which these tests don't have. So this only checks what is understood; mcp-smoke.sh checks the rest.
   mkdir -p "$T/apps/Safari.app"
-  means() { ( eval "$(sed -n '/^find_app()/,/^}/p; /^volume_words()/,/^}/p; /^instant()/,/^}/p; /^json_str()/,/^}/p; /^url_words()/,/^}/p' "$F/offhand")"; typeset -A SITES; SPOKEN=0; instant "$1" && print -r -- "$TOOL $ARGS $DONE" || print no ) }
+  means() { ( eval "$(sed -n '/^find_app()/,/^}/p; /^volume_words()/,/^}/p; /^media_words()/,/^}/p; /^instant()/,/^}/p; /^json_str()/,/^}/p; /^url_words()/,/^}/p' "$F/offhand")"; typeset -A SITES; SPOKEN=0; instant "$1" && print -r -- "$TOOL $ARGS $DONE" || print no ) }
   loud() { local w=$1 x bad=""; shift; for x; do [[ "$(means "$x")" == "$w"* ]] || bad+="$x: $(means "$x"); "; done; [[ -z $bad ]] || { print -r -- "$bad"; return 1; }; }
   check "ways to say louder" 1 'loud "volume + 12" "turn it up" "Turn up the music." "louder" "turn the volume up" "volume up" && loud "volume + 6" "a bit louder" "turn it up a little bit" && loud "volume + 25" "turn it up a lot" "way louder"'
   check "and quieter" 1 'loud "volume - 12" "turn it down please" "Offhand, turn down the volume" "quieter" "make it quieter" "lower the volume" && loud "volume - 25" "turn it way down"'
   check "a number, half, all the way, off and on" 1 'loud "volume = 30 " "volume 30" "set the volume to 30%" "turn the volume down to 30 percent" && loud "volume = 50 " "volume to half" && loud "volume = 100 " "full volume" && loud "volume mute" "mute" "mute it" "turn the sound off" && loud "volume unmute" "unmute" "turn the sound back on"'
   check "anything else about sound is for the AI" 1 'loud no "turn my mic volume up" "mute the mic" "turn down the brightness" "turn down the offer" "turn it off" "mute this tab" "mute anna" "volume 300" "turn it down and play jazz" "turn up the volume in spotify" "dont mute it" "reduce the text"'
+  check "pause, play, next and previous song" 1 'loud "media pause" "pause" "Pause the music." "stop the music" && loud "media play" "play" "resume" "play the music" && loud "media next" "next song" "skip this song" "play the next track" && loud "media previous" "previous song" "go back a song"'
+  check "but what to play is for the AI" 1 'loud no "play some jazz" "play the next video on the list" "pause for a minute" "skip the intro" "stop"'
+  says "Next song."; check "\"next song\" needs no AI" 5 'dry | grep -qx "DRY media next" && shows "⚡ Next song." && free'
   check "\"quit\" with one or more apps is understood" 1 '[[ "$(means "Quit Notes.")" == "quit_app {\"names\":[\"Notes\"]} Quit Notes" && "$(means "quit the notes app, chrome and safari please")" == "quit_app {\"names\":[\"Notes\",\"Google Chrome\",\"Safari\"]} Quit Notes, Google Chrome, Safari" ]]'
   check "anything else with \"quit\" is a task for the AI" 1 '[[ "$(means "quit everything")$(means "quit notes and open safari")$(means "quit it")$(means "quit spotify")$(means "quit notes but save it")$(means "quit")$(means "dont quit notes")" == nonononononono ]]'
   types "quit notes"; check "if it can't be done at once, the AI hears it" 6 '[[ $(last_task) == *"quit notes" ]] && free'
@@ -254,7 +257,7 @@ setups_part() (   # "set up for calc". The tools are in dry-run mode and only wr
   types "wait here"; within 6 'shows "Working on it."'; n=$(tasks); says "Set up for lab"; check "during a task it belongs to that task" 6 '(( $(tasks) == n + 1 )) && [[ $(last_task) == *"Set up for lab" ]]'
 )
 
-parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups) expected=148
+parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups) expected=151
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

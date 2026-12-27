@@ -1052,6 +1052,22 @@ EOS
   [[ $1 == [+-]* ]] && LAST_VOLUME=$1 LAST_VOLUME_AT=$EPOCHREALTIME
   return 0
 }
+media_words() {   # is it only about what is playing? Sets ARGS: "pause", "play", "next" or "previous"
+  emulate -L zsh
+  local what='((the |my |this )?(music|song|track|video|playback|audio)|it|this)'
+  if [[ $1 =~ "^pause( $what)?\$" || $1 =~ "^stop (the |my )?(music|song|video|playback)\$" ]]; then ARGS=pause DONE=Paused
+  elif [[ $1 =~ "^(resume|unpause|keep playing)( $what)?\$" || $1 =~ "^play( (it|the music|the song|the video))?( again)?\$" ]]; then ARGS=play DONE=Playing
+  elif [[ $1 =~ '^(play |go to |skip to )?(the )?next (song|track)$' || $1 =~ '^skip( (this|the) (song|track)| it| this)?$' ]]; then ARGS=next DONE="Next song"
+  elif [[ $1 =~ '^(play |go (back )?to )?(the )?(previous|last) (song|track)$' || $1 =~ '^go back (a|one) (song|track)$' ]]; then ARGS=previous DONE="Previous song"
+  else return 1; fi
+}
+press_media() {   # 1: nothing is playing (or already is), so the AI has to look what is meant
+  local said
+  if (( dry_run )); then print -r -- "$(date -u +%Y-%m-%dT%H:%M:%SZ) DRY media $1" >> "$RUN/actions.log"; return 0; fi
+  said=$(OFFHAND_STATE=$STATE OFFHAND_STOP_FILE=$RUN/STOP "$LIB/elements" media "$1" 2>/dev/null)
+  print -r -- "$(date -u +%Y-%m-%dT%H:%M:%SZ) DO  media $1: $said" >> "$RUN/actions.log"
+  case $said in *'"done":"press"'*) return 0 ;; *stopped*) return 130 ;; *unsure*) return 2 ;; *) return 1 ;; esac
+}
 instant() {   # instant LINE: is it one of them? Then this sets TOOL, ARGS and DONE.
   emulate -L zsh; setopt extended_glob
   local s=${${(L)1}//’/\'} n="" m app
@@ -1067,6 +1083,7 @@ instant() {   # instant LINE: is it one of them? Then this sets TOOL, ARGS and D
   fi
   if [[ -n $n ]]; then TOOL=scroll ARGS="{\"direction\":\"$m\",\"amount\":$n}" DONE="Scrolled $m"; return 0; fi
   if volume_words "$s"; then TOOL=volume; return 0; fi
+  if media_words "$s"; then TOOL=media; return 0; fi
   if [[ $s =~ '^(again|once more|more|keep going|keep scrolling)$' ]]; then
     if [[ -n $LAST_VOLUME && $s != 'keep scrolling' ]] && (( LAST_VOLUME_AT > LAST_SCROLL_AT && EPOCHREALTIME - LAST_VOLUME_AT < 15 )); then TOOL=volume ARGS=$LAST_VOLUME; return 0; fi
     [[ -n $LAST_SCROLL ]] && (( EPOCHREALTIME - LAST_SCROLL_AT < 15 )) || return 1
@@ -1107,6 +1124,7 @@ instant() {   # instant LINE: is it one of them? Then this sets TOOL, ARGS and D
 run_instant() {   # does it. 0: done; 130: you stopped it; 2: not certain; 1: it didn't work, so the AI should try
   local pid said t0=$EPOCHREALTIME
   [[ $TOOL == volume ]] && { set_volume "$ARGS"; return; }
+  [[ $TOOL == media ]] && { press_media "$ARGS"; return; }
   # INT is ignored there: Ctrl+C comes through the stop file, so that no key stays pressed.
   ( trap '' INT; exec /usr/bin/env "${(@f)$(mcp_env_pairs 1280 800)}" /usr/bin/osascript -l JavaScript "$LIB/mac-mcp.js" --do "$TOOL" "$ARGS" "offhand-run-$$" ) \
     < /dev/null > "$RUN/instant" 2>> "$RUN/brain.log" &

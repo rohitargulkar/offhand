@@ -216,7 +216,7 @@ var LONG = 'The quick brown fox jumps over the lazy dog, again and again \u{1F98
 function dryRunChecks() {
   return tools('in dry-run mode, no tool touches anything', function (mac) {
     mac.want(mac.inside.CFG.dryRun, 'OFFHAND_DRY_RUN is ignored');
-    var known = Object.keys(ACTIONS).concat('screenshot', 'zoom', 'wait', 'click_element', 'list_elements', 'do_plan', 'quit_app', 'close_tabs', 'point', 'guide', 'find_files', 'open_file', 'move_files').sort().join(), has = mac.inside.TOOLS.map(function (t) { return t.name; }).sort().join();
+    var known = Object.keys(ACTIONS).concat('screenshot', 'zoom', 'wait', 'click_element', 'menu', 'list_elements', 'do_plan', 'quit_app', 'close_tabs', 'point', 'guide', 'find_files', 'open_file', 'move_files').sort().join(), has = mac.inside.TOOLS.map(function (t) { return t.name; }).sort().join();
     mac.want(known === has, 'the test knows the tools ' + known + ' but there are ' + has);
     Object.keys(ACTIONS).forEach(function (tool) { mac.call(tool, ACTIONS[tool]); });
     mac.call('type_text', { text: 'hello', method: 'keys' }); mac.call('do_plan', { steps: [{ type: 'hello' }, { keys: 'tab' }, { keys: 'cmd+n' }, { open_app: 'Notes' }, { open_url: 'example.com' }] });
@@ -634,6 +634,8 @@ function pretend(mac, ui) {
     mac.asked.push(args.join(' '));
     var r = args[0] === 'at' ? (typeof ui.at === 'function' ? ui.at() : ui.at) : args[0] === 'focus' ? ui.focus : args[0] === 'list' ? { items: ui.list, window: ui.listWindow } : args[0] === 'cursor' ? (typeof ui.cursor === 'function' ? ui.cursor() : ui.cursor || { error: 'nothing' }) : { done: 'front' };
     if (args[0] === 'press') { mac.presses.push({ t: mac.now, name: args[3] }); r = ui.press || { done: 'press' }; }
+    if (args[0] === 'menu') { r = (ui.menu || {})[args[2]] || { error: 'none', in: 'File', there: ['New Note', 'Print…'] }; if (args[3] === 'press' && r.path) { mac.presses.push({ t: mac.now, name: r.path }); r = ui.press || { done: 'press' }; } }
+    if (args[0] === 'page') r = typeof ui.page === 'function' ? ui.page() : ui.page;
     if (args[0] === 'apps') r = { apps: ui.apps };
     if (args[0] === 'tabs') r = { tabs: ui.tabs };
     if (args[0] === 'closetabs') { mac.closes = (mac.closes || []).concat([args.slice(2)]); r = { closed: [], left: [], noButton: [] }; args.slice(2).forEach(function (t) { if (t === ui.asksFirst) r.left.push(t); else if (t === ui.narrow) r.noButton.push(t); else { r.closed.push(t); ui.tabs.splice(ui.tabs.indexOf(t), 1); } }); r.tabs = ui.tabs; }
@@ -956,6 +958,20 @@ function safetyChecks() {
     mac.call('click', { x: 500, y: 300, target: 'blue Continue button' }); mac.want(mac.dialogs.length === 2 && !did(mac), 'Continue, with nothing known about the page: ' + mac.story());
     r = mac.call('click', { x: 500, y: 300, target: 'search field' }); mac.want(mac.dialogs.length === 2 && did(mac) === 2, 'harmless: ' + r);
     mac.ui.broken = true; mac.events = []; r = mac.call('click', AT); mac.want(/^ERROR Nothing was clicked/.test(r) && !did(mac), 'with a broken helper: ' + r);
+  });
+  var MENU = { 'File > New Note': { path: 'File > New Note', name: 'New Note' }, 'File > Delete Note': { path: 'File > Delete Note', name: 'Delete Note' }, 'File > Save': { error: 'disabled', path: 'File > Save' } };
+  safe('a harmless menu command is chosen at once, without a question', { app: 'Notes', menu: MENU }, function (mac) {
+    var r = mac.call('menu', { path: 'File > New Note' }); mac.want(/^Done: choose "File > New Note"/.test(r) && mac.presses.length === 1 && !mac.dialogs.length && did(mac) === 1, r);
+  });
+  safe('a menu command that deletes asks like a button', { app: 'Notes', menu: MENU }, function (mac) {
+    say(mac, 'No'); var r = mac.call('menu', { path: 'File > Delete Note' }); mac.want(mac.dialogs.length === 1 && !did(mac), r); say(mac, 'Yes'); r = mac.call('menu', { path: 'File > Delete Note' }); mac.want(mac.presses.length === 1, 'after a Yes: ' + r);
+  });
+  safe('a menu command that is missing or greyed out: nothing is chosen, and it says what is there', { app: 'Notes', menu: MENU }, function (mac) {
+    var r = mac.call('menu', { path: 'File > Burn' }); mac.want(/no such command.*New Note \| Print/.test(r) && !did(mac), r); r = mac.call('menu', { path: 'File > Save' }); mac.want(/greyed out/.test(r) && !did(mac), r);
+  });
+  safe('no menus in Terminal, and one that isn\'t confirmed is never chosen twice', { app: 'Terminal', menu: MENU }, function (mac) {
+    var r = mac.call('menu', { path: 'File > New Note' }); mac.want(/use the keyboard in Terminal/.test(r) && !did(mac), r); mac.ui.app = 'Notes'; mac.inside.refused = false; mac.ui.press = { error: 'no answer' };
+    r = mac.call('menu', { path: 'File > New Note' }); mac.want(/didn't confirm it/.test(r) && mac.presses.length === 1, r);
   });
   safe('what the AI calls it counts, too, if it is the riskier one', { at: button('Go') }, function (mac) {
     say(mac, 'No'); mac.call('click', { x: 500, y: 300, target: 'Pay now' }); mac.want(mac.dialogs.length === 1 && !did(mac), mac.story());
@@ -1475,6 +1491,13 @@ function settleChecks() {
   waits('if nothing happens, it doesn\'t wait for ever', [[0, shows(A)]], 'click', click, 0.6, 1.4);
   waits('nor if something keeps moving', [[0, shows(A)], [0.1, spins]], 'click', click, 1.4, 2.1);
   waits('a page in the browser always gets its 2 seconds', [[0, shows(A)], [0.3, shows(B)]], 'open_url', { url: 'https://example.com' }, 2, 2.6);
+  function browser(page) { return function (mac) { pretend(mac, {}); mac.ui.page = function () { return page(mac.now); }; }; }
+  var NEW = 'https://www.example.com/', OLD = 'https://other.org/';
+  waits('sooner if the browser says that the new page has loaded', [[0, shows(A)], [0.5, shows(B)]], 'open_url', { url: 'https://example.com' }, 0.6, 1.4, browser(function (t) { return t > 0.4 ? { url: NEW, loaded: true } : { url: OLD, loaded: true }; }));
+  waits('but not while it is still the page from before', [[0, shows(A)], [0.5, shows(B)]], 'open_url', { url: 'https://example.com' }, 2, 2.8, browser(function () { return { url: OLD, loaded: true }; }));
+  waits('nor while it is loading', [[0, shows(A)], [0.5, shows(B)]], 'open_url', { url: 'https://example.com' }, 2, 2.8, browser(function (t) { return t > 0.4 ? { url: NEW, loaded: false } : { url: OLD, loaded: true }; }));
+  waits('nor if it was sent somewhere else, such as to a login', [[0, shows(A)], [0.5, shows(B)]], 'open_url', { url: 'https://example.com' }, 2, 2.8, browser(function (t) { return { url: t > 0.4 ? 'https://login.net/' : OLD, loaded: true }; }));
+  waits('nor if the browser doesn\'t say', [[0, shows(A)], [0.5, shows(B)]], 'open_url', { url: 'https://example.com' }, 2, 2.8, browser(function () { return { error: 'no page' }; }));
   waits('and longer while it is still changing', [[0, shows(A)], [0.3, spins], [3.5, shows(B)]], 'open_url', { url: 'https://example.com' }, 3.5, 4.2);
   waits('if it can\'t look, the fixed time counts', [[0, shows(null)]], 'click', click, 0.6, 1);
   waits('nor without an earlier picture', [[0, shows(B)]], 'click', click, 0.6, 1, function (mac) { mac.inside.lastLook = null; });
@@ -2305,8 +2328,8 @@ protocol_part() (
   } | $server > "$D/replies" 2> "$D/errors"
   code=$pipestatus[2] replies=("${(@f)$(<"$D/replies")}")
   check "MCP: the server introduces itself" "$(has "$replies[1]" '"id":"first"')" "$(has "$replies[1]" '"protocolVersion":"2025-06-18"')" "$(has "$replies[1]" '"name":"offhand-mac"')"
-  names=(screenshot zoom click click_element list_elements move_mouse drag scroll type_text press_key do_plan open_app quit_app close_tabs open_url wait ask_user point guide find_files open_file move_files)
-  check "MCP: it lists its 22 tools" "$(is "$(grep -o '"name":"[a-z_]*","description"' <<< "$replies[2]" | cut -d'"' -f4 | tr '\n' ' ')" "$names ")" "$(is "$(grep -o '"inputSchema":{"type":"object"' <<< "$replies[2]" | grep -c .)" 22)"
+  names=(screenshot zoom click click_element menu list_elements move_mouse drag scroll type_text press_key do_plan open_app quit_app close_tabs open_url wait ask_user point guide find_files open_file move_files)
+  check "MCP: it lists its 23 tools" "$(is "$(grep -o '"name":"[a-z_]*","description"' <<< "$replies[2]" | cut -d'"' -f4 | tr '\n' ' ')" "$names ")" "$(is "$(grep -o '"inputSchema":{"type":"object"' <<< "$replies[2]" | grep -c .)" 23)"
   check "MCP: ping, also in two pieces" "$(is "$replies[3]" '{"jsonrpc":"2.0","id":3,"result":{}}')" "$(is "$replies[9]" '{"jsonrpc":"2.0","id":8,"result":{}}')"
   check "MCP: errors for an unknown method, a broken line, an unknown tool and missing arguments" "$(has "$replies[4]" '"id":4,"error":{"code":-32601')" \
     "$(has "$replies[5]" '"id":null,"error":{"code":-32700')" "$(has "$replies[6]" 'Unknown tool: no_such_tool"}],"isError":true')" "$(has "$replies[7]" 'x must be a number"}],"isError":true')"
