@@ -20,7 +20,7 @@ Automatic tests can't check these, because they need your real microphone, your 
 
 ## 3. Hold to talk
 
-1. Hold **Cmd + right Shift**, wait until the round button shows 👂, say "What is the capital of Spain?", and let go.
+1. Hold **Cmd + right Shift**, wait until the bubble says "Listening", say "What is the capital of Spain?", and let go.
 2. Your words should appear beside the round button, and no dark box at the bottom of the screen. The orange dot goes away.
 3. If your words don't arrive, start it with `OFFHAND_BOX=1 offhand`: that brings the dark box back. Tell Claude.
 

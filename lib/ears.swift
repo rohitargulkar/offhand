@@ -46,6 +46,8 @@ let stopFirst = pattern("^\(BEFORE_STOP)\(STOP)\\b")
 let name = pattern("^(?:(?:hey|hi|hello|okay|ok|yo|so|and|oh|er|h?[ue]?m+|uh)[\\s,.!]+)*(?:pay )?\(NAME)\\b[\\s,.;:!?-]*")
 // (A trailing "and" is often written "Ann".)
 let unfinished = pattern("(?:,|\\b(?:and|or|but|so|because|if|when|while|then|to|the|a|an|of|with|from|for|at|into|my|your|our|their|his|is|are|ann|um|uh|uhm|er|erm|hmm)[\\s.…]*)$")
+/// These are whole as they are, so nothing more has to be waited for. Not "open ...", "play" or "search": those often go on after a moment ("... and").
+let whole = pattern("^(?:please )?(?:(?:scroll|page) (?:up|down)(?: (?:more|again|a (?:lot|bit|little|little bit|page)))?|(?:turn (?:it|the (?:volume|music|sound)) (?:up|down)|(?:make it )?(?:louder|quieter)|volume (?:up|down)|a (?:bit|little) (?:louder|quieter))(?: a (?:bit|little|little bit|lot))?|(?:un)?mute(?: it)?|pause(?: (?:it|(?:the |my )?(?:music|song|video)))?|(?:next|previous|last) (?:song|track|tab)|skip (?:this|the) (?:song|track))(?: please)?[\\s.!]*$")
 let filler = pattern("^(?:(?:h?[ue]?m+|uh+|er+|ah+|eh|oh+|mhm|uh-huh|mm-hmm|huh)[\\s,.!?…-]*)*$")
 
 func pattern(_ s: String) -> NSRegularExpression { try! NSRegularExpression(pattern: s, options: .caseInsensitive) }
@@ -585,7 +587,10 @@ actor Ears {
   }
 
   /// The pause after the last word that ends the prompt.
-  private func wait(_ text: String = "") -> Double { fits(unfinished, text.isEmpty ? phrases.last?.text ?? "" : text) == nil ? pause : pause + UNFINISHED }
+  private func wait(_ text: String = "") -> Double {
+    if text.isEmpty && !working, case let all = current().text, fits(whole, rest(all, after: fits(name, all) ?? 0)) != nil { return min(pause, PHRASE_GAP) }
+    return fits(unfinished, text.isEmpty ? phrases.last?.text ?? "" : text) == nil ? pause : pause + UNFINISHED
+  }
 
   // MARK: words
 

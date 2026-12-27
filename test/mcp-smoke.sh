@@ -157,7 +157,7 @@ function makeMac() {
 }
 
 // Loads the file into this Mac. The result reaches inside it: these names can be read, and replaced.
-var INSIDE = ['bg', 'wasIn', 'appWindows', 'helperSays', 'toBackground', 'usersPid', 'windowAt', 'mayUse', 'lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'defaultApp', 'isInstalled', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText', 'hasWords', 'wordsOn', 'placesOf'];
+var INSIDE = ['bg', 'lookAt', 'plainLook', 'firstLook', 'keyPlace',  'wasIn', 'appWindows', 'helperSays', 'toBackground', 'usersPid', 'windowAt', 'mayUse', 'lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'defaultApp', 'isInstalled', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText', 'hasWords', 'wordsOn', 'placesOf'];
 function load(mac, wait) {
   var inside = '\n;return {' + INSIDE.map(function (n) { return 'get ' + n + '() { return ' + n + '; }, set ' + n + '(value) { ' + n + ' = value; }'; }).join() + '};';
   return new Function('$', 'Application', 'delay', 'Date', 'Ref', read(file) + inside)(mac.bridge, mac.apps, wait || mac.pass, mac.clock, function () { return [0]; });
@@ -216,7 +216,7 @@ var LONG = 'The quick brown fox jumps over the lazy dog, again and again \u{1F98
 function dryRunChecks() {
   return tools('in dry-run mode, no tool touches anything', function (mac) {
     mac.want(mac.inside.CFG.dryRun, 'OFFHAND_DRY_RUN is ignored');
-    var known = Object.keys(ACTIONS).concat('screenshot', 'zoom', 'wait', 'click_element', 'list_elements', 'do_plan', 'quit_app', 'close_tabs', 'point', 'guide', 'find_files', 'open_file', 'move_files').sort().join(), has = mac.inside.TOOLS.map(function (t) { return t.name; }).sort().join();
+    var known = Object.keys(ACTIONS).concat('screenshot', 'zoom', 'wait', 'click_element', 'menu', 'list_elements', 'do_plan', 'quit_app', 'close_tabs', 'point', 'guide', 'find_files', 'open_file', 'move_files').sort().join(), has = mac.inside.TOOLS.map(function (t) { return t.name; }).sort().join();
     mac.want(known === has, 'the test knows the tools ' + known + ' but there are ' + has);
     Object.keys(ACTIONS).forEach(function (tool) { mac.call(tool, ACTIONS[tool]); });
     mac.call('type_text', { text: 'hello', method: 'keys' }); mac.call('do_plan', { steps: [{ type: 'hello' }, { keys: 'tab' }, { keys: 'cmd+n' }, { open_app: 'Notes' }, { open_url: 'example.com' }] });
@@ -634,6 +634,8 @@ function pretend(mac, ui) {
     mac.asked.push(args.join(' '));
     var r = args[0] === 'at' ? (typeof ui.at === 'function' ? ui.at() : ui.at) : args[0] === 'focus' ? ui.focus : args[0] === 'list' ? { items: ui.list, window: ui.listWindow } : args[0] === 'cursor' ? (typeof ui.cursor === 'function' ? ui.cursor() : ui.cursor || { error: 'nothing' }) : { done: 'front' };
     if (args[0] === 'press') { mac.presses.push({ t: mac.now, name: args[3] }); r = ui.press || { done: 'press' }; }
+    if (args[0] === 'menu') { r = (ui.menu || {})[args[2]] || { error: 'none', in: 'File', there: ['New Note', 'Print…'] }; if (args[3] === 'press' && r.path) { mac.presses.push({ t: mac.now, name: r.path }); r = ui.press || { done: 'press' }; } }
+    if (args[0] === 'page') r = typeof ui.page === 'function' ? ui.page() : ui.page;
     if (args[0] === 'apps') r = { apps: ui.apps };
     if (args[0] === 'tabs') r = { tabs: ui.tabs };
     if (args[0] === 'closetabs') { mac.closes = (mac.closes || []).concat([args.slice(2)]); r = { closed: [], left: [], noButton: [] }; args.slice(2).forEach(function (t) { if (t === ui.asksFirst) r.left.push(t); else if (t === ui.narrow) r.noButton.push(t); else { r.closed.push(t); ui.tabs.splice(ui.tabs.indexOf(t), 1); } }); r.tabs = ui.tabs; }
@@ -745,6 +747,12 @@ function sharingChecks() {
     mac.want(!did(mac) && /the user has just used the mouse/.test(r), r);
     mac.inside.lastLook = 'other'; mac.pass(3); r = mac.call('press_key', { keys: 'cmd+t' }); mac.want(did(mac) > 0, 'after it has looked: ' + r);
   });
+  shared('but opening an app, a page or a file doesn\'t depend on what was there, so it is just done', function (mac) {
+    [['open_app', { name: 'Notes' }], ['open_url', { url: 'https://example.com' }]].forEach(function (a) {
+      mac.pass(5); moves(mac, mac.now, mac.now + 2); mac.pass(0.5); mac.inside.lastLook = 'same'; mac.look = 'other'; var t = mac.now, r = mac.call(a[0], a[1]);
+      mac.want(/^Done/.test(r), a[0] + ': ' + r); mac.want(mac.now - t > 2.5, a[0] + ': it didn\'t wait until you had let go: ' + (mac.now - t));
+    });
+  });
   shared('what you did long ago doesn\'t matter', function (mac) { mac.pass(1); mac.userMouse = mac.now; mac.pass(4); var t = mac.now; mac.call('click', CLICK); mac.want(down(mac).t - t < 1, 'it waited'); });
   shared('a stop while it waits ends it', function (mac) {
     mac.pass(1); moves(mac, 1, 60); mac.pass(0.5); mac.at(3, function () { mac.files[STOP] = 'Esc held down'; }); var r = mac.call('click', CLICK);
@@ -776,6 +784,21 @@ function sharingChecks() {
   shows('a step with typing waits until you have stopped typing', function (mac) {
     for (var t = 4; t < 9; t += 0.5) mac.at(t, function () { mac.userKey = mac.now; }); var r = mac.call('guide', { x: 640, y: 400, text: 'Type your name', until: 'typing' }); mac.want(/typed something/.test(r) && mac.now > 10.5 && mac.now < 14, r + ' at ' + mac.now);
   });
+  shows('"Done" in the bubble ends a step, whatever it waited for, and the AI looks for itself', function (mac, mark) {
+    ['click', 'typing', 'change'].forEach(function (until) {
+      var t = mac.now; mac.at(t + 5, function () { mac.files[RUN + '/marked'] = '\n' + mark().id + ' done 1\n'; }); var r = mac.call('guide', { x: 640, y: 400, text: 'Select the ticket', until: until });
+      mac.want(/The user says that it is done\. Look whether that was right/.test(r) && mac.now - t < 8 && !mark() && !did(mac), until + ': ' + r + ' after ' + (mac.now - t));
+    });
+  });
+  shows('a "Done" for an earlier drawing doesn\'t count', function (mac, mark) {
+    mac.at(5, function () { mac.files[RUN + '/marked'] = '\n1-1 done 1\n'; }); var r = mac.call('guide', { x: 640, y: 400, text: 'Click it', seconds: 20 }); mac.want(/hasn't done it after 2\d seconds/.test(r), r);
+  });
+  function talks(mac, at) { mac.at(at, function () { mac.files[RUN + '/said-now'] = '2'; }); }
+  shows('a step that waits for you ends when you say something', function (mac, mark) { talks(mac, 7); var r = mac.call('guide', { x: 640, y: 400, text: 'Click it' }); mac.want(/has just said something.*come next/.test(r) && mac.now < 9 && !mark(), r + ' at ' + mac.now); });
+  shows('so does a long wait, for a reply or a download', function (mac) {
+    [{ seconds: 600, until_change: true }, { seconds: 30 }].forEach(function (a) { var t = mac.now; delete mac.files[RUN + '/said-now']; talks(mac, t + 6); var r = mac.call('wait', a); mac.want(/has just said something/.test(r) && mac.now - t < 9 && mac.now - t > 5, r + ' after ' + (mac.now - t)); });
+  });
+  shows('once the AI has your words, it can wait again', function (mac) { mac.files[RUN + '/said-now'] = '3'; mac.files[RUN + '/got'] = '3'; var t = mac.now, r = mac.call('wait', { seconds: 12 }); mac.want(/Waited 12s/.test(r) && mac.now - t > 11.9, r + ' after ' + (mac.now - t)); });
   shows('without you, a step ends after its time', function (mac, mark) { var r = mac.call('guide', { x: 640, y: 400, text: 'Click it', seconds: 30 }); mac.want(/hasn't done it after 3\d seconds/.test(r) && !mark(), r); });
   shows('a stop during a step takes the drawing away', function (mac, mark) { mac.at(6, function () { mac.files[STOP] = 'Esc held down'; }); var r = mac.call('guide', { x: 640, y: 400, text: 'Click it' }); mac.want(/EMERGENCY STOP/.test(r) && !mark() && mac.now < 8, r); });
   shows('what you did during a lesson doesn\'t hold up the next step', function (mac, mark) {
@@ -956,6 +979,20 @@ function safetyChecks() {
     mac.call('click', { x: 500, y: 300, target: 'blue Continue button' }); mac.want(mac.dialogs.length === 2 && !did(mac), 'Continue, with nothing known about the page: ' + mac.story());
     r = mac.call('click', { x: 500, y: 300, target: 'search field' }); mac.want(mac.dialogs.length === 2 && did(mac) === 2, 'harmless: ' + r);
     mac.ui.broken = true; mac.events = []; r = mac.call('click', AT); mac.want(/^ERROR Nothing was clicked/.test(r) && !did(mac), 'with a broken helper: ' + r);
+  });
+  var MENU = { 'File > New Note': { path: 'File > New Note', name: 'New Note' }, 'File > Delete Note': { path: 'File > Delete Note', name: 'Delete Note' }, 'File > Save': { error: 'disabled', path: 'File > Save' } };
+  safe('a harmless menu command is chosen at once, without a question', { app: 'Notes', menu: MENU }, function (mac) {
+    var r = mac.call('menu', { path: 'File > New Note' }); mac.want(/^Done: choose "File > New Note"/.test(r) && mac.presses.length === 1 && !mac.dialogs.length && did(mac) === 1, r);
+  });
+  safe('a menu command that deletes asks like a button', { app: 'Notes', menu: MENU }, function (mac) {
+    say(mac, 'No'); var r = mac.call('menu', { path: 'File > Delete Note' }); mac.want(mac.dialogs.length === 1 && !did(mac), r); say(mac, 'Yes'); r = mac.call('menu', { path: 'File > Delete Note' }); mac.want(mac.presses.length === 1, 'after a Yes: ' + r);
+  });
+  safe('a menu command that is missing or greyed out: nothing is chosen, and it says what is there', { app: 'Notes', menu: MENU }, function (mac) {
+    var r = mac.call('menu', { path: 'File > Burn' }); mac.want(/no such command.*New Note \| Print/.test(r) && !did(mac), r); r = mac.call('menu', { path: 'File > Save' }); mac.want(/greyed out/.test(r) && !did(mac), r);
+  });
+  safe('no menus in Terminal, and one that isn\'t confirmed is never chosen twice', { app: 'Terminal', menu: MENU }, function (mac) {
+    var r = mac.call('menu', { path: 'File > New Note' }); mac.want(/use the keyboard in Terminal/.test(r) && !did(mac), r); mac.ui.app = 'Notes'; mac.inside.refused = false; mac.ui.press = { error: 'no answer' };
+    r = mac.call('menu', { path: 'File > New Note' }); mac.want(/didn't confirm it/.test(r) && mac.presses.length === 1, r);
   });
   safe('what the AI calls it counts, too, if it is the riskier one', { at: button('Go') }, function (mac) {
     say(mac, 'No'); mac.call('click', { x: 500, y: 300, target: 'Pay now' }); mac.want(mac.dialogs.length === 1 && !did(mac), mac.story());
@@ -1320,6 +1357,27 @@ function elementChecks() {
     mac.call('background', { app: 'Notes' }); [['drag', { from_x: 1, from_y: 100, to_x: 300, to_y: 300 }], ['move_mouse', { x: 5, y: 50 }], ['open_app', { name: 'Safari' }]].forEach(function (t) { var r = mac.call(t[0], t[1]); mac.want(/^ERROR/.test(r) && noMouse(mac) && !mac.ran.length, t[0] + ': ' + r); });
     mac.says = { error: 'macos' }; var r = mac.call('click', { x: 400, y: 250, target: 'New Note' }); mac.want(/^ERROR This version of macOS no longer/.test(r) && noMouse(mac), r);
   });
+  // On 26 December 2026, the address stood in Chrome's address bar twice, and the page never came: Return does nothing there in a covered window.
+  var BAR = { role: 'AXTextField', name: 'Address and search bar', window: 'New Tab', x: 1, y: 1 }, TAB = { list: [item('Address and search bar', 500, 80, 'field')], at: { chain: [BAR], window: 'New Tab' }, cursor: BAR, focus: BAR };
+  function chrome(mac) { mac.win = { app: 'Google Chrome', pid: 77, id: 9, title: 'New Tab', x: 300, y: 100, w: 800, h: 500, seen: true }; var r = mac.call('background', { app: 'Google Chrome' }); mac.ran = []; return r; }
+  function opened(mac) { return mac.ran.map(function (x) { return x.line; }).filter(function (l) { return /bin\/open /.test(l); }).join(' | '); }
+  behind('a page opens in that browser without coming to the front, also if the address is typed into the address bar', TAB, function (mac) {
+    var r = chrome(mac), GO = '/usr/bin/open -g -a Google Chrome https://humanbenchmark.com/tests/reactiontime'; mac.want(/Open pages and searches with open_url/.test(r), r);
+    r = mac.call('open_url', { url: 'humanbenchmark.com/tests/reactiontime' }); mac.want(/^Done: open https/.test(r) && opened(mac) === GO, opened(mac) + ' ' + r);
+    [{ field: 'Address and search bar' }, {}].forEach(function (a) { mac.ran = []; mac.sent = []; mac.pass(3); r = mac.call('type_text', Object.assign({ text: 'humanbenchmark.com/tests/reactiontime', press_return: true }, a)); mac.want(/^Done: open https/.test(r) && opened(mac) === GO && !mac.sent.length && noMouse(mac), JSON.stringify(a) + opened(mac) + mac.sent + r); });
+  });
+  behind('a search isn\'t typed there either, and Return isn\'t pressed: the AI hears what works', TAB, function (mac) {
+    chrome(mac); [['type_text', { text: 'otters', press_return: true }], ['press_key', { keys: 'return' }]].forEach(function (t) { var r = mac.call(t[0], t[1]); mac.want(/^ERROR Nothing was .*Use open_url/.test(r) && !mac.sent.length && noMouse(mac) && !opened(mac), t[0] + ': ' + r); mac.pass(3); });
+    mac.ui.cursor = mac.ui.focus = { role: 'AXTextField', name: 'Street address', window: 'New Tab', x: 1, y: 1 }; mac.call('screenshot'); var r = mac.call('type_text', { text: '12 Main St', press_return: true }); mac.want(mac.sent[0] === 'text 77 "12 Main St"', 'a field in a page is no address bar: ' + r);
+  });
+  behind('a page never opens in another window, or while it works in another app', TAB, function (mac) {
+    chrome(mac); mac.inside.appWindows = function () { return [Object.assign({}, mac.win, { id: 10, title: 'My mail' }), mac.win]; };
+    var r = mac.call('open_url', { url: 'example.com' }); mac.want(/^ERROR Nothing was done: Google Chrome has another window in use \("My mail"\)/.test(r) && !opened(mac), r);
+    mac.inside.bg = Object.assign({}, mac.win, { app: 'Notes' }); mac.pass(3); r = mac.call('open_url', { url: 'example.com' }); mac.want(/^ERROR Nothing was done: you are working in the background in Notes/.test(r) && !opened(mac), r);
+  });
+  behind('in front, the address bar works as before', TAB, function (mac) {
+    mac.ui.app = 'Google Chrome'; var r = mac.call('type_text', { text: 'otters', press_return: true }); mac.want(/^Done: type "otters" and press Return/.test(r), r);
+  });
   function sentTogether(mac) { mac.inside.sentAt = mac.clock.now(); mac.events = []; }
   named('text sent together with the step before it needs a text field', typing(null), function (mac) {
     mac.call('press_key', { keys: 'cmd+n' }); sentTogether(mac);
@@ -1471,10 +1529,41 @@ function settleChecks() {
     var P = A.slice(); [[31, 20], [32, 20], [31, 21], [32, 21], [31, 22]].forEach(function (q) { P[q[0] + (q[1] - 2) * 64] = 20; }); m = go(function () { return A; }, function (x) { x.inside.shown.look = P; x.inside.shown.pointer = { x: 712, y: 462 }; }); mac.want(/nothing but small things/.test(m.said), 'the pointer in the picture is no change: ' + m.said);
     m = go(function () { return B; }, function (x) { x.inside.sentAt = x.clock.now(); }); mac.want(m.now > 25, 'sent together with the step before it, it waits for what comes: ' + m.said + ' at ' + m.now);
   });
+  function came(name, now, ui, test) { // the task came with a picture that looks like A
+    tools('a picture with the task: ' + name, function (mac) {
+      pretend(mac, ui); mac.inside.CFG.lookFirst = true; mac.files[RUN + '/first-look.jpg'] = 'x'; mac.inside.shown = null; mac.inside.unseen = { text: '', other: 'the start', moved: false };
+      mac.inside.lookAt = function () { return A.slice(); }; mac.inside.plainLook = function () { return now.slice(); }; mac.inside.glance = function () { return now.slice(); }; test(mac);
+    });
+  }
+  var NEAR = A.slice(); // changed, but not where the click goes
+  for (var y0 = 0; y0 < 6; y0++) for (var x0 = 0; x0 < 6; x0++) NEAR[(14 + y0) * 64 + 24 + x0] = A[(14 + y0) * 64 + 24 + x0] > 128 ? 0 : 255;
+  came('a click needs no other look first', A, { at: button('Next') }, function (mac) { var r = mac.call('click', { x: 100, y: 100 }); mac.want(/^Done/.test(r), r); });
+  came('but the place must still look the same', B, { at: button('Next') }, function (mac) { var r = mac.call('click', { x: 100, y: 100 }); mac.want(/^Nothing was done, because the screen there has changed/.test(r) && !did(mac), r); });
+  came('if the screen has changed elsewhere, nothing is sent before a new look', NEAR, { at: button('Send') }, function (mac) { mac.files['/make-believe/run/asked'] = 'send it\n'; mac.inside.CFG.askedFile = '/make-believe/run/asked'; var r = mac.call('click', { x: 100, y: 100 }); mac.want(/hard to undo, and you haven't seen the screen/.test(r) && !did(mac), r); });
+  came('and if nothing has changed, what you asked for is sent', A, { at: button('Send') }, function (mac) { mac.files['/make-believe/run/asked'] = 'send it\n'; mac.inside.CFG.askedFile = '/make-believe/run/asked'; var r = mac.call('click', { x: 100, y: 100 }); mac.want(/^Done/.test(r) && did(mac) && !mac.dialogs.length, r); });
+  tools('a picture with the task: without one, a click still needs a look first', function (mac) { pretend(mac, { at: button('Next') }); mac.inside.CFG.lookFirst = true; mac.inside.shown = null; mac.inside.seen = null; var r = mac.call('click', { x: 100, y: 100 }); mac.want(/^Nothing was done: you haven't seen the screen/.test(r) && !did(mac), r); });
+  tools('waiting: with the feed of the screen, a big change counts as soon as it holds still', function (mac) {
+    function fed(l) { l = l.slice(); l.feed = true; l.at = { x: 5, y: 5 }; return l; }
+    var m0; function go(look) { var m = m0 = makeMac(); loadTools(m); m.inside.capture = function () { return ''; }; m.inside.glance = function () { m.pass(0.01); return fed(look(m.now)); }; m.inside.shown = null; m.said = m.call('wait', { seconds: 30, until_change: true }); return m; }
+    var m = go(function (t) { return t > 5 ? B : A; }); mac.want(/changed after/.test(m.said) && m.now > 5 && m.now < 5.9, 'at once: ' + m.said + ' at ' + m.now);
+    m = go(function (t) { return t < 5 ? A : t < 7 ? (Math.floor(t * 9) % 2 ? B : C) : B; }); mac.want(/changed/.test(m.said) && m.now > 6.5 && m.now < 9, 'not while it goes on changing: ' + m.said + ' at ' + m.now);
+    m = go(function () { return A; }); mac.want(/nothing but small things/.test(m.said) && m.now >= 29, 'never: ' + m.said + ' at ' + m.now);
+    m = go(function (t) { if (t > 3 && !m0.files[RUN + '/said-now']) { m0.files[RUN + '/said-now'] = '2'; m0.files[RUN + '/got'] = '1'; } return A; }, 1); mac.want(/has just said something/.test(m.said) && m.now < 3.5, 'and it ends at once when the user speaks: ' + m.said + ' at ' + m.now);
+    var S = A.slice(); for (var i = 700; i < 730; i++) S[i] = A[i] > 128 ? 0 : 255; // a small thing that blinks, half a second on and off
+    m = go(function (t) { return Math.floor(t * 2) % 2 ? S : A; }); mac.want(/nothing but small things/.test(m.said), 'something small that blinks is no news: ' + m.said + ' at ' + m.now);
+    m = go(function (t) { return t > 5 ? S : A; }); mac.want(/changed/.test(m.said) && m.now < 9, 'something small that has come and stays is: ' + m.said + ' at ' + m.now);
+  });
   waits('a slow app is given longer', [[0, shows(A)], [0.8, shows(B)]], 'click', click, 0.85, 1.4);
   waits('if nothing happens, it doesn\'t wait for ever', [[0, shows(A)]], 'click', click, 0.6, 1.4);
   waits('nor if something keeps moving', [[0, shows(A)], [0.1, spins]], 'click', click, 1.4, 2.1);
   waits('a page in the browser always gets its 2 seconds', [[0, shows(A)], [0.3, shows(B)]], 'open_url', { url: 'https://example.com' }, 2, 2.6);
+  function browser(page) { return function (mac) { pretend(mac, {}); mac.ui.page = function () { return page(mac.now); }; }; }
+  var NEW = 'https://www.example.com/', OLD = 'https://other.org/';
+  waits('sooner if the browser says that the new page has loaded', [[0, shows(A)], [0.5, shows(B)]], 'open_url', { url: 'https://example.com' }, 0.6, 1.4, browser(function (t) { return t > 0.4 ? { url: NEW, loaded: true } : { url: OLD, loaded: true }; }));
+  waits('but not while it is still the page from before', [[0, shows(A)], [0.5, shows(B)]], 'open_url', { url: 'https://example.com' }, 2, 2.8, browser(function () { return { url: OLD, loaded: true }; }));
+  waits('nor while it is loading', [[0, shows(A)], [0.5, shows(B)]], 'open_url', { url: 'https://example.com' }, 2, 2.8, browser(function (t) { return t > 0.4 ? { url: NEW, loaded: false } : { url: OLD, loaded: true }; }));
+  waits('nor if it was sent somewhere else, such as to a login', [[0, shows(A)], [0.5, shows(B)]], 'open_url', { url: 'https://example.com' }, 2, 2.8, browser(function (t) { return { url: t > 0.4 ? 'https://login.net/' : OLD, loaded: true }; }));
+  waits('nor if the browser doesn\'t say', [[0, shows(A)], [0.5, shows(B)]], 'open_url', { url: 'https://example.com' }, 2, 2.8, browser(function () { return { error: 'no page' }; }));
   waits('and longer while it is still changing', [[0, shows(A)], [0.3, spins], [3.5, shows(B)]], 'open_url', { url: 'https://example.com' }, 3.5, 4.2);
   waits('if it can\'t look, the fixed time counts', [[0, shows(null)]], 'click', click, 0.6, 1);
   waits('nor without an earlier picture', [[0, shows(B)]], 'click', click, 0.6, 1, function (mac) { mac.inside.lastLook = null; });
@@ -2305,8 +2394,8 @@ protocol_part() (
   } | $server > "$D/replies" 2> "$D/errors"
   code=$pipestatus[2] replies=("${(@f)$(<"$D/replies")}")
   check "MCP: the server introduces itself" "$(has "$replies[1]" '"id":"first"')" "$(has "$replies[1]" '"protocolVersion":"2025-06-18"')" "$(has "$replies[1]" '"name":"offhand-mac"')"
-  names=(screenshot zoom click click_element list_elements move_mouse drag scroll type_text press_key do_plan open_app quit_app close_tabs open_url wait ask_user point guide find_files open_file move_files)
-  check "MCP: it lists its 22 tools" "$(is "$(grep -o '"name":"[a-z_]*","description"' <<< "$replies[2]" | cut -d'"' -f4 | tr '\n' ' ')" "$names ")" "$(is "$(grep -o '"inputSchema":{"type":"object"' <<< "$replies[2]" | grep -c .)" 22)"
+  names=(screenshot zoom click click_element menu list_elements move_mouse drag scroll type_text press_key do_plan open_app quit_app close_tabs open_url wait ask_user point guide find_files open_file move_files)
+  check "MCP: it lists its 23 tools" "$(is "$(grep -o '"name":"[a-z_]*","description"' <<< "$replies[2]" | cut -d'"' -f4 | tr '\n' ' ')" "$names ")" "$(is "$(grep -o '"inputSchema":{"type":"object"' <<< "$replies[2]" | grep -c .)" 23)"
   check "MCP: ping, also in two pieces" "$(is "$replies[3]" '{"jsonrpc":"2.0","id":3,"result":{}}')" "$(is "$replies[9]" '{"jsonrpc":"2.0","id":8,"result":{}}')"
   check "MCP: errors for an unknown method, a broken line, an unknown tool and missing arguments" "$(has "$replies[4]" '"id":4,"error":{"code":-32601')" \
     "$(has "$replies[5]" '"id":null,"error":{"code":-32700')" "$(has "$replies[6]" 'Unknown tool: no_such_tool"}],"isError":true')" "$(has "$replies[7]" 'x must be a number"}],"isError":true')"

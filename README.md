@@ -62,26 +62,32 @@ Keep the Terminal window small and to one side, because the AI sees everything o
 
 ### The button
 
-A small round button sits in the bottom right corner of the screen. Its emoji says what Offhand is doing:
+A small round button with a hand sits in the bottom right corner of the screen. The hand never changes. A bubble beside it says what Offhand is doing, and has at most one button, for what you may want to do next:
 
-| | |
-| --- | --- |
-| 👋 | ready |
-| 👂 | listening; your words appear beside it as you speak |
-| 🤔 | thinking |
-| 🛠️ | working on your Mac |
-| ✍️ | answering you |
-| 👉 | showing you something |
-| ⏸️ | waiting, because you are using the mouse or keyboard |
-| ❓ | it has a question for you |
+| The bubble says | What it means | Button |
+| --- | --- | --- |
+| *(nothing)* | ready | |
+| 🎤 Listening | hands-free listening is on; your words appear here as you speak | |
+| Thinking…, Working…, or what it is doing | it is working on your task | **Stop** |
+| Select the ticket *(or another step)* | it shows you what to do, and waits | **Done**: you have done it, and Offhand looks for itself |
+| Go ahead, I'll wait. | you are using the mouse or keyboard, so it holds still | **Stop** |
+| Can I …? | it needs your permission | **Just this time**, **Always**, **Other…** |
+| Paused | it has paused to save your AI usage | **Resume**: the same as saying "continue" |
+| Task stopped | and, if you have only said "stop": 🎤 Hands-free on | **Turn Off**: the microphone |
+| No connection to Claude | nothing had been done yet | **Retry**: gives the same task again |
+| something else, with a small arrow to the hand | a problem that you should know about | |
 
-**Click it** to type a task, and press Return. While Offhand works, the same field has a red Stop button. **Drag it** to another place, and it stays there. **Right-click** for hands-free listening, a new conversation, and Quit.
+Each of these buttons counts once, and only for what is there at that moment. An old click never starts, answers or repeats anything. "Retry" only appears if Offhand hadn't done or asked anything yet, and it is gone after two minutes.
+
+**Click the hand** to type a task, and press Return. While Offhand works, the same field has a Stop button. **Drag it** to another place, and it stays there. **Right-click** for hands-free listening, a new conversation, Restart and Quit.
+
+While Offhand only listens, you can click through the bubble, to whatever is under it. How all of it looks is written down in [docs/interface.md](docs/interface.md).
 
 The AI can't see the button. If it has to click right there, the button steps aside for a moment. `--no-button` starts Offhand without it; a small sign at the top of the screen then shows when it is listening.
 
 ### Let it show you
 
-Ask "Where do I turn on dark mode?", and Offhand draws a circle or an arrow on your screen instead of doing it for you. Ask "Teach me how to make a chart", and it shows one step at a time: it points, waits until you have done it, and then shows the next one. Your clicks go through the drawing. Say "do it for me" at any time.
+Ask "Where do I turn on dark mode?", and Offhand draws a circle or an arrow on your screen instead of doing it for you. Ask "Teach me how to make a chart", and it shows one step at a time: it points, waits until you have done it, and then shows the next one. Your clicks go through the drawing. If a step is something else than a click, press **Done** in the bubble. Say "do it for me" at any time.
 
 This needs the round button, whose program draws it. The AI can't see the drawings in its own pictures.
 
@@ -133,9 +139,10 @@ Keep an Offhand window open in the background. Then talk to it from any app, in 
 
 The button in the corner shows what is going on, with your words as you say them.
 
-- **What you say during a task** becomes the next prompt, once the task is done. Just **"stop"** stops the task at once.
+- **What you say during a task** goes to it at once: Claude gets your words after the step that it is doing right now, usually within a second or two, and a long wait ends for them. "Never mind, pause that" or "and then send it to me" both work. If it was only talk in the room, the task goes on. Just **"stop"** stops everything at once. (ChatGPT's program can't take words in between: there, they become the next prompt once the task is done.)
 - **Your microphone:** with headphones on, Offhand uses the Mac's own microphone, so that music keeps its full quality and listening starts at once. AirPods are the exception: there it uses theirs, so that you can walk around. Music then sounds worse until you switch it off.
 - **The pause** can be longer or shorter: `./offhand --pause 3`, or `/pause 3` in the window. Offhand remembers it.
+- **Say it instead of typing**: "set noise 4", "set the pause to 3", "show usage", "turn background mode on", "turn off hands-free", "start a fresh conversation" and "switch your brain to ChatGPT" do the same as their commands, also during a task (a new conversation or brain only between tasks). `/limit`, `/long`, `/always` and `/unlock` must be typed, because the microphone hears other people and videos, too.
 - **Background noise**: speech below 5 of 15 bars of loudness is ignored. `/noise 3` lets quieter speech through, `/noise 8` needs louder speech, `/noise off` hears everything. "Stop" always counts. The bars are close to those of the input level in System Settings → Sound, but not exactly the same.
 - **While something is playing**, a prompt must begin with "Offhand", so that a video can't give it orders. The button tells you.
 - **Questions**, such as whether it may send something, have to be answered with a click or with the held keys below. A voice in the room can't say yes for you.
@@ -261,7 +268,7 @@ offhand (zsh launcher)
 
 **Which apps it may use.** All of them, unless you lock one: `/lock Robinhood` or `/lock robinhood.com` locks an app or a website, and so does saying "never touch Robinhood". The tools enforce that before every action, whatever the AI has read or been told. With `/apps ask on`, Offhand also asks before it uses an app for the first time.
 
-**In the background (an experiment, off at first).** After `/background on`, you can say "in the background, ...": Offhand then works in one window that may be behind the others, while you use another app. All checks count there as well. It waits only if you use the same app. There is no dragging and no menu bar, and some apps ignore such clicks. macOS has no official way to do this, so an update can end it. `./test/background-live-test.sh` shows whether it works on your Mac.
+**In the background (an experiment, off at first).** After `/background on`, you can say "in the background, ...": Offhand then works in one window that may be behind the others, while you use another app. All checks count there as well. It waits only if you use the same app. Web pages open there without coming to the front. There is no dragging and no menu bar, and some apps ignore such clicks. macOS has no official way to do this, so an update can end it. `./test/background-live-test.sh` shows whether it works on your Mac.
 
 **Pasting.** Text goes through your clipboard. Offhand notices when the app has taken it, and gives you your clipboard back right after that. If no app takes it, or if you copy something yourself at that moment, the AI hears that, and doesn't press Return. Right before a Return that sends, pays or runs something, Offhand looks once more whether it is still the same window and field.
 
@@ -279,9 +286,13 @@ offhand (zsh launcher)
 
 **Buttons by name.** `lib/elements.swift` asks macOS for the names of the buttons and fields in the app in front, so that the AI can press "Search" instead of aiming at a picture. It uses the same permission as clicking, and is compiled once with Apple's Command Line Tools. Without them, or in apps that don't tell their names, Offhand goes by the screenshots as before.
 
-**Waiting for words.** Nobody can guess how long a page takes. So the AI says which words will show that its step has worked, such as "Search Wikipedia", and can send the next step along. Offhand looks about 5 times a second and goes on the moment the words are there: on the screen, read by macOS on this Mac in less than 0.1 seconds, or as the name of a field or button. If they don't come within 15 seconds, nothing that was sent along is done. Every step still goes through the safety check. `OFFHAND_WORDS=0 offhand` switches that off.
+**Waiting for words.** Nobody can guess how long a page takes. So the AI says which words will show that its step has worked, such as "Search Wikipedia", and can send the next step along. Offhand looks about 5 times a second and goes on the moment the words are there: on the screen, read by macOS on this Mac in less than 0.1 seconds, or as the name of a field or button. If they don't come within 15 seconds, nothing that was sent along is done. Every step still goes through the safety check. `OFFHAND_WORDS=0 offhand` switches that off. If the words aren't found while the picture holds still, it is read again with its colours turned round, and at twice the size.
 
-**Instant commands.** "Scroll down", "again", "turn it down a bit", "louder", "volume 30", "mute", "open Safari", "quit Spotify" and "open YouTube", and by voice also "next tab", "new tab", "zoom in" and "go back", work at once and without the AI. So do plain searches on YouTube, Google, Wikipedia, Google Maps, Google Images, Amazon, Reddit and GitHub: "search YouTube for black holes", "look up otters on Wikipedia", "google pancake recipes". With a second step, such as "and play the first one", the AI does it. `OFFHAND_INSTANT=0 offhand` switches that off.
+**Long conversations.** They get slower, so after a while Offhand begins a new one that knows everything you said. Your words stay complete; only the AI's older messages are shortened.
+
+**The screen with your task.** A picture of the screen goes to the AI together with your task, unless it begins with opening something. That saves about two seconds when the task is about what is on the screen. The picture also goes along when talk in the room is taken for a task. `OFFHAND_FIRST_LOOK=0` switches it off.
+
+**Instant commands.** "Scroll down", "again", "turn it down a bit", "louder", "volume 30", "mute", "pause", "next song", "open Safari", "quit Spotify" and "open YouTube", and by voice also "next tab", "new tab", "zoom in" and "go back", work at once and without the AI. So do plain searches on YouTube, Google, Wikipedia, Google Maps, Google Images, Amazon, Reddit and GitHub: "search YouTube for black holes", "look up otters on Wikipedia", "google pancake recipes". With a second step, such as "and play the first one", the AI does it. `OFFHAND_INSTANT=0 offhand` switches that off.
 
 **It starts while you are speaking.** Say "open YouTube and look for cats", and YouTube is already opening, behind your windows, when you say "and". Only opening an app or a well-known website is done that early, and only if it comes first. The rest waits until you have finished. It is a guess: if Offhand then finds that it has misheard you, or drops what you said, the page has been visited all the same. It opens nothing early right after a stop, or while another Offhand window is working. `OFFHAND_AHEAD=0 offhand` switches that off.
 

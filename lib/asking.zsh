@@ -24,6 +24,7 @@ answer_here() {   # called all the time while a task runs. Fails if there is no 
     else say "   ${c_dim}Answer in your own words: here, in the bubble, or by voice.${c_off}"; fi
   fi
   if [[ -s $RUN/voice-task ]]; then
+    old_click && { rm -f "$RUN/voice-task"; return 0; }   # never an answer
     means_stop "$(<"$RUN/voice-task")" && return 1
     mv -f "$RUN/voice-task" "$RUN/reply.new" 2>/dev/null || return 0
     say "🎤 $(<"$RUN/reply.new")"; mv -f "$RUN/reply.new" "$RUN/reply"
@@ -71,4 +72,50 @@ set_always() {   # /always, /always forget 2, /always forget
 rule_ends_always() {   # a new rule such as "Always ask me before you send something" counts more than an old "always"
   [[ -s $STATE/always && ${(L)1} == (*ask*|*permission*|*check with*|*confirm*|never*) ]] || return 0
   rm -f "$STATE/always"; say "${c_dim}   So Offhand asks again, also about what you had allowed for good.${c_off}"
+}
+
+# ---- What the bubble offers beside a text: "Resume" after a pause to save your AI usage, and "Retry" when the AI couldn't be reached and nothing at all
+# had been done. A click there sends "/resume NUMBER" or "/retry NUMBER". Each offer has a new number, and a click counts once, and only for the offer
+# that is there at that moment. Then the same happens as when you say "continue", or give the task again: every question comes as usual.
+#   resume, retry   the number, a tab, a heading, a tab, the rest of the text (lib/button.swift shows them)
+OFFER="" OFFER_KIND="" OFFER_SINCE=0 PAUSE_OVER=0 RETRY_LINE="" RETRY_SPOKEN=0 RETRY_AT=0
+
+offers() {   # called before Offhand waits for you: what would be possible now?
+  (( interactive )) || return 0
+  if [[ -n $RETRY_LINE ]]; then [[ $OFFER_KIND == retry ]] || new_offer retry "No connection to $(brain_label)" "Check the internet."
+  elif (( PAUSED && ! PAUSE_OVER )); then [[ $OFFER_KIND == resume ]] || new_offer resume
+  else no_offer; paused && rm -f "$RUN/STOP"; fi   # e.g. after /new: nothing is paused any more, and the bubble mustn't say so
+  return 0
+}
+new_offer() {   # new_offer KIND [HEADING TEXT]
+  no_offer; OFFER_KIND=$1 OFFER=${EPOCHREALTIME//[^0-9]/}
+  print -r -- "$OFFER"$'\t'"${2:-}"$'\t'"${3:-}" > "$RUN/$1.new" && mv -f "$RUN/$1.new" "$RUN/$1"
+}
+no_offer() { OFFER="" OFFER_KIND=""; rm -f "$RUN/resume" "$RUN/retry"; }
+forget_offers() {   # after a stop. You can still say "continue" or give the task again; only the button is gone
+  RETRY_LINE="" PAUSE_OVER=1; offers
+}
+old_offer() {   # called all the time while nothing runs: after two minutes, you may have forgotten what it was about
+  [[ -n $RETRY_LINE ]] && (( EPOCHSECONDS - RETRY_AT > ${OFFHAND_RETRY_FOR:-120} )) || return 0
+  RETRY_LINE=""; offers
+}
+nothing_done() {   # did the AI's tools do or ask anything since the task began?
+  awk '$2 == "TASK" && NF == 2 { n = 0 } $1 ~ /^[0-9-]+T/ && $2 ~ /^(DO|DRY|ASK|ANSWER)$/ { n++ } END { exit n > 0 }' "$RUN/actions.log" 2>/dev/null
+}
+may_retry() {   # may_retry LINE [same]: the task ended with an error before its first step. Offer it again if only the connection was missing
+  [[ -e $RUN/explained ]] && nothing_done || return 0      # "explained": see plainError in lib/printer.js
+  RETRY_LINE=$1 RETRY_SPOKEN=$SPOKEN RETRY_AT=$EPOCHSECONDS OFFER_SINCE=$EPOCHREALTIME
+  [[ ${2:-} == same ]] && means_go_on "$1" && PAUSED=1 PAUSE_OVER=0   # that "continue" never arrived, so the pause isn't over
+  return 0
+}
+old_click() {   # during a task: is what has just come a click on an offer from before it? Looked at right where the words are used: once they are there, they stay the same
+  [[ "$(<"$RUN/voice-task")" == /(resume|retry)\ <-> ]]
+}
+take_offer() {   # take_offer /KIND NUMBER: a click in the bubble. Sets REPLY and SPOKEN as if you had said or typed it
+  if [[ -z $OFFER || $1 != "/$OFFER_KIND" || $2 != "$OFFER" ]]; then
+    say "${c_dim}That button was from before, so nothing happens.${c_off}"; return 1
+  fi
+  if [[ $OFFER_KIND == resume ]]; then REPLY=continue; else REPLY=$RETRY_LINE SPOKEN=$RETRY_SPOKEN; fi
+  say "👆 $([[ $OFFER_KIND == resume ]] && print Resume || print -r -- "Retry: $REPLY")"
+  no_offer
 }

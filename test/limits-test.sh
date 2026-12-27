@@ -5,7 +5,7 @@
 # of the bubble there is a script that only writes them down. The screen is a file, and no action is ever done.
 # The checks themselves are shared with voice-flow-test.sh, which also needs the listener.
 #   limits-test.sh [PART...]     all parts by default: just_before limits afresh review instant spoken_yes
-#                                  one_at_a_time race fresh fresh_gpt voice_hint
+#                                  one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups offers
 emulate -R zsh
 setopt null_glob no_bg_nice extended_glob
 zmodload zsh/datetime || exit 1
@@ -16,7 +16,7 @@ trap 'rm -rf "$T"' EXIT
 source "$F/test/refuse.zsh" && (( $+functions[refuse] )) || exit 2
 
 A="$T/a copy"
-mkdir -p "$A/lib" && cp -p "$F/offhand" "$A/" && cp -p "$F"/lib/{mac-mcp.js,printer.js,watcher.js,prompt.md,choice.zsh,{memory,apps,setups,asking,restart}.zsh} "$A/lib/" || exit 1
+mkdir -p "$A/lib" && cp -p "$F/offhand" "$A/" && cp -p "$F"/lib/{mac-mcp.js,printer.js,watcher.js,prompt.md,choice.zsh,{memory,apps,setups,asking,restart,words,commands}.zsh} "$A/lib/" || exit 1
 from="$F/test/voice-flow-test.sh"
 piece() { local s=$(sed -n "$1" "$from"); [[ -n $s ]] || refuse "voice-flow-test.sh has changed: $1"; print -r -- "$s"; }
 piece '/bubble.js" <<.EOF.$/,/^EOF$/p' | sed '1d;$d' > "$A/lib/bubble.js"
@@ -74,12 +74,15 @@ instant_part() (   # simple commands without the AI. The tools are in dry-run mo
   check "and the AI hears what was done without it" 1 '[[ $(last_task) == *"I also said \"Scroll down\" \"again\" \"Open Notes.\" \"open YouTube\" \"Search YouTube for black holes.\" \"Look up café & 50% \"x\" on Wikipedia\" \"Open YouTube and search for sea otters\" \"Next tab.\" \"Turn it down a bit.\" \"Again.\", and Offhand did that at once"* ]]'
   # Quitting needs the list of open apps, which these tests don't have. So this only checks what is understood; mcp-smoke.sh checks the rest.
   mkdir -p "$T/apps/Safari.app"
-  means() { ( eval "$(sed -n '/^find_app()/,/^}/p; /^volume_words()/,/^}/p; /^instant()/,/^}/p; /^json_str()/,/^}/p; /^url_words()/,/^}/p' "$F/offhand")"; typeset -A SITES; SPOKEN=0; instant "$1" && print -r -- "$TOOL $ARGS $DONE" || print no ) }
+  means() { ( eval "$(sed -n '/^find_app()/,/^}/p; /^volume_words()/,/^}/p; /^media_words()/,/^}/p; /^instant()/,/^}/p; /^json_str()/,/^}/p; /^url_words()/,/^}/p' "$F/offhand")"; typeset -A SITES; SPOKEN=0; instant "$1" && print -r -- "$TOOL $ARGS $DONE" || print no ) }
   loud() { local w=$1 x bad=""; shift; for x; do [[ "$(means "$x")" == "$w"* ]] || bad+="$x: $(means "$x"); "; done; [[ -z $bad ]] || { print -r -- "$bad"; return 1; }; }
   check "ways to say louder" 1 'loud "volume + 12" "turn it up" "Turn up the music." "louder" "turn the volume up" "volume up" && loud "volume + 6" "a bit louder" "turn it up a little bit" && loud "volume + 25" "turn it up a lot" "way louder"'
   check "and quieter" 1 'loud "volume - 12" "turn it down please" "Offhand, turn down the volume" "quieter" "make it quieter" "lower the volume" && loud "volume - 25" "turn it way down"'
   check "a number, half, all the way, off and on" 1 'loud "volume = 30 " "volume 30" "set the volume to 30%" "turn the volume down to 30 percent" && loud "volume = 50 " "volume to half" && loud "volume = 100 " "full volume" && loud "volume mute" "mute" "mute it" "turn the sound off" && loud "volume unmute" "unmute" "turn the sound back on"'
   check "anything else about sound is for the AI" 1 'loud no "turn my mic volume up" "mute the mic" "turn down the brightness" "turn down the offer" "turn it off" "mute this tab" "mute anna" "volume 300" "turn it down and play jazz" "turn up the volume in spotify" "dont mute it" "reduce the text"'
+  check "pause, play, next and previous song" 1 'loud "media pause" "pause" "Pause the music." "stop the music" && loud "media play" "play" "resume" "play the music" && loud "media next" "next song" "skip this song" "play the next track" && loud "media previous" "previous song" "go back a song"'
+  check "but what to play is for the AI" 1 'loud no "play some jazz" "play the next video on the list" "pause for a minute" "skip the intro" "stop"'
+  says "Next song."; check "\"next song\" needs no AI" 5 'dry | grep -qx "DRY media next" && shows "⚡ Next song." && free'
   check "\"quit\" with one or more apps is understood" 1 '[[ "$(means "Quit Notes.")" == "quit_app {\"names\":[\"Notes\"]} Quit Notes" && "$(means "quit the notes app, chrome and safari please")" == "quit_app {\"names\":[\"Notes\",\"Google Chrome\",\"Safari\"]} Quit Notes, Google Chrome, Safari" ]]'
   check "anything else with \"quit\" is a task for the AI" 1 '[[ "$(means "quit everything")$(means "quit notes and open safari")$(means "quit it")$(means "quit spotify")$(means "quit notes but save it")$(means "quit")$(means "dont quit notes")" == nonononononono ]]'
   types "quit notes"; check "if it can't be done at once, the AI hears it" 6 '[[ $(last_task) == *"quit notes" ]] && free'
@@ -151,6 +154,8 @@ fresh_part() (   # a long job goes on in a fresh conversation, with the AI's not
   check "an earlier Yes doesn't count for the next step" 1 '[[ $notes == *"before anything hard to undo, ask again"* ]]'
   check "it really is a new conversation, and nothing was done between the stop and the notes" 1 '! grep -qx -- --resume "$D/args" && [[ ! -s $D/after-stop ]]'
   within 6 free; types "/usage"; check "all the steps count" 3 'shows "This window so far: 2 tasks, 27 steps"'
+  within 6 free; : > "$D/tasks"; types "a long job, and words"; within 15 '[[ -e $RUN/takes-words ]] && grep -q "phase\|working\|thinking" "$RUN/phase"'; print -r -- "Only the first ten letters." > "$RUN/x" && mv "$RUN/x" "$RUN/words"
+  check "what you say just before a fresh start isn't lost, and comes only once" 20 'free && (( $(grep -c "while you are working.) Only the first ten" "$D/tasks") == 1 ))'
   types "/limit 25 300"; within 3 'shows "after 25 steps"'; : > "$D/tasks"
   types "another long job"; check "the limit for one task counts across a fresh start" 15 'shows "This task has taken 25 steps." && free'
   # Finding 17 of the review of 26 December 2026: the AI's notes may quote anything from the screen, so they are only for going on with this task.
@@ -236,6 +241,39 @@ ahead_part() (   # "open YouTube and ...": it opens while you are still speaking
   OFFHAND_AHEAD=0 INSTANT=1 open_window ahead_off; hear "free Open YouTube and"; sleep 1.2; check "OFFHAND_AHEAD=0 switches it off" 1 '(( $(early) == 0 ))'; types "/quit"; within 6 'gone $WINDOW'
 )
 
+offers_part() (   # "Resume" and "Retry" in the bubble. A click there sends "/resume NUMBER", as lib/button.swift does
+  open_window offers; offered() { [[ -s $RUN/$1 && "$(<"$RUN/$1")" == <->$'\t'* ]] || [[ -s $RUN/$1 && "$(<"$RUN/$1")" == <-> ]]; }
+  number() { cut -f 1 "$RUN/$1"; }; again() { grep -c "That button was from before" "$D/out"; }
+  types "all the steps"; check "after a pause, the bubble offers to go on" 8 'shows "Paused to save" && free && offered resume && [[ ! -e $RUN/retry ]]'; local n=$(tasks) old=$(number resume)
+  says "/resume 123"; check "a click on some other offer does nothing" 4 '(( $(again) == 1 && $(tasks) == n )) && free && offered resume'
+  types "effort high"; check "a setting in between leaves the offer" 4 'shows "igh" && free && offered resume'
+  says "/resume $(number resume)"; check "a click goes on, exactly like \"continue\"" 6 '[[ $(last_task) == *"Go on with the task now."*"I said yes before the pause"*"continue" ]] && free && [[ ! -e $RUN/resume ]]'
+  n=$(tasks); says "/resume $old"; check "the second click of a double one does nothing" 4 '(( $(again) == 2 && $(tasks) == n )) && free'
+  types "wait for it"; within 6 '[[ $(last_task) == *"wait for it" ]] && shows "Working on it."'; n=$(tasks); says "/resume $old"; sleep 0.8
+  check "an old click never interrupts what is running now" 1 '(( $(tasks) == n )) && ! free && [[ ! -e $RUN/STOP && ! -e $RUN/voice-task ]]'; says "stop"; within 6 free
+  sleep 0.6; types "one that needs permission"; within 6 '[[ -s $RUN/question ]]'; says "/resume $old"; sleep 0.6; check "nor does it answer a question" 1 '[[ -s $RUN/question && ! -s $D/replies ]]'; says "no"; within 6 free
+  types "all the steps"; within 8 'offered resume && free'; sleep 0.4; says "stop"; check "\"stop\" takes the offer away, and the bubble no longer says that something is paused" 4 '[[ ! -e $RUN/resume && ! -e $RUN/STOP ]] && free'
+  types "continue"; check "\"continue\" still works then" 6 '[[ $(last_task) == *"Go on with the task now."*"continue" ]] && free'
+  types "all the steps"; within 8 'offered resume && free'; sleep 0.4; halts "Esc held down"; check "so does the emergency stop" 4 '[[ ! -e $RUN/resume && ! -e $RUN/STOP ]] && free'
+  sleep 0.6; types "all the steps"; within 8 'offered resume && free'; sleep 0.4; halts "you switched hands-free mode off"; sleep 0.5; check "but not switching the microphone off" 1 'offered resume'
+  types "/new"; check "a new conversation has nothing to go on with" 4 '[[ ! -e $RUN/resume && ! -e $RUN/STOP ]] && free'
+
+  types "tell me something offline"; check "without internet, and before anything was done, it offers to try again" 8 'shows "No connection to Claude" && free && offered retry && [[ "$(<"$RUN/retry")" == *$'"'\\t'"'"No connection to Claude"$'"'\\t'"'"Check the internet." ]]'
+  n=$(tasks); says "/retry $old"; check "a click on some other offer does nothing here, either" 4 '(( $(again) == 3 && $(tasks) == n )) && free && offered retry'
+  old=$(number retry); says "/retry $old"; check "a click gives the same task again, word for word" 6 '(( $(tasks) == n + 1 )) && [[ $(last_task) == *"tell me something offline" ]]'
+  check "still no internet: it offers that again, with another number" 8 'free && offered retry && [[ $(number retry) != $old ]]'
+  : > "$D/online"; n=$(tasks); says "/retry $(number retry)"; check "with internet, it is done, and nothing more is offered" 8 '(( $(tasks) == n + 1 )) && free && [[ ! -e $RUN/retry && ! -e $RUN/resume ]]'; rm "$D/online"
+  types "once more offline"; within 8 'free && offered retry'; old=$(number retry); types "hello"; check "another task takes its place" 6 '[[ $(last_task) == *hello ]] && free && [[ ! -e $RUN/retry ]]'
+  n=$(tasks); says "/retry $old"; check "and then the old click does nothing" 4 '(( $(again) == 4 && $(tasks) == n )) && free'
+  types "once more offline"; within 8 'free && offered retry'; sleep 0.4; says "stop"; check "\"stop\" takes it away" 4 '[[ ! -e $RUN/retry ]] && free'
+  sleep 0.6; types "send it and get cut off"; check "if something had been done before, it is never offered" 6 '[[ $(last_task) == *"cut off" ]] && free && sleep 0.4 && [[ ! -e $RUN/retry ]] && (( $(grep -c "No connection to Claude" "$D/out") >= 5 ))'
+  exec 3>&-; within 6 'gone $WINDOW'
+  OFFHAND_RETRY_FOR=1 open_window offers_old; types "say something offline"; within 8 'offered retry'; check "after a while, the offer ends by itself" 6 '[[ ! -e $RUN/retry ]] && free'
+  types "all the steps"; within 8 'offered resume && free'; sleep 0.4; : > "$D/no-net"; says "/resume $(number resume)"; check "if \"Resume\" finds no internet, it can be tried again" 8 'free && offered retry && [[ $(last_task) == *"Go on with the task now."*continue ]]'
+  rm "$D/no-net"; : > "$D/tasks"; says "/retry $(number retry)"; check "and then it still goes on after the pause" 8 '[[ $(last_task) == *"Go on with the task now."*continue ]] && free && [[ ! -e $RUN/retry && ! -e $RUN/resume ]]'
+  exec 3>&-; within 6 'gone $WINDOW'
+)
+
 setups_part() (   # "set up for calc". The tools are in dry-run mode and only write down what they would open.
   mkdir -p "$T/apps3/Notes.app" "$T/apps3/Mail.app" "$T/setups/home/Documents/School/Calc 3"; export OFFHAND_APPS=$T/apps3 OFFHAND_TEST_APPS=1 HOME="$T/setups/home"; INSTANT=1 open_window setups; local F="$D/state/setups"
   dry() { grep -o "DRY .*" "$RUN/actions.log" 2>/dev/null; }; opened() { local n=$(dry | wc -l); print $(( n )); }
@@ -254,7 +292,7 @@ setups_part() (   # "set up for calc". The tools are in dry-run mode and only wr
   types "wait here"; within 6 'shows "Working on it."'; n=$(tasks); says "Set up for lab"; check "during a task it belongs to that task" 6 '(( $(tasks) == n + 1 )) && [[ $(last_task) == *"Set up for lab" ]]'
 )
 
-parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups) expected=148
+parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups offers) expected=176
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

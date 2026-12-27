@@ -22,7 +22,14 @@ else:
     conf = json.load(open(after("--mcp-config")))["mcpServers"]["mac"]
     server_args, server_env = conf["args"], conf["env"]
 assert server_env.get("OFFHAND_DRY_RUN") == "1" and server_env.get("OFFHAND_FAKE_SCREEN"), "only in dry-run mode"
-task = sys.stdin.read()
+stream = after("--input-format") == "stream-json"
+if stream:                                  # Claude's program: the task is a line of JSON, and the input stays open
+    line = sys.stdin.readline()
+    if not line:
+        sys.exit()                          # started early, and not needed
+    task = json.loads(line)["message"]["content"]
+else:
+    task = sys.stdin.read()
 def flag(name):
     return os.path.exists(D + "/" + name)
 def note(file, line):
@@ -41,12 +48,23 @@ def hello():
 def bye(text="All done."):
     words(text)
     out({"type": "turn.completed"} if gpt else {"type": "result", "subtype": "success", "is_error": False, "result": text})
+    if stream:                              # like the real one: it only ends when its input does, and until then you can say more
+        later = sys.stdin.readline()
+        if later:
+            said = json.loads(later)["message"]["content"]
+            note("tasks", said)
+            note("calls", "heard %s: %s" % (model, said))
+            out({"type": "user", "isReplay": True, "message": {"role": "user", "content": said}})
+            scroll(1)
+            bye("Also done.")
     sys.exit()
 if resume == "resume" and "take over the task" in task and flag("no-takeover"):
     sys.exit(3)
 if "take over the task" in task and flag("slow-takeover"):
     time.sleep(8)
 hello()
+if stream:
+    out({"type": "user", "isReplay": True, "message": {"role": "user", "content": task}})
 if notes:
     bye("Stopped." if flag("no-notes") else "Clicked Menu, then came to Send. Send is not done yet, everything else is.")
 

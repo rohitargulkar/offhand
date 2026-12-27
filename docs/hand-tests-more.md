@@ -83,6 +83,14 @@ ChatGPT read the code and found 21 weak spots, see `docs/review-2026-12-26.md`. 
 6. Hold your talk key, and choose "Stop Listening" from the round button's right-click menu. The orange dot must go off and stay off.
 7. If any of your usual requests now gets a question that it didn't get before, tell Claude the exact words.
 
+## 12. Music, short commands, menus and pages
+
+1. Play a song in Spotify or Music. Say "Offhand, pause", then "play", then "next song". Do the same with a YouTube video, without "next song".
+2. With nothing playing, say "pause". Nothing should start to play.
+3. Say "scroll down" on a long page. It should begin clearly sooner than before. Then say "scroll down and", think for a second, and go on. It should wait for the rest.
+4. In TextEdit, type: `Use the menus to make the text bigger`. It should happen in one step, without a menu opening.
+5. Type: `Open wikipedia.org and tell me what the page says`. It must not read an empty page.
+
 ## If something is worse than before
 
 This brings the old version back. Quit Offhand and start it again afterwards:

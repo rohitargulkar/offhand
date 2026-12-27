@@ -115,3 +115,9 @@ SOFTWARE.
 ## DeskDive, https://github.com/lymvista/DeskDive (MIT or Apache License 2.0), read on 26 December 2026
 
 One idea comes from there, with code of our own: keeping a feed of the screen open, so that the newest picture is always at hand (`lib/screen.swift`).
+
+## Dardo, Benson, Jiwa, localdive, iCode Dive and Wingsuit
+
+https://github.com/manurueda/dardo, https://github.com/kenveroworks/benson, https://github.com/AryaBandhu/jiwa, https://github.com/EschatiaLabs/localdive, https://github.com/icodehq/icode-dive and https://github.com/loperdev/wingsuit, read on 26 December 2026.
+
+Only ideas, with code of our own: menu commands by their path (Dardo, Benson), asking the browser whether a page has loaded and the media keys (Benson), and ending a short command that is whole sooner than a sentence (Dardo, Jiwa, localdive).
