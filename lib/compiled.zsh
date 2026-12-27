@@ -15,3 +15,6 @@ compiled() {
   mv -f "$new/$name" "$PROGRAM" && rm -f -- ${old:#$PROGRAM}
   rm -rf "$new"; trap - EXIT INT TERM HUP
 }
+compiled_already() {   # the same, but it never compiles: for what must begin at once. The usual --prepare has done that long before
+  PROGRAM=${OFFHAND_STATE:-$HOME/.offhand}/$1-$(/usr/bin/cksum < "$LIB_HERE/$1.swift" | /usr/bin/tr ' ' '-'); [[ -x $PROGRAM ]]
+}

@@ -237,6 +237,7 @@ offhand (zsh launcher)
  ├─ lib/restart.zsh  /restart, and taking over a new version by itself
  ├─ lib/apps.zsh     which apps and websites it may use: /lock, /unlock, /apps
  ├─ lib/background   clicks and types in a window behind the others (lib/background.swift), only after /background on
+ ├─ lib/screen       a feed of the screen during a task, so that looking takes no time (lib/screen.swift)
  ├─ lib/memory.zsh   what goes along when the AI, the model or the conversation changes, and your rules
  ├─ lib/printer.js   turns the AI's event stream into the live log you see
  ├─ lib/bubble.js  cuts what the AI says into pieces for the bubble beside the button
@@ -266,6 +267,8 @@ offhand (zsh launcher)
 
 **Speed.** As soon as you begin to speak, or to type into the round button, Claude's program starts and waits for your words. After an action, Offhand looks at the screen until it holds still, and the last look is also the picture for the AI. The checks before an action run side by side. An app counts as open as soon as it is in front. The AI may send two steps together if the second is certain; if the first doesn't work, the second isn't done. `/speed` shows how long each kind of action takes, from the file `~/.offhand/times`, which says nothing about what you did. The time that you take to answer a question isn't counted.
 
+**A feed of the screen.** Offhand looks at the screen several times for each action. Starting a screenshot for each look takes about 0.14 seconds, so during a task a small helper keeps a feed of the screen open, and the newest picture is always at hand. That saves about 0.1 seconds with each click, and about 0.6 with each web page, because Offhand sees sooner that it holds still. The feed stays on this Mac, and ends with the task: the AI still gets single pictures. macOS may show its sign for screen recording meanwhile. If the feed doesn't work, Offhand takes screenshots as before. `OFFHAND_FEED=0 offhand` switches it off.
+
 **The same place.** The AI thinks for some seconds about a picture. If a window has opened where it wants to click since then, or another app or field has the keyboard, Offhand does nothing and shows it a new picture. If the AI then wants the same again, it is done, because a video never holds still. It compares coarse squares, so it can miss a small change.
 
 **Several steps in one go.** For short jobs in an app that it knows, such as a new note, an appointment, a sum or a form, the AI can write down up to 12 steps at once: open an app, press a shortcut, click something by its name, type, wait for words. Offhand does them one after the other and shows the AI one picture at the end, which saves some of the seconds in which it would only look and say "go on". Every step goes through all the checks, and the first one that isn't certain ends the plan. Text only goes into a field that macOS confirms. Nothing that is hard to undo is done in a plan, except sending what you have asked for in a window that the AI has already seen. After a click on anything but a field, such as another chat, Return waits until it has looked. In Terminal and System Settings, there are no plans. On the pretend Mac, with 33 everyday tasks, those with a plan took about 10 % less time, and all of them together about 4 %.
@@ -281,6 +284,8 @@ offhand (zsh launcher)
 **Instant commands.** "Scroll down", "again", "turn it down a bit", "louder", "volume 30", "mute", "pause", "next song", "open Safari", "quit Spotify" and "open YouTube", and by voice also "next tab", "new tab", "zoom in" and "go back", work at once and without the AI. So do plain searches on YouTube, Google, Wikipedia, Google Maps, Google Images, Amazon, Reddit and GitHub: "search YouTube for black holes", "look up otters on Wikipedia", "google pancake recipes". With a second step, such as "and play the first one", the AI does it. `OFFHAND_INSTANT=0 offhand` switches that off.
 
 **It starts while you are speaking.** Say "open YouTube and look for cats", and YouTube is already opening, behind your windows, when you say "and". Only opening an app or a well-known website is done that early, and only if it comes first. The rest waits until you have finished. It is a guess: if Offhand then finds that it has misheard you, or drops what you said, the page has been visited all the same. It opens nothing early right after a stop, or while another Offhand window is working. `OFFHAND_AHEAD=0 offhand` switches that off.
+
+**It thinks while you pause.** In hands-free mode, Offhand waits 1.5 seconds before it takes your words as finished. Claude gets them about half-way through and begins to think, which saves about 0.6 to 0.8 seconds with each task. Until you really have finished, its tools do nothing at all. If you go on speaking, that attempt is ended, and Claude starts again with all your words; this uses a little more of your plan, and isn't counted in `/usage`. A sentence that sounds unfinished isn't sent early. `OFFHAND_EARLY=0 offhand` switches that off.
 
 Each action returns a fresh screenshot, so the AI sees the result straight away. Offhand takes it once the screen has reacted and holds still, not after a fixed time. Only waiting doesn't, if nothing on the screen has changed. Screenshots go to Claude at 1280×800 and to ChatGPT at about 1229×768, and clicks are scaled back to your screen. The Claude brain gets only the Mac tools, with Claude Code's own file and shell tools turned off. The ChatGPT brain runs in Codex's read-only sandbox, with its shell, web search, helper agents and your other Codex tools turned off.
 
@@ -318,6 +323,8 @@ How it differs from the real Skydive: this version works screenshot by screensho
 ./test/shortcut-test.sh     # starting Offhand with the shortcut, without taking any key (10 s)
 ./test/ears-test.sh         # what hands-free mode hears, with sound files made on the spot (70 s)
 ./test/paste-test.sh        # lending your clipboard to a text, with a clipboard of its own (10 s)
+./test/feed-test.sh         # the feed of the screen, and going on without it (15 s)
+./test/early-test.sh        # while you pause, the AI may think, but its tools do nothing (10 s)
 ./test/background-test.sh   # when a text may be typed a second way, without any app (5 s)
 python3 test/files-test.py  # finding, opening and moving files, in a throwaway home folder (30 s)
 ./test/wait-test.sh         # waiting until something on the screen changes, with a made-up screen (13 s)
