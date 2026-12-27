@@ -290,7 +290,7 @@ offhand (zsh launcher)
 
 **Long conversations.** They get slower, so after a while Offhand begins a new one that knows everything you said. Your words stay complete; only the AI's older messages are shortened.
 
-**The screen with your task.** With `OFFHAND_FIRST_LOOK=1`, a picture of the screen goes to the AI together with your task, unless it begins with opening something. That saves about two seconds when the task is about what is on the screen. It is off, because the picture would also go along when talk in the room is taken for a task.
+**The screen with your task.** A picture of the screen goes to the AI together with your task, unless it begins with opening something. That saves about two seconds when the task is about what is on the screen. The picture also goes along when talk in the room is taken for a task. `OFFHAND_FIRST_LOOK=0` switches it off.
 
 **Instant commands.** "Scroll down", "again", "turn it down a bit", "louder", "volume 30", "mute", "pause", "next song", "open Safari", "quit Spotify" and "open YouTube", and by voice also "next tab", "new tab", "zoom in" and "go back", work at once and without the AI. So do plain searches on YouTube, Google, Wikipedia, Google Maps, Google Images, Amazon, Reddit and GitHub: "search YouTube for black holes", "look up otters on Wikipedia", "google pancake recipes". With a second step, such as "and play the first one", the AI does it. `OFFHAND_INSTANT=0 offhand` switches that off.
 

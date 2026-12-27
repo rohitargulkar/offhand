@@ -22,14 +22,14 @@ feed_brain() {   # feed_brain FOLDER: the input of Claude's program
   done
 }
 # The screen comes along with a task, so that the AI doesn't have to ask for it first; that took two seconds in every fourth task. Not if the task begins
-# with opening something. Off for now (OFFHAND_FIRST_LOOK=1): it would also send the screen when talk in the room is taken for a task, and Rohit decides that.
+# with opening something. It also goes along when talk in the room is taken for a task; Rohit is fine with that (26 December 2026). OFFHAND_FIRST_LOOK=0 switches it off.
 # The tools know the picture, too (firstLook in mac-mcp.js), so a click still needs the place to look as it does in there.
 LOOK=""   # the file with the picture for this task, or nothing
 first_look() {   # first_look TASK
   emulate -L zsh
   local s=${(L)1##*\) } file=$RUN/first-look.jpg
   LOOK=""; rm -f "$file"
-  (( ${OFFHAND_FIRST_LOOK:-0} )) && [[ -n ${OFFHAND_LOOK_FROM:-} || $dry_run != 1 ]] || return 0
+  (( ${OFFHAND_FIRST_LOOK:-1} )) && [[ -n ${OFFHAND_LOOK_FROM:-} || $dry_run != 1 ]] || return 0
   [[ -e $RUN/in-background ]] && return 0
   [[ $s =~ '^((okay|ok|so|and|um|uh|please|can you|could you|now|hey),? )*(open|play|search|google|quit|turn|go to (the )?[a-z.]+$|find me) ' ]] && return 0
   if [[ -n ${OFFHAND_LOOK_FROM:-} ]]; then cp "$OFFHAND_LOOK_FROM" "$file.new"
