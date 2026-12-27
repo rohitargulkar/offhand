@@ -31,6 +31,8 @@ words_part() (   # rules, secrets and words that point back, without starting an
   rules "Never email Mr. Smith without asking me. Thanks." "Never email Mr. Smith without asking me."
   rules "never mind" "";   rules "Open the always sunny page" "";  rules "remember that my password is x1" ""
   rules "Do you never sleep?" "";  rules "don't ever delete photos" "don't ever delete photos"
+  rules "Every time the skip button is there, click it." "";  rules "every time the left chat asks for permission click allow" "";  rules "Whenever Claude is finished, tell me." ""   # to watch for, see lib/watching.zsh
+  rules "Every time I open Notes, tell me the date." "Every time I open Notes, tell me the date.";  rules "Whenever a video plays, don't click on it." "Whenever a video plays, don't click on it."
   SPOKEN=1   # by voice, "never" and "always" need something that Offhand could do: these four are from a real evening in front of the TV
   rules "Never getting stuff." "";  rules "always worth nothing" "";  rules "Never call them to the movie." "";  rules "Always on my mind." ""
   rules "Never send anything without asking." "Never send anything without asking.";  rules "Okay, always use Safari." "Okay, always use Safari.";  rules "From now on, be brief." "From now on, be brief."; SPOKEN=0
@@ -122,7 +124,7 @@ restart_part() (
   : > "$D/tasks"; "${command[@]}" "one task" > "$D/out" 2>&1 < /dev/null; check "offhand \"task\" follows your rules, too" 1 'got "- Never delete anything." && got "one task"'
 )
 
-parts=(words switch rules restart) expected=93
+parts=(words switch rules restart) expected=98
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

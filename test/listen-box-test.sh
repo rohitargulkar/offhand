@@ -238,6 +238,8 @@ voice_part() (   # it says its answers, and never takes its own voice for yours
   aloud read "The whole story."; check "but what you want read out is read out" 'voiced "say The whole story."'; rm -f "$D/speaks" "$R/question"
   aloud answer "Done."; sleep 0.3; check "and the answer doesn't talk over it" '! voiced "say Done."'; n=$(times_ quiet); do_ press; sleep 0.4; check "switching the microphone off doesn't end that, either" '(( $(times_ quiet) == n ))'
   quiet; on press; hears sound on 0.3; aloud answer "Not over a film."; sleep 0.4; check "while a film plays, it only shows the answer" '! voiced "say Not over a film."'; hears sound off 0.2
+  hears sound on 0.3; aloud tell "The download is done."; check "what you have waited for rings and is said, also over a film" 'voiced bell && voiced "say The download is done."'; hears sound off 0.2; quiet
+  print off > "$D/speaks"; aloud tell "Claude is finished."; sleep 0.4; check "/speak off: then it only rings" '(( $(times_ bell) == 2 )) && ! voiced "say Claude is finished."'; rm -f "$D/speaks"
   aloud answer "$(printf 'This is sentence number %d of a long answer. ' {1..30})"; sleep 0.4; check "a long answer is cut at the end of a sentence" 'l=$(tail -n 1 "$D/voiced"); (( ${#l} < 420 )) && [[ $l == *"of a long answer." ]]'
   within 2 'pgrep -f "${T#/private}/speaker" > /dev/null' || print "FAIL  there is no voice to end"; pkill -f "${T#/private}/speaker"; sleep 0.4; check "if the voice ends by itself, everything else goes on" '(( $(seen "voice: ended by itself") == 1 ))'; hears how 9 0.05; hears prompt "Open the mail." 0.3; check "and it still listens" '[[ "$(<"$R/voice-task")" == "Open the mail." ]]'; rm -f "$R/voice-task"
   aloud read "Once more."; sleep 1.5; aloud read "Once more."; within 3 '(( $(times_ "say Once more.") == 1 ))' || print "FAIL  it didn't come back"; leave voice; check "its voice leaves with it" '! pgrep -f "${T#/private}/speaker" > /dev/null'
@@ -442,7 +444,7 @@ in_use_part() (   # another app, such as a call, uses the microphone when hands-
   leave in_use
 )
 
-parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free voice meant lid ears_gone hands_free_off question stop_listening hands_free_stop press task two_windows unclear in_use fresh beside) expected=219
+parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free voice meant lid ears_gone hands_free_off question stop_listening hands_free_stop press task two_windows unclear in_use fresh beside) expected=221
 slow_parts=(late_0 late_2 late_5 late_10 no_answer stuck)   # one after the other, these would take minutes
 for part in $wanted; do (( ${parts[(Ie)$part]} || ${slow_parts[(Ie)$part]} )) || { print -u2 "listen-box-test: there is no part $part. There are: $parts $slow_parts"; exit 2; }; done
 (( $#wanted )) && { parts=(${parts:*wanted}) slow_parts=(${slow_parts:*wanted}) expected=0; }

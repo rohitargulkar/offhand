@@ -1,6 +1,6 @@
 // Offhand's voice: says answers aloud, with macOS's own voices, on this Mac. lib/listen.js starts it when it is first needed.
 //   voice [--file AUDIO]     with a file, the words go there instead of the loudspeakers (for tests)
-//   commands  say TEXT, quiet (at once), sound (a soft one: "I have heard you"), voice NAME, quit. The end of the input ends it, too.
+//   commands  say TEXT, quiet (at once), sound (a soft one: "I have heard you"), bell (something that you waited for has happened), voice NAME, quit. The end of the input ends it, too.
 //   events    ready NAME, begins, ends, said SECONDS (only with a file)
 import AVFoundation
 import AppKit
@@ -56,7 +56,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable { 
     // A test never makes a sound on the real Mac.
     if file == nil, ENV["OFFHAND_LISTEN_TEST"] != nil { tell("REFUSED: a test wanted to use the real loudspeakers."); exit(3) }
     let voice = Voice(file: file, name: args.first ?? "")
-    let tick = NSSound(named: "Tink"); tick?.volume = 0.25
+    let tick = NSSound(named: "Tink"), bell = NSSound(named: "Glass"); tick?.volume = 0.25; bell?.volume = 0.6
     Thread.detachNewThread {
       while let line = readLine() {
         let part = line.split(separator: " ", maxSplits: 1).map(String.init)
@@ -66,6 +66,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable { 
           case "quiet": voice.quiet()
           case "voice": voice.use(part.count > 1 ? part[1] : "")
           case "sound": if file == nil { tick?.stop(); tick?.play() } else { tell("sounds") }
+          case "bell": if file == nil { bell?.stop(); bell?.play() } else { tell("rings") }
           case "quit": exit(0)
           default: break
           }

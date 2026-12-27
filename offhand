@@ -31,7 +31,7 @@ first_there "${OFFHAND_CODEX:-${commands[codex]}}" {,$HOME}/Applications/ChatGPT
 
 usual_brain() { local b=""; [[ -r $STATE/brain ]] && read -r b < "$STATE/brain"; [[ $b == gpt ]] && print gpt || print claude; }   # see --use
 brain=${OFFHAND_BRAIN:-$(usual_brain)}   # claude | gpt
-source "$LIB/choice.zsh" && source "$LIB/memory.zsh" && source "$LIB/apps.zsh" && source "$LIB/setups.zsh" && source "$LIB/asking.zsh" && source "$LIB/restart.zsh" && source "$LIB/words.zsh" && source "$LIB/commands.zsh" || exit 1
+source "$LIB/choice.zsh" && source "$LIB/memory.zsh" && source "$LIB/apps.zsh" && source "$LIB/setups.zsh" && source "$LIB/asking.zsh" && source "$LIB/restart.zsh" && source "$LIB/words.zsh" && source "$LIB/commands.zsh" && source "$LIB/watching.zsh" || exit 1
 dry_run=0
 fake_screen=""
 case ${(L)${OFFHAND_BUBBLE:-1}} in 0|off|no|false) bubble=0 ;; *) bubble=1 ;; esac
@@ -109,6 +109,8 @@ back. After a restart, "carry on" brings the last conversation back, for 24 hour
 "forget that rule", "forget everything".
 /gpt and /claude switch brains and take the conversation along (/gpt fresh: without it), /new starts a fresh conversation, /pause 3 sets the pause, /noise 5 the noise filter, /quit exits.
 In hands-free mode, Offhand says its answers. "Stop", "quiet" or Esc silences it; "stop talking to me" or /speak off: it only shows them, "talk to me" or /speak on: it says them again.
+"Tell me when Claude on the left is finished", "when the download is done, open it", "each time Skip is there, click it", "remind me in 20 minutes": Offhand keeps
+watching after the task, without the AI. The bubble shows what for. "Stop" ends it, /watch shows it. It never clicks on what buys, sends, deletes or gives permission.
 Hands-free mode leaves out what doesn't sound as if it were for Offhand. /listen name: only sentences that begin with "Offhand" count; /listen always: all of them; /listen smart: the usual.
 You can also say these: "set noise 5", "set the pause to 3", "show usage", "start a fresh conversation".
 EOF
@@ -248,6 +250,7 @@ mcp_env_pairs() {   # NAME=VALUE lines for the tool server's environment
   [[ -n ${OFFHAND_SHARE:-} ]] && print -r -- "OFFHAND_SHARE=$OFFHAND_SHARE"
   [[ -n ${OFFHAND_WORDS:-} ]] && print -r -- "OFFHAND_WORDS=$OFFHAND_WORDS"
   [[ -n $LISTENER ]] || print -r -- "OFFHAND_NO_VOICE=1"   # a question then doesn't suggest to speak the answer
+  (( interactive )) || print -r -- "OFFHAND_NO_WATCH=1"     # a single task: nobody is there after it, see lib/watching.zsh
   print -r -- "OFFHAND_MAX_W=$1"
   print -r -- "OFFHAND_MAX_H=$2"
   (( dry_run )) && print -r -- "OFFHAND_DRY_RUN=1"
@@ -491,6 +494,9 @@ hush() {   # hush [now]: ends it, and shows that the stop was heard. Without "no
     [[ -s $RUN/halted ]] && at=$(<"$RUN/halted"); [[ $at == "$HALT_SEEN" ]] && return 0
     HALT_SEEN=$at
     [[ $at == *"you switched hands-free mode off" ]] && { bubble hide; return 0; }   # quiet at once, but it was no stop: a paused task can still go on
+    BELL=""
+    # What it watches for ends with a stop while nothing runs. A stop during a task, or for its voice, is about that. Esc and the corner end everything.
+    (( $#WATCHES )) && [[ $at != *"to its voice" && ${at%% *} == <-> ]] && { [[ $at == *(Esc|corner)* ]] || (( ${at%% *} > WORKED_UNTIL * 1000 )) } && { stop_watching; forget_offers; return 0; }
     [[ ${at%% *} == <-> ]] && (( ${at%% *} > OFFER_SINCE * 1000 )) && forget_offers
     [[ -s $RUN/bubble ]] && shown=$(<"$RUN/bubble"); [[ $shown == *$'\n'"■"* ]] && return 0   # it says so already
   fi
@@ -519,7 +525,7 @@ check_button() {   # start it again if it has crashed: everything Offhand says a
 
 start_listener() {   # waits for the shortcut or the 🎤 key and shows the listening box; ends when Offhand does
   (( voice )) || return 0
-  [[ -z $LISTENER_SINCE || $LISTENER_SINCE == 0 ]] && { OFFHAND_STATE=$STATE "$LIB/ears" --prepare < /dev/null > /dev/null 2>&1 &! }   # compiled before you need it
+  [[ -z $LISTENER_SINCE || $LISTENER_SINCE == 0 ]] && [[ -z ${OFFHAND_LISTEN_TEST:-} ]] && { OFFHAND_STATE=$STATE "$LIB/ears" --prepare < /dev/null > /dev/null 2>&1 &! }   # compiled before you need it. A test has a stand-in, or compiles them itself
   ( trap '' INT HUP PIPE; exec /usr/bin/osascript -l JavaScript "$LIB/listen.js" "$RUN" $$ "$STATE/listener" ) \
     < /dev/null > /dev/null 2>> "$STATE/listen.log" &
   LISTENER=$! LISTENER_SINCE=$SECONDS LISTENER_AGAIN=0
@@ -802,7 +808,7 @@ next_task() {   # waits for a typed line or a spoken task; sets REPLY and SPOKEN
     [[ -n $SAID || -s $RUN/voice-task ]] && print -r -- $$ > "$RUN/busy"
     if [[ -n $SAID ]] || take_spoken; then
       REPLY=$SAID SPOKEN=1 SAID=""
-      [[ $REPLY == /(resume|retry)\ <-> ]] && return 0   # a click in the bubble, see take_offer
+      [[ $REPLY == (/(resume|retry)\ <->|/watch\ stop) ]] && return 0   # a click in the bubble, see take_offer
       [[ -t 1 ]] && { print -n $'\r\e[K'; print_prompt; }   # over a half-typed line, which comes back at the next prompt
       print -r -- "🎤 $REPLY"
       return 0
@@ -814,6 +820,7 @@ next_task() {   # waits for a typed line or a spoken task; sets REPLY and SPOKEN
     zselect -t 5 -r 0           # wait up to 0.05 s for a typed line (a half-typed one stays in the terminal)
     if (( $? == 1 )); then   # nothing yet
       check_listener; open_ahead; think_ahead; hush; old_offer
+      if ! you_are_speaking && watch_on; then PICKED=$EPOCHREALTIME BY_FILE=0; return 0; fi
       if time_to_update; then REPLY=/restart WHY_BACK=new PICKED=$EPOCHREALTIME BY_FILE=0; return 0; fi
       if you_are_speaking; then warm_up; WARM_AT=$SECONDS; elif [[ -n $WARM_PID ]] && (( SECONDS - WARM_AT > 45 )); then cool_down; fi
       continue
@@ -1427,6 +1434,7 @@ repl() {
   if (( CAME_BACK )); then
     say "${c_dim}♻️  $([[ $WHY_BACK == new ]] && print 'This is the new version of Offhand.' || print 'Offhand has restarted.') Our conversation goes on.${c_off}"
     bubble end "♻️ $([[ $WHY_BACK == new ]] && print 'Updated' || print 'Restarted'). I still know what we were doing."; CAME_BACK=0 WHY_BACK=""
+    watch_lines   # what it was waiting for goes on as well
   else banner; load_memory; fi
   local line word first note ended heard rules took_from same alone
   (( hands_free )) && listen_now
@@ -1443,6 +1451,7 @@ repl() {
       take_offer "$first" "${line#* }" || continue
       line=$REPLY word=${(L)${REPLY//[[:space:]]/}} first=${REPLY%%[[:space:]]*}
     fi
+    (( $#WATCHES )) && means_stop "$line" && { stop_watching; continue; }
     if (( SPOKEN )); then
       word=$(bare_word "$line")   # Dictation may write "Quit."
       means_stop "$line" && { say "${c_dim}Nothing is running.${c_off}"; hush now; continue; }
@@ -1477,6 +1486,7 @@ repl() {
       /hands-free*start*|/handsfree*start*) (( SPOKEN )) || listen_at_start "$word"; continue ;;
       /pause*) set_pause "${word#/pause}"; continue ;;
       /speak*) (( SPOKEN )) || set_speaks "${word#/speak}"; continue ;;
+      /watch*) set_watch "${word#/watch}"; continue ;;
       /listen*) (( SPOKEN )) || set_listens "${word#/listen}"; continue ;;
       /noise*) (( SPOKEN )) || set_noise "${word#/noise}"; continue ;;
       /help|/\?) usage; continue ;;
@@ -1548,8 +1558,9 @@ repl() {
     note=$NOTE NOTE="" QUICK="" HALF=0    # only the AI sees the note
     save_memory "$heard"
     own_words "$heard" ${same:-$(means_go_on "$heard" && print same)}   # "continue" is the same task: what you had asked for in it still counts
+    WATCH_SPOKEN=$SPOKEN; if (( WOKEN )); then : > "$RUN/woken"; else rm -f "$RUN/woken"; fi; WOKEN=0   # perhaps nobody is there now, see woken() in lib/mac-mcp.js
     work "$line" "$note"
-    ended=$?
+    ended=$? WORKED_UNTIL=$EPOCHREALTIME
     if [[ -n $SESSION_ID && -n $took_from && $took_from != "$NOW_MODEL" && -n $TALK ]] && (( ended > 0 && ended != 130 && ended != 131 && LAST == 0 )) && [[ ! -e $RUN/explained && -z $GOES_ON ]]; then
       say "${c_dim}That model couldn't take over the old conversation, so it starts a new one with all you said.${c_off}"
       SESSION_ID="" AFRESH=1 NOTE="" FRESH_WHY="You are another AI model, and take over this conversation."
@@ -1557,6 +1568,7 @@ repl() {
       work "$line" "$note"; ended=$?
     fi
     [[ -z $alone && -z $GOES_ON && -z $SAID && $line == "$heard" ]] && (( ended && ended != 130 && ended != 131 && LAST == 0 )) && may_retry "$line" $same
+    (( ended == 130 )) && rm -f "$RUN/watch.new"   # stopped: then nothing is watched for, either
     (( ended == 130 || ended == 131 )) && drop_typed   # also after a pause: a "continue" from before it, perhaps typed by the AI, doesn't count
     if [[ -z $GOES_ON ]]; then LONG=0    # what you say during a long job belongs to it, and shares its steps
     elif (( LONG )); then LONG=$(( LONG > LAST ? LONG - LAST : 1 )); fi
@@ -1572,6 +1584,7 @@ cleanup() {
   cool_down
   stop_brain
   stop_tools
+  [[ -n $WATCHER ]] && kill $WATCHER 2>/dev/null
   (( interactive )) && bubble hide   # a long answer would go on for a while; after a single task it may
   (( bubble )) && sleep 0.3   # let the last words get to the button before the folder goes
   if (( ! interactive && bubble )) && [[ -s $RUN/button && -s $RUN/bubble ]]; then   # after a single task, they stay until you have read them; lib/bubble.js then removes the folder

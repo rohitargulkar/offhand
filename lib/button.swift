@@ -10,7 +10,8 @@
 // write, and a click writes the same files as the shortcuts do. If it crashes, everything else goes on.
 //   reads   busy, STOP, phase (thinking, working, typing, asking), sign (the listener's line), said (Offhand's words, one
 //           piece after another, from bubble.js), hold, mark (a circle or an arrow to show you), question ("Can I ...?", see lib/asking.zsh),
-//           hands-free (starting, on or stopping: from lib/listen.js, and only about that mode), resume and retry (what lib/asking.zsh offers)
+//           hands-free (starting, on or stopping: from lib/listen.js, and only about that mode), resume and retry (what lib/asking.zsh offers),
+//           watching (what it waits for after a task, from lib/watching.zsh)
 //   writes  voice-task (a task), halted and STOP (stop), listen.request (hands-free), button (its process and place), marked (where you clicked), ../listening
 import AppKit
 import SwiftUI
@@ -95,10 +96,10 @@ struct Question: Equatable {
 
 /// What the one button in the bubble does.
 enum Act: Equatable {
-  case stop, done(String), turnOff, take(Offer)
+  case stop, done(String), turnOff, take(Offer), unwatch
   var label: String {
     switch self {
-    case .stop: "Stop"
+    case .stop, .unwatch: "Stop"
     case .done: "Done"
     case .turnOff: "Turn Off"
     case .take(let o): o.kind == .resume ? "Resume" : "Retry"
@@ -113,6 +114,7 @@ struct Status: Equatable {
   var stopped = false, problem = ""                  // the last task was stopped; something went wrong
   var handsFree = false                              // that mode is on for certain, and not just some dictation
   var offer: Offer?, mark: Mark?
+  var watching = ""                                  // what it waits for, long after the task: "Waiting for the download"
   var given: Act?                                    // you have just clicked this, and it hasn't been taken yet
   init() {}
   init(_ files: Files) {
@@ -154,9 +156,10 @@ struct Status: Equatable {
       else if !busy && said.hasPrefix("■ Stopped") { stopped = true; line = String(said.dropFirst(9)).trimmingCharacters(in: CharacterSet(charactersIn: ":. ")) }
       else { line = said }
     }
+    if !busy && line.isEmpty && !stopped && question == nil && (mood == .idle || mood == .listening) { watching = files.text("watching") }
     if mood == .showing && !spoken, let m = Mark.read(files), m.wait { mark = m; if !m.text.isEmpty { line = m.text } }
   }
-  var presents: Bool { mood != .idle || !line.isEmpty || stopped }
+  var presents: Bool { mood != .idle || !line.isEmpty || stopped || !watching.isEmpty }
 
   /// The one thing to click in the bubble. Never two, and only what is possible right now.
   var act: Act? {
@@ -166,6 +169,7 @@ struct Status: Equatable {
     if mood == .trouble { if let o = offer, o.kind == .retry, problem.hasPrefix(o.title) { return .take(o) }; return nil }
     if stopped { return handsFree ? .turnOff : nil }
     if mood == .paused, let o = offer { return .take(o) }
+    if !watching.isEmpty { return .unwatch }
     return nil
   }
 }
@@ -412,6 +416,8 @@ extension Status {
       let on = handsFree && !line.lowercased().contains("microphone")
       return Note(title: line.isEmpty && !on ? "Stopped" : "Task stopped", detail: on ? "Hands-free on" : line.prefix(1).uppercased() + line.dropFirst(), voice: on)
     }
+    if !watching.isEmpty { return Note(title: watching, detail: handsFree ? "Hands-free on" : "", icon: handsFree ? "" : "eye", voice: handsFree) }
+    if line.hasPrefix("🔔 ") { return Note(title: String(line.dropFirst(2)), icon: "bell.fill") }
     switch mood {
     case .idle, .trouble: break
     case .listening: n.icon = "mic.fill"; if line.isEmpty { n.title = "Listening" }
@@ -867,6 +873,7 @@ final class Stage: NSHostingView<Corner> {
     case .stop: stop(); return
     case .done(let id): guard files.done(id) else { return }
     case .turnOff: files.listen(false)                 // only ever off, however often
+    case .unwatch: waiting.append(Waiting(words: "/watch stop", at: Date()))
     case .take(let o): waiting.append(Waiting(words: "/\(o.kind.rawValue) \(o.id)", at: Date(), offer: o))
     }
     given = act; givenAt = Date(); look()
@@ -987,6 +994,7 @@ final class Stage: NSHostingView<Corner> {
     step("Resume", ["STOP": "paused after 40 steps", "resume": "71"], { click(36, 0, twice: true) }) { r.text("voice-task") + ", waiting: \(keeper.waiting.count)" }
     step("Turn Off", ["said": "■ Stopped: you said \"stop\"", "sign": "🎤 Listening", "hands-free": "on"], { click(36, 0, twice: true) }) { r.text("listen.request") }
     step("Retry", ["retry": "72\tNo connection to Claude\tCheck the internet."], { click(30, 0) }) { r.text("voice-task") }
+    step("Stop waiting", ["watching": "Waiting for the download", "sign": "🎤 Listening", "hands-free": "on"], { click(30, 0, twice: true) }) { r.text("voice-task") + ", waiting: \(keeper.waiting.count)" }
     step("Just this time", ["busy": "1", "phase": "working", "question": "check\tnormal commands\nCan I run “ls” in Terminal?"], { click(230, -3) }) { r.text("voice-task") }
     step("Always", ["busy": "1", "phase": "working", "question": "check\tnormal commands\nCan I run “ls” in Terminal?"], { click(140, -3) }) { r.text("voice-task") }
     step("beside the button", ["busy": "1", "phase": "thinking"], { click(120, 0) }) { "STOP is there: \(r.has("STOP"))" }

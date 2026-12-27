@@ -82,6 +82,12 @@ print -r -- '🎤 “never mind”' > "$R/sign"; check "your own words come firs
 print -r -- '⚠️ Hands-free mode stopped working. The microphone is off.' > "$R/sign"; check "a warning about the microphone comes before that, and has no Retry" 'act none'
 rm "$R/retry" "$R/sign"; draw 40-problem; check "any other problem: no button, and never one because of its words" 'act none'
 state 41-still-trying; phase thinking; print -rn -- '⚠️ No connection to Claude. Is the internet on? Offhand keeps trying.' > "$R/said"; draw 41-still-trying; check "a problem during a task: Stop" 'act Stop'
+state 53-waiting; print "Waiting for the download" > "$R/watching"; draw 53-waiting; check "it watches for something after a task: it says so, with Stop" 'act Stop'
+heard; print on > "$R/hands-free"; draw 54-waiting-listening; check "with hands-free mode on, you see both" 'act Stop && ! cmp -s "$images/54-waiting-listening-light.png" "$images/02-listening-light.png"'
+print -r -- '🎤 “open the calculator and add twelve”' > "$R/sign"; draw 55-waiting-words; check "your own words come first" 'act none && cmp -s "$images/55-waiting-words-light.png" "$images/03-words-light.png"'
+rm "$R/sign" "$R/hands-free"; print -rn -- '✅ I opened YouTube, and the first jazz video is playing.' > "$R/said"; draw 56-waiting-answer; check "and an answer, until you have read it" 'act none && cmp -s "$images/56-waiting-answer-light.png" "$images/17-answer-light.png"'
+rm "$R/said"; phase thinking; draw 57-waiting-busy; check "and a task that runs" 'act Stop && cmp -s "$images/57-waiting-busy-light.png" "$images/04-thinking-light.png"'
+state 58-bell; print -rn -- '🔔 The download is done: lecture.pdf.' > "$R/said"; draw 58-bell; check "when it has happened, a bell and no button" 'act none'
 state 42-done; phase showing; mark='{"id":"17-1","shape":"circle","x":140,"y":121,"w":110,"h":26,"text":"Select the ticket","wait":true}'; print -r -- "$mark" > "$R/mark"; draw 42-done; check "it shows you something and waits: Done" 'act Done'
 print -r -- "${mark/true/false}" > "$R/mark"; check "it only shows where something is: no Done" 'act Stop'
 print -r -- "$mark" > "$R/mark"; print thinking > "$R/phase"; check "nor when the drawing is an old one" 'act Stop'
@@ -119,4 +125,4 @@ check "and leaves nothing behind that would stop the next one" '[[ ! -e $R/STOP 
 print 1 > "$R/busy"; "$T/button" --do stop "$R"; check "Stop stops a running task" '[[ "$(<"$R/STOP")" == "you clicked Stop" ]]'
 "$T/button" "$R" $$ > "$T/said"; code=$?; check "this build refuses to show the button" '(( code == 3 ))'
 
-if (( failed == 0 && passed == 104 )); then print "PASS: $passed checks"; else print "FAIL: $passed ok, $failed failed, 104 expected"; exit 1; fi
+if (( failed == 0 && passed == 116 )); then print "PASS: $passed checks"; else print "FAIL: $passed ok, $failed failed, 116 expected"; exit 1; fi

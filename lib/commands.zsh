@@ -25,6 +25,8 @@ command_words() {   # command_words LINE: is it one of them? Then this sets COMM
   elif [[ $s =~ '^(always )?listen to (everything|everyone|all of it|every sentence)$' ]]; then COMMAND="listen always"
   elif [[ $s =~ '^(only listen|listen only) (to|for|when i say|if i say) (your name|the name|offhand|off hand)$' ]]; then COMMAND="listen name"
   elif [[ $s =~ '^listen (normally|as usual|like before)$' ]]; then COMMAND="listen smart"
+  elif [[ $s =~ '^((you can |please )?stop (watching|waiting)|(don'\''t|do not) (watch|wait)( any more| any longer)?|forget (the )?(reminder|timer)|cancel (the |my |that )?(reminder|timer|watch))( (for|to) .*)?$' ]]; then COMMAND="watch stop"
+  elif [[ $s =~ '^(what are you|are you still) (watching|waiting)( for)?$' ]]; then COMMAND="watch"
   elif [[ $s =~ '^(show )?(me )?(the |my |offhand )?usage$' ]]; then COMMAND=usage
   elif [[ $s =~ '^(show )?(me )?offhand( speed|'\''s speed)$' || $s == "show speed" ]]; then COMMAND=speed
   elif [[ $s =~ '^(turn|switch) (off hands[ -]?free( mode)?|hands[ -]?free( mode)? off)$' ]]; then COMMAND="hands-free off"
@@ -41,6 +43,7 @@ do_command() {   # after command_words, for those without a slash. The bubble sa
     background*) set_background "$rest" && bubble end "Background: $rest" ;;
     speak*) set_speaks "$rest"; [[ $rest == off ]] && bubble end "🔇 I only show my answers now. “Talk to me” brings my voice back." || { bubble end "🔊 I say my answers now."; aloud "I say my answers now." } ;;
     listen*) set_listens "$rest"; case $rest in always) bubble end "👂 I listen to everything now." ;; name) bubble end "👂 I only react when you begin with “Offhand”." ;; *) bubble end "👂 I listen as usual." ;; esac ;;
+    watch*) set_watch "$rest" ;;
     usage) show_usage; bubble end "$TASKS tasks and $STEPS steps in this window. The rest is in the Offhand window." ;;
     speed) show_speed; bubble end "The times are in the Offhand window." ;;
     "hands-free off") (( voice )) && print "talk off" > "$RUN/listen.request" ;;

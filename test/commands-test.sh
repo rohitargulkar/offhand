@@ -8,6 +8,7 @@ hears "what's my noise level" noise; hears "Set pause to 3" "pause 3"; hears "se
 hears "pause" no; hears "pause 3" no; hears "Show usage" usage; hears "turn background mode on" "background on"; hears "turn off hands-free" "hands-free off"
 hears "Listen to everything." "listen always"; hears "Only listen to your name." "listen name"; hears "listen as usual" "listen smart"; hears "listen to the new album" no
 hears "Talk to me." "speak on"; hears "stop talking to me" "speak off"; hears "Be quiet." "speak off"; hears "voice off" "speak off"; hears "talk to me about otters" no; hears "talk to Claude" no
+hears "Stop waiting." "watch stop"; hears "stop watching for the download" "watch stop"; hears "Cancel the reminder." "watch stop"; hears "What are you waiting for?" watch; hears "Are you still watching?" watch; hears "stop watching TV and open Notes" no; hears "wait for the download" no; hears "watch the video" no
 hears "start a fresh conversation" /new; hears "switch your brain to ChatGPT" /gpt; hears "use Claude as your brain" /claude
 hears "switch to ChatGPT" no; hears "new chat" no; hears "search for noise 4" no; hears "set noise 4 in Logic" no; hears "set a timer for four minutes" no; hears "set limit 500" no; hears "unlock Robinhood" no; hears "always yes" no
 (( bad )) && { print FAIL; exit 1; }; print PASS

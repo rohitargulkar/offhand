@@ -47,20 +47,24 @@ func reading(_ app: NSApplication) -> Never {
   chat.append(part("AXTextField", 260, 360, 200, 24, value: "hunter2", label: "Password", sub: "AXSecureTextField"))
   chat.append(part("AXTextArea", 260, 840, 520, 40, value: "a draft", label: "Reply to Claude"))
   chat.append(block(260, 2300, [say("Far below, out of sight.", 260, 2300)]))
+  let allow = chat.first { $0.accessibilityRole() == .button && $0.accessibilityLabel() != "Copy" }!; var pressed = 0; allow.press = { pressed += 1 }
   let left = part("AXGroup", 240, 0, 580, 2400, chat)
   var lines = [part("AXHeading", 840, 40, 500, 30, [say("Right chat", 840, 40)])]
   for i in 1...400 { let y = CGFloat(60 + i * 20); lines.append(block(840, y, [say("Line \(i) of the right one.", 840, y)])) }
-  lines.append(part("AXTextArea", 840, 830, 520, 50, value: "", label: "Message ChatGPT"))
+  lines.append(part("AXButton", 1330, 800, 24, 24, label: "Stop response")); lines.append(part("AXTextArea", 840, 830, 520, 50, value: "", label: "Message ChatGPT"))
   let right = part("AXGroup", 820, 0, 580, 900, lines)
   let page = part("AXWebArea", 0, 0, 1400, 900, [list, part("AXGroup", 240, 0, 1160, 900, [left, right])])
   let shelf = w.contentView!; shelf.setAccessibilityElement(true); shelf.setAccessibilityRole(.group); shelf.setAccessibilityChildren([page]); page.setAccessibilityParent(shelf)
   let me = String(getpid())
   Thread.detachNewThread {
     let chats = [f.minX, NSScreen.screens[0].frame.maxY - f.maxY, f.width, f.height].map { String(Double($0)) }, plain = [other.frame.minX, NSScreen.screens[0].frame.maxY - other.frame.maxY, other.frame.width, other.frame.height].map { String(Double($0)) }
-    func ask(_ name: String, _ args: [String]) { print(name + "\t" + json(answer(args))) }
+    func ask(_ name: String, _ args: [String]) { started = Date(); print(name + "\t" + json(answer(args))) }   // each question is a program of its own in real life
     ask("all", ["text", me, "all", "start", "3000"] + chats); ask("left", ["text", me, "left", "start", "9000"] + chats); ask("right", ["text", me, "right", "start", "100"] + chats); ask("end", ["text", me, "right", "end", "100"] + chats)
     ask("leftend", ["text", me, "left", "end", "9000"] + chats)
     ask("plain", ["text", me, "all", "start", "900"] + plain); ask("fieldleft", ["field", me, "left"] + chats); ask("fieldright", ["field", me, "right"] + chats); ask("nofield", ["field", me, "left"] + plain); ask("othertext", ["text", "1", "all", "start", "900"])
+    ask("look", ["button", me, "left", "allow once", "look", "0", "0"] + chats); ask("away", ["button", me, "left", "Allow once", "press", "900", "100"] + chats); let before = pressed
+    ask("push", ["button", me, "left", "Allow once", "press", "310", "342"] + chats + ["only"]); print("pushes\t\(before) \(pressed)")
+    ask("nobutton", ["button", me, "right", "Allow once", "look", "0", "0"] + chats); ask("nowindow", ["text", me, "all", "start", "900", "5000", "5000", "300", "300", "only"]); ask("anywindow", ["text", me, "all", "start", "900", "5000", "5000", "300", "300"])
     print("took\t\(Int(Date().timeIntervalSince(started) * 1000))"); fflush(stdout); exit(0)
   }
   DispatchQueue.main.asyncAfter(deadline: .now() + 15) { print("timeout"); exit(3) }
