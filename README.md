@@ -139,7 +139,7 @@ Keep an Offhand window open in the background. Then talk to it from any app, in 
 
 The button in the corner shows what is going on, with your words as you say them.
 
-- **What you say during a task** becomes the next prompt, once the task is done. Just **"stop"** stops the task at once.
+- **What you say during a task** goes to it at once: Claude gets your words after the step that it is doing right now, usually within a second or two, and a long wait ends for them. "Never mind, pause that" or "and then send it to me" both work. If it was only talk in the room, the task goes on. Just **"stop"** stops everything at once. (ChatGPT's program can't take words in between: there, they become the next prompt once the task is done.)
 - **Your microphone:** with headphones on, Offhand uses the Mac's own microphone, so that music keeps its full quality and listening starts at once. AirPods are the exception: there it uses theirs, so that you can walk around. Music then sounds worse until you switch it off.
 - **The pause** can be longer or shorter: `./offhand --pause 3`, or `/pause 3` in the window. Offhand remembers it.
 - **Background noise**: speech below 5 of 15 bars of loudness is ignored. `/noise 3` lets quieter speech through, `/noise 8` needs louder speech, `/noise off` hears everything. "Stop" always counts. The bars are close to those of the input level in System Settings → Sound, but not exactly the same.

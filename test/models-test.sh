@@ -233,13 +233,15 @@ stuck_part() (   # Claude: Opus takes over from Sonnet when that is stuck
   types "/new"; : > "$D/no-takeover"; does "jammed page"; rm -f "$D/no-takeover"
   check "if Opus can't take over the conversation, Sonnet takes notes, and Opus starts a new one with them" 1 '[[ "$(run_nr 2)" == "run $OPUS medium resume"* && "$(run_nr 3)" == "run $SONNET medium resume notes" && "$(run_nr 4)" == "run $OPUS medium new"* ]] && (( $(runs) == 4 ))'
   types "/new"; : > "$D/calls"; : > "$D/slow-takeover"; types "jammed page"; within 15 '(( $(runs) == 2 ))'; rm -f "$D/slow-takeover"; says "And scroll down."
-  check "what you say while Opus takes over is for Opus, too" 8 '(( $(runs) == 3 )) && [[ "$(run_nr 3)" == "run $OPUS medium resume"* ]] && free'
+  check "what you say while Opus takes over is for Opus, too, if it has to interrupt" 8 '(( $(runs) == 3 )) && [[ "$(run_nr 3)" == "run $OPUS medium resume"* ]] && free'
+  types "/new"; : > "$D/calls"; : > "$D/slow-takeover"; types "jammed page"; within 15 '(( $(runs) == 2 ))'; rm -f "$D/slow-takeover"; within 5 '[[ -e $RUN/takes-words ]]'; print -r -- "And scroll down." > "$RUN/words.new"; mv "$RUN/words.new" "$RUN/words"
+  check "and if it doesn't, it reaches Opus in the same go" 15 '(( $(runs) == 2 )) && [[ "$(run_nr 2)" == "run $OPUS medium resume"* ]] && grep -q "^heard $OPUS: .*And scroll down." "$D/calls" && free'
   types "/effort high"; does "greedy job"; check "with an effort that you have set, Opus keeps to it" 1 '[[ "$(run_nr 1)" == "run $SONNET high"* && "$(run_nr 2)" == "run $OPUS high resume"* ]] && (( $(runs) == 2 ))'
   types "/effort automatic"; types "/model sonnet"; does "jammed page"; check "if you have chosen Sonnet yourself, it stays" 1 '(( $(runs) == 1 )) && [[ "$(run_nr 1)" == "run $SONNET low"* ]]'
   does "greedy job"; check "and may only think harder" 1 '[[ "$(run_nr 1)" == "run $SONNET low"* && "$(run_nr 2)" == "run $SONNET medium resume"* ]] && (( $(runs) == 2 ))'
 )
 
-parts=(words claude gpt launch rules handover effort signs stuck) expected=218
+parts=(words claude gpt launch rules handover effort signs stuck) expected=219
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

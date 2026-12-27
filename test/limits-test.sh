@@ -16,7 +16,7 @@ trap 'rm -rf "$T"' EXIT
 source "$F/test/refuse.zsh" && (( $+functions[refuse] )) || exit 2
 
 A="$T/a copy"
-mkdir -p "$A/lib" && cp -p "$F/offhand" "$A/" && cp -p "$F"/lib/{mac-mcp.js,printer.js,watcher.js,prompt.md,choice.zsh,{memory,apps,setups,asking,restart}.zsh} "$A/lib/" || exit 1
+mkdir -p "$A/lib" && cp -p "$F/offhand" "$A/" && cp -p "$F"/lib/{mac-mcp.js,printer.js,watcher.js,prompt.md,choice.zsh,{memory,apps,setups,asking,restart,words}.zsh} "$A/lib/" || exit 1
 from="$F/test/voice-flow-test.sh"
 piece() { local s=$(sed -n "$1" "$from"); [[ -n $s ]] || refuse "voice-flow-test.sh has changed: $1"; print -r -- "$s"; }
 piece '/bubble.js" <<.EOF.$/,/^EOF$/p' | sed '1d;$d' > "$A/lib/bubble.js"
@@ -154,6 +154,8 @@ fresh_part() (   # a long job goes on in a fresh conversation, with the AI's not
   check "an earlier Yes doesn't count for the next step" 1 '[[ $notes == *"before anything hard to undo, ask again"* ]]'
   check "it really is a new conversation, and nothing was done between the stop and the notes" 1 '! grep -qx -- --resume "$D/args" && [[ ! -s $D/after-stop ]]'
   within 6 free; types "/usage"; check "all the steps count" 3 'shows "This window so far: 2 tasks, 27 steps"'
+  within 6 free; : > "$D/tasks"; types "a long job, and words"; within 15 '[[ -e $RUN/takes-words ]] && grep -q "phase\|working\|thinking" "$RUN/phase"'; print -r -- "Only the first ten letters." > "$RUN/x" && mv "$RUN/x" "$RUN/words"
+  check "what you say just before a fresh start isn't lost, and comes only once" 20 'free && (( $(grep -c "while you are working.) Only the first ten" "$D/tasks") == 1 ))'
   types "/limit 25 300"; within 3 'shows "after 25 steps"'; : > "$D/tasks"
   types "another long job"; check "the limit for one task counts across a fresh start" 15 'shows "This task has taken 25 steps." && free'
   # Finding 17 of the review of 26 December 2026: the AI's notes may quote anything from the screen, so they are only for going on with this task.
@@ -290,7 +292,7 @@ setups_part() (   # "set up for calc". The tools are in dry-run mode and only wr
   types "wait here"; within 6 'shows "Working on it."'; n=$(tasks); says "Set up for lab"; check "during a task it belongs to that task" 6 '(( $(tasks) == n + 1 )) && [[ $(last_task) == *"Set up for lab" ]]'
 )
 
-parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups offers) expected=175
+parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups offers) expected=176
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

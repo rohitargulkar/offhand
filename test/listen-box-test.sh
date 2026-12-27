@@ -199,6 +199,9 @@ hands_free_part() (
   print 7 > "$D/noise"; check "another noise level counts at once" 'told "^level 7$"'
   hears dropped "too quiet: 3 of 15 bars, and 7 are needed"; check "what is too quiet isn't sent, and the log says why" '(( $(seen "hands-free: not sent, too quiet: 3 of 15 bars") == 1 )) && [[ ! -e $R/voice-task ]]'
   print 3.5 > "$D/pause"; check "a new pause length counts at once" 'told "^pause 3.5$"'
+  rm -f "$R/voice-task" "$R/STOP"; print $launcher > "$R/busy"; print "2026-01-01T00:00:09Z DO  click" >> "$R/actions.log"; : > "$R/takes-words"; sleep 0.3; hears prompt "Add two and three."; hears prompt "Then read it to me."; sleep 0.4
+  check "if the task can take words, they go there at once" '[[ "$(<"$R/words")" == "Add two and three."* && ! -e $R/voice-task ]]'; rm -f "$R/words"
+  print -r -- $'check\t\nCan I run it?' > "$R/question"; hears prompt "Not into the task."; sleep 0.4; check "but while it asks you something, your words are the answer" '[[ ! -e $R/words && "$(<"$R/voice-task")" == "Not into the task." ]]'; rm -f "$R/question" "$R/voice-task" "$R/takes-words"
   leave hands_free; check "the microphone goes off when Offhand does" 'told "^(quit|end of input)$" && ! pgrep -P 1 -f "${T#/private}/ears" > /dev/null'
 )
 hands_free_off_part() (
@@ -362,7 +365,7 @@ in_use_part() (   # another app, such as a call, uses the microphone when hands-
   leave in_use
 )
 
-parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off question stop_listening hands_free_stop press task two_windows unclear in_use fresh beside) expected=164
+parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off question stop_listening hands_free_stop press task two_windows unclear in_use fresh beside) expected=166
 slow_parts=(late_0 late_2 late_5 late_10 no_answer stuck)   # one after the other, these would take minutes
 for part in $wanted; do (( ${parts[(Ie)$part]} || ${slow_parts[(Ie)$part]} )) || { print -u2 "listen-box-test: there is no part $part. There are: $parts $slow_parts"; exit 2; }; done
 (( $#wanted )) && { parts=(${parts:*wanted}) slow_parts=(${slow_parts:*wanted}) expected=0; }

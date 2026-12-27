@@ -34,7 +34,9 @@ many_part() (   # a long session
 quick_part() (   # faster than the AI can answer; very long and very short
   open_window quick --hands-free; within 5 'heard "hands-free: listening"'
   local i; for i in {1..12}; do hears prompt "Quick $i."; done
-  check "12 quick prompts all arrive, in order, none twice" 15 'free && [[ "$(tr "\n" " " < "$D/tasks")" == "$(for i in {1..12}; do print -n "Quick $i. "; done)" ]]'
+  # some start a task, and the others reach the AI in the middle of one, so they have the launcher's note in front
+  check "12 quick prompts all arrive, in order, none twice" 15 'free && [[ "$(sed "s/^(I say this while you are working\.) //" "$D/tasks" | tr "\n" " ")" == "$(for i in {1..12}; do print -n "Quick $i. "; done)" ]]'
+  check "and none of them has interrupted another" 1 '[[ ! -e $RUN/STOP ]] && ! grep -q "interrupted\|had stopped" "$D/tasks"'
   long=${(j: :)${:-word{1..4000}}}
   hears prompt "$long"; check "a prompt of 4000 words arrives whole" 10 '[[ $(last_task) == "$long" ]]'
   within 8 free; hears prompt "5"; check "so does one of a single character" 8 '[[ $(last_task) == 5 ]]'
@@ -89,7 +91,7 @@ crash_part() (   # each part of Offhand is ended by force
   kill $(tail -n 1 "$D/brains")
 )
 
-parts=(many quick stops emergency switching crash) expected=22
+parts=(many quick stops emergency switching crash) expected=23
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do slot; { ${part}_part > "$T/$part.result" 2>&1; (( $? > 128 )) && print "FAIL  this part ended early" >> "$T/$part.result"; } & done; wait
 for part in $parts; do print -r -- "[$part]"; cat "$T/$part.result"; done

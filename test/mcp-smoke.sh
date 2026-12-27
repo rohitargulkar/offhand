@@ -787,6 +787,12 @@ function sharingChecks() {
   shows('a "Done" for an earlier drawing doesn\'t count', function (mac, mark) {
     mac.at(5, function () { mac.files[RUN + '/marked'] = '\n1-1 done 1\n'; }); var r = mac.call('guide', { x: 640, y: 400, text: 'Click it', seconds: 20 }); mac.want(/hasn't done it after 2\d seconds/.test(r), r);
   });
+  function talks(mac, at) { mac.at(at, function () { mac.files[RUN + '/said-now'] = '2'; }); }
+  shows('a step that waits for you ends when you say something', function (mac, mark) { talks(mac, 7); var r = mac.call('guide', { x: 640, y: 400, text: 'Click it' }); mac.want(/has just said something.*come next/.test(r) && mac.now < 9 && !mark(), r + ' at ' + mac.now); });
+  shows('so does a long wait, for a reply or a download', function (mac) {
+    [{ seconds: 600, until_change: true }, { seconds: 30 }].forEach(function (a) { var t = mac.now; delete mac.files[RUN + '/said-now']; talks(mac, t + 6); var r = mac.call('wait', a); mac.want(/has just said something/.test(r) && mac.now - t < 9 && mac.now - t > 5, r + ' after ' + (mac.now - t)); });
+  });
+  shows('once the AI has your words, it can wait again', function (mac) { mac.files[RUN + '/said-now'] = '3'; mac.files[RUN + '/got'] = '3'; var t = mac.now, r = mac.call('wait', { seconds: 12 }); mac.want(/Waited 12s/.test(r) && mac.now - t > 11.9, r + ' after ' + (mac.now - t)); });
   shows('without you, a step ends after its time', function (mac, mark) { var r = mac.call('guide', { x: 640, y: 400, text: 'Click it', seconds: 30 }); mac.want(/hasn't done it after 3\d seconds/.test(r) && !mark(), r); });
   shows('a stop during a step takes the drawing away', function (mac, mark) { mac.at(6, function () { mac.files[STOP] = 'Esc held down'; }); var r = mac.call('guide', { x: 640, y: 400, text: 'Click it' }); mac.want(/EMERGENCY STOP/.test(r) && !mark() && mac.now < 8, r); });
   shows('what you did during a lesson doesn\'t hold up the next step', function (mac, mark) {
