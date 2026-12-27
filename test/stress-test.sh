@@ -51,7 +51,7 @@ stops_part() (   # "stop" at every moment of a task
     sleep 0.3; free || print "FAIL  it started again after \"stop\" at $wait s"
   done
   check "\"stop\" works at 10 different moments, and it goes on listening" 1 '(( $(ears_running) == 1 && $(count "the microphone is off") == 0 ))'
-  hears prompt "Hello."; check "the next prompt then works as usual" 6 '[[ $(last_task) == *"Hello." ]]'
+  hears prompt "Open the calendar."; check "the next prompt then works as usual" 6 '[[ $(last_task) == *"Open the calendar." ]]'
 )
 emergency_part() (   # the emergency stop at every moment, also between "heard" and "begun"
   open_window emergency; local wait n=0

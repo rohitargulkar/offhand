@@ -216,7 +216,7 @@ own_words_part() (   # what you say yourself needs no question. So the tools get
   check "what you say during a task is added" 6 '[[ "$(words)" == "wait for it"$'"'\\n'"'"And delete the old one." ]]'; within 6 free
 )
 ahead_part() (   # "open YouTube and ...": it opens while you are still speaking. Everything is in dry-run mode, and only written down.
-  mkdir -p "$T/apps/Notes.app" "$T/apps/Google Chrome.app"; export OFFHAND_APPS=$T/apps OFFHAND_TEST_APPS=1; INSTANT=1 open_window ahead
+  mkdir -p "$T/apps/Notes.app" "$T/apps/Google Chrome.app" "$T/apps/Tide Tables.app"; export OFFHAND_APPS=$T/apps OFFHAND_TEST_APPS=1; INSTANT=1 open_window ahead
   hear() { print -r -- "$1" > "$RUN/speaking.tmp" && mv "$RUN/speaking.tmp" "$RUN/speaking"; }   # what the listening box writes
   over() { rm -f "$RUN/speaking"; says "$1"; }; early() { local n=$(grep -c "behind the other windows, while" "$RUN/actions.log" 2>/dev/null); print ${n:-0}; }
   front() { local n=$(grep -c "DRY to the front" "$RUN/actions.log" 2>/dev/null); print ${n:-0}; }
@@ -232,7 +232,7 @@ ahead_part() (   # "open YouTube and ...": it opens while you are still speaking
   hear "free Open YouTube and"; within 4 '(( $(early) == 4 ))'; over "Open YouTube and look for cats."; check "a plain search after that needs no AI" 6 'grep -q "DRY open https://www.youtube.com/results?search_query=cats" "$RUN/actions.log" && free && (( $(tasks) == 4 && $(front) == 1 ))'
   print "no site youtube.com" > "$D/state/apps"; hear "free Open YouTube and"; sleep 1.2; over "Open YouTube and wave."; check "a locked website isn't opened, and the AI isn't told that it was" 6 '(( $(early) == 4 && $(front) == 1 )) && [[ $(last_task) == "(Since your last task, I also said \"Open YouTube and look for cats.\", and Offhand did that at once, without you.) Open YouTube and wave." ]]'
   within 6 free; print "ask on" > "$D/state/apps"; hear "free Open Notes and"; sleep 1.2; rm -f "$RUN/speaking"; check "with /apps ask on, it doesn't open anything, and doesn't ask while you speak" 1 '(( $(early) == 4 )) && ! grep -qE "^[^ ]+ +(ASK|WOULD ASK)" "$RUN/actions.log"'
-  : > "$D/state/apps"; sleep 0.2; hear "box Open Notes and"; sleep 1.2; rm -f "$RUN/speaking"; check "with the box open, an app that isn't running has to wait" 1 '(( $(early) == 4 ))'
+  : > "$D/state/apps"; sleep 0.2; hear "box Open Tide Tables and"; sleep 1.2; rm -f "$RUN/speaking"; check "with the box open, an app that isn't running has to wait" 1 '(( $(early) == 4 ))'
   # Finding 18: not right after a stop, and not while another window is working
   sleep 0.2; halts "Esc held down"; hear "free Open YouTube and"; sleep 1.2; rm -f "$RUN/speaking"; check "right after a stop, nothing opens early" 1 '(( $(early) == 4 ))'
   mkdir -p "$D/state/run.other"; sleep 30 & other=$!; print $other > "$D/state/run.other/busy"; sleep 2; hear "free Open YouTube and"; sleep 1.2; rm -f "$RUN/speaking"; check "nor while another window is working" 1 '(( $(early) == 4 ))'
