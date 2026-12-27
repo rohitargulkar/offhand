@@ -62,7 +62,7 @@ words open "Open Safari."; words weather "Open Safari and search for the weather
 words brother "Send a message to [[slnc 1900]] my brother."; words stop "Stop."; words okstop "Okay, stop."; words nono "No no, stop!"
 words namestop "Offhand, stop."; words never "Never mind."; words bus "Open the page about bus stops."; words dont "Don't stop the music."
 words instead "Stop, open Safari instead."; words music "Stop the music."; words undo "Undo that."; words louder "Louder."; words um "Um."
-words scroll "Scroll down a bit."; words song2 "Next song."; words down "Offhand, turn it down."; words clock "What time is it?"; words canwe "Can we [[slnc 2300]] open the news."; words opens "Open Safari."; words downand "Scroll down and [[slnc 1000]] open the first link."
+words scroll "Scroll down a bit."; words song2 "Next song."; words down "Offhand, turn it down."; words clock "What time is it?"; words zoomin "Zoom in."; words canwe "Can we [[slnc 2300]] open the news."; words opens "Open Safari."; words downand "Scroll down and [[slnc 1000]] open the first link."
 words named "Offhand, open the calendar."; words hey "Hey Offhand, scroll down."
 sound short.wav yes.wav silence:4 undo.wav silence:4 louder.wav silence:4 um.wav silence:4
 sound stops.wav okstop.wav silence:4 nono.wav silence:4 namestop.wav silence:4 never.wav silence:4
@@ -104,7 +104,7 @@ job hear normal 4 3.5 'print working on' normal
 job hear brother 1 7.6 '' brother
 job hear think 1 6 '' think
 job hear pause 1 5 '' weather
-job hear fast1 1 3 '' scroll; job hear fast2 1 3 '' song2; job hear fast3 1 3 '' down; job hear fast4 1 3 '' clock; job hear canwe 1 8 '' canwe
+job hear fast1 1 3 '' scroll; job hear fast2 1 3 '' song2; job hear fast3 1 3 '' down; job hear fast4 1 3 '' clock; job hear fast5 1 3 '' zoomin; job hear canwe 1 8 '' canwe
 job hear slow1 1 3.5 '' opens; job hear slow2 1 6 '' downand
 job hear quick 1 4 'print pause 1' weather
 job hear stop 1 1.5 'print working on' stop
@@ -130,7 +130,7 @@ took=$(( $(at pause prompt) - end )); check "it is sent 1.5 seconds after the la
 took=$(( $(at pause early) - end )); check "the AI may think about it well before that (measured: ${took[1,4]})" '(( took > 0.5 && took < 1.1 )) && [[ "$(grep -m1 " early" pause.out | cut -f2)" == "$(grep -m1 " prompt" pause.out | cut -f2)" ]]'
 check "but not about a sentence that sounds unfinished" '[[ $(grep " early" brother.out | cut -f2) == "Send a message to "[Mm]"y brother." ]]' 'grep " early" brother.out'
 took=$(( $(at quick prompt) - end )); check "\"pause 1\" makes that 1 second (measured: ${took[1,4]})" '(( took > 0.8 && took < 1.3 ))'
-for f in "fast1 scroll" "fast2 song2" "fast3 down" "fast4 clock"; do set -- ${=f}; end=$(/usr/bin/perl end.pl $2.wav); took=$(( $(at $1 prompt) - end )); check "a short command that is whole is sent sooner: $2 (measured: ${took[1,4]})" '(( took > 0.5 && took < 1.2 ))' "events $1"; done
+for f in "fast1 scroll" "fast2 song2" "fast3 down" "fast4 clock" "fast5 zoomin"; do set -- ${=f}; end=$(/usr/bin/perl end.pl $2.wav); took=$(( $(at $1 prompt) - end )); check "a short command that is whole is sent sooner: $2 (measured: ${took[1,4]})" '(( took > 0.5 && took < 1.2 ))' "events $1"; done
 end=$(/usr/bin/perl end.pl opens.wav); took=$(( $(at slow1 prompt) - end )); check "\"open Safari\" still gets the whole pause, because it often goes on (measured: ${took[1,4]})" '(( took > 1.3 && took < 1.8 ))'
 want='prompt:Scroll down*pen the*link./'; is "and so does \"scroll down and ...\"" slow2
 want='prompt:Open Safari*earch for cats./'; is "a short thinking pause doesn't end the prompt" think

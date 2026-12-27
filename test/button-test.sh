@@ -58,6 +58,8 @@ state 24-hold; phase working; print "the user is using the mouse or keyboard" > 
 state 25-showing; phase showing; draw 25-showing
 state 26-can-i; phase working; printf 'check\tevery command with deskdive\nCan I run “deskdive doctor” in Terminal?\n' > "$R/question"; draw 26-can-i; draw 27-other open
 printf 'careful\t\nCan I run “deskdive doctor” in Terminal?\n' > "$R/question"; draw 28-every-time; check "without \"Always\" where that isn't possible" '! cmp -s "$images/28-every-time-light.png" "$images/26-can-i-light.png"'
+print -r -- '❓ Offhand is asking you something. Just say it' > "$R/sign"; draw 59-just-say-it; check "nothing more under a question that you can simply answer" 'cmp -s "$images/59-just-say-it-light.png" "$images/28-every-time-light.png"'
+print -r -- '❓ Was that you? Say it again, or click.' > "$R/sign"; draw 60-was-that-you; check "but why a yes wasn't taken" '! cmp -s "$images/60-was-that-you-light.png" "$images/28-every-time-light.png"'; rm "$R/sign"
 rm "$R/busy"; draw 29-over; check "a question of a task that has ended isn't shown" 'cmp -s "$images/29-over-light.png" "$images/01-ready-light.png"'
 
 # The action in the bubble: one at a time, and only what is possible at that moment.
@@ -125,4 +127,4 @@ check "and leaves nothing behind that would stop the next one" '[[ ! -e $R/STOP 
 print 1 > "$R/busy"; "$T/button" --do stop "$R"; check "Stop stops a running task" '[[ "$(<"$R/STOP")" == "you clicked Stop" ]]'
 "$T/button" "$R" $$ > "$T/said"; code=$?; check "this build refuses to show the button" '(( code == 3 ))'
 
-if (( failed == 0 && passed == 116 )); then print "PASS: $passed checks"; else print "FAIL: $passed ok, $failed failed, 116 expected"; exit 1; fi
+if (( failed == 0 && passed == 120 )); then print "PASS: $passed checks"; else print "FAIL: $passed ok, $failed failed, 120 expected"; exit 1; fi

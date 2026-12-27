@@ -1,6 +1,7 @@
 // Reads the names of the buttons, links and fields in an app, and presses one by its name, through macOS's
 // Accessibility interface. lib/mac-mcp.js runs it, once for each question; it needs the same permission as clicking.
 //   elements at PID X Y                     what is at this point of the screen, and in what kind of window (PID 0: whatever is on top)
+//   elements each PID                       the same for each line "X Y" of its input, within a quarter of a second, so that nothing has to be started when it counts
 //   elements focus PID                      what has the keyboard, and which button Return would press
 //   elements cursor PID                     only the first part of that, quickly: what has the keyboard, and where it is
 //   elements list PID                       everything in the front window that can be pressed or typed into
@@ -490,7 +491,7 @@ func answer(_ args: [String]) -> [String: Any] {
       if i < 6 && (i == 0 || m.pressable || textRoles.contains(role)) { chain.append(["role": role, "name": m.name, "secure": m.secure]) }
       n = m.parent
     }
-    return about(window ?? windows(app).first, near: first).merging(["chain": chain]) { a, _ in a }
+    return about(window ?? windows(app).first, near: first).merging(["chain": chain, "pid": Int(owner == 0 ? pid : owner)]) { a, _ in a }
   case "focus":
     let f = app.node(kAXFocusedUIElementAttribute), w = windows(app).first
     var out = about(w, near: f)
@@ -643,7 +644,24 @@ func json(_ d: [String: Any]) -> String {
 }
 
 #if !FIXTURE
+// For the instant click (clickWhen in lib/mac-mcp.js): what is there now, at the very moment when it wants to click.
+func answerEach(_ pid: String) -> Never {
+  signal(SIGPIPE, SIG_IGN)
+  _ = answer(["at", pid, "0", "0"])                    // the first question of all takes longer
+  print("ready"); fflush(stdout)
+  while let line = readLine() {
+    let place = line.split(separator: " ").map(String.init), done = DispatchSemaphore(value: 0)
+    final class Said: @unchecked Sendable { var text = "" }
+    let said = Said(); started = Date()
+    Thread.detachNewThread { said.text = json(answer(["at", pid] + place)); done.signal() }
+    let ok = done.wait(timeout: .now() + 0.25) == .success
+    print(ok ? said.text : "{\"error\":\"too slow\"}"); fflush(stdout)
+    if !ok { exit(1) }
+  }
+  exit(0)
+}
 @main struct Main { static func main() {
+  if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "each" { answerEach(CommandLine.arguments[2]) }
   if CommandLine.arguments.dropFirst().first == "clipboard" {
     DispatchQueue.global().asyncAfter(deadline: .now() + 8) { exit(1) }
     lendClipboard()

@@ -87,6 +87,7 @@ enum Mood: String {
 /// A question that Offhand waits with, from the file "question" (see lib/asking.zsh): what "always" would mean, if it is possible, and the question.
 struct Question: Equatable {
   var text = "", always = "", own = false
+  var hint = ""                                      // why your voice alone isn't enough just now, from the listener's sign
   init?(_ file: String) {
     let parts = file.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false), head = parts[0].split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
     guard parts.count == 2, ["check", "own", "careful"].contains(String(head[0])) else { return nil }
@@ -145,7 +146,10 @@ struct Status: Equatable {
     else if sign.hasPrefix("■ Stopped.") { stopped = true; line = String(sign.dropFirst(10)).trimmingCharacters(in: .whitespaces) }   // "The microphone is off too."
     else if let space = sign.firstIndex(of: " ") { line = String(sign[space...]).trimmingCharacters(in: .whitespaces) }
 
-    if busy && !stopping, let q = Question(files.text("question")) { question = q; mood = .asking; line = q.text; spoken = false; problem = "" }
+    if busy && !stopping, let q = Question(files.text("question")) {
+      question = q; mood = .asking; line = q.text; spoken = false; problem = ""
+      if sign.hasPrefix("❓ ") && !sign.contains("Just say it") { question!.hint = String(sign.dropFirst(2)) }
+    }
     else if !problem.isEmpty { mood = .trouble; line = "" }          // also during a stop: it may be about the microphone
     else if stopping { line = ""; spoken = false }
     else if mood == .asking { line = "Please answer the question." }
@@ -492,6 +496,7 @@ struct Callout: View {
 struct Corner: View {
   @ObservedObject var model: Model
   @Environment(\.colorScheme) var scheme
+  @Environment(\.colorSchemeContrast) var contrast
   var corner: Alignment { Alignment(horizontal: model.right ? .leading : .trailing, vertical: model.top ? .top : .bottom) }
   var status: Status { model.status }
 
@@ -536,6 +541,12 @@ struct Corner: View {
       Symbol(name: "questionmark.circle", voice: false)
       VStack(alignment: .leading, spacing: 7) {
         Text(verbatim: q.text).font(.system(size: 13)).lineLimit(6).truncationMode(.middle).fixedSize(horizontal: false, vertical: true).padding(.top, 1)
+        if !q.hint.isEmpty && !model.open {
+          HStack(spacing: 6) {
+            Image(systemName: "mic.fill").font(.system(size: 13)).foregroundStyle(Look.voice(scheme == .dark)).accessibilityHidden(true)
+            Text(verbatim: q.hint).font(.system(size: 12)).lineLimit(2).fixedSize(horizontal: false, vertical: true).foregroundStyle(Look.ink(scheme == .dark).opacity(contrast == .increased ? 1 : 0.77))
+          }
+        }
         if model.open { typing("What should I do?") }
         else {
           HStack(spacing: 6) {

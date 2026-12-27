@@ -157,7 +157,7 @@ function makeMac() {
 }
 
 // Loads the file into this Mac. The result reaches inside it: these names can be read, and replaced.
-var INSIDE = ['whatChanged', 'canRead', 'snap', 'waitForWords', 'windowBehind', 'appendText', 'windowById', 'topWindow', 'watchOn', 'watchOnce', 'inDownloads', 'diskNames', 'diskDates', 'onlyATest', 'HOME', 'watchSpot', 'tick', 'feeding', 'saidSomething', 'userIsBusy', 'frontPid', 'bg', 'lookAt', 'plainLook', 'firstLook', 'keyPlace',  'wasIn', 'appWindows', 'helperSays', 'toBackground', 'usersPid', 'windowAt', 'mayUse', 'lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'defaultApp', 'isInstalled', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText', 'hasWords', 'wordsOn', 'placesOf'];
+var INSIDE = ['quickLook', 'whatChanged', 'canRead', 'snap', 'waitForWords', 'windowBehind', 'appendText', 'windowById', 'topWindow', 'watchOn', 'watchOnce', 'inDownloads', 'diskNames', 'diskDates', 'onlyATest', 'HOME', 'watchSpot', 'tick', 'feeding', 'saidSomething', 'userIsBusy', 'frontPid', 'bg', 'lookAt', 'plainLook', 'firstLook', 'keyPlace',  'wasIn', 'appWindows', 'helperSays', 'toBackground', 'usersPid', 'windowAt', 'mayUse', 'lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'defaultApp', 'isInstalled', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText', 'hasWords', 'wordsOn', 'placesOf'];
 function load(mac, wait) {
   var inside = '\n;return {' + INSIDE.map(function (n) { return 'get ' + n + '() { return ' + n + '; }, set ' + n + '(value) { ' + n + ' = value; }'; }).join() + '};';
   return new Function('$', 'Application', 'delay', 'Date', 'Ref', read(file) + inside)(mac.bridge, mac.apps, wait || mac.pass, mac.clock, function () { return [0]; });
@@ -634,6 +634,9 @@ function pretend(mac, ui) {
   mac.ui = ui; mac.asked = []; mac.presses = [];
   inside.CFG.elements = HELPER;
   inside.frontWindow = function () { return { app: ui.app || 'Safari', pid: FRONT_APP, title: ui.title || '' }; };
+  inside.quickLook = function () { // what is there at the very moment of an instant click
+    mac.helpers = (mac.helpers || 0) + 1; return { end: function () { mac.helpers--; }, ask: function () { mac.pass(0.018); var a = typeof ui.at === 'function' ? ui.at() : ui.at; return ui.silent ? { error: 'too slow' } : Object.assign({ pid: inside.frontPid() }, a || { error: 'nothing there' }); } };
+  };
   inside.exec = function (path, args) {
     if (path !== HELPER) return exec(path, args);
     mac.asked.push(args.join(' '));
@@ -1535,6 +1538,17 @@ function elementChecks() {
   });
   instant('nor in the next round, if the button has become another one', PAGE, function (mac) {
     mac.at(mac.now + 2.3, function () { mac.ui.at = button('Buy now'); }); var r = mac.call('click_when', Object.assign({ times: 3 }, GO)); mac.want(/^Clicked 1 of 3.*hard to undo/.test(r) && mac.downs().length === 1, r);
+  });
+  instant('nor at the very moment when it turns green, if that is another button now', PAGE, function (mac) {
+    mac.at(mac.now + 2, function () { mac.ui.at = button('Delete'); }); var r = mac.call('click_when', GO); mac.want(/^Clicked 0 of 1.*hard to undo/.test(r) && !mac.downs().length && mac.helpers === 0, r + mac.story());
+  });
+  instant('nor if another app is there at that moment, or nobody can tell', PAGE, function (mac) {
+    var was = mac.inside.frontPid; mac.at(mac.now + 2, function () { mac.inside.frontPid = function () { return 99; }; }); var r = mac.call('click_when', GO); mac.want(/^Clicked 0 of 1.*another app is in front/.test(r) && !mac.downs().length, r);
+    mac.inside.frontPid = was; mac.pass(3); mac.at(mac.now + 2, function () { mac.ui.silent = true; }); r = mac.call('click_when', GO); mac.want(/^Clicked 0 of 1.*isn't certain what is there/.test(r) && !mac.downs().length, r);
+    mac.ui.silent = false; mac.pass(3); mac.inside.quickLook = function () { return null; }; mac.at(mac.now + 2, function () { mac.inside.frontPid = function () { return 99; }; }); r = mac.call('click_when', GO); mac.want(/^Clicked 0 of 1.*another app is in front/.test(r) && !mac.downs().length, 'without the names: ' + r);
+  });
+  instant('nor after its time is up, also between two rounds', PAGE, function (mac) {
+    var see = mac.inside.watchSpot; mac.inside.watchSpot = function (p, c) { if (mac.spots.length) mac.turns = 0; return see(p, c); }; var r = mac.call('click_when', Object.assign({ times: 5, seconds: 2.5 }, GO)); mac.want(/^Clicked 1 of 5.*within 2\.5 seconds/.test(r) && mac.downs().length === 1, r + mac.downs().length);
   });
   instant('the words on a reaction test are fine, on a page that tells no names', Object.assign({}, PAGE, { at: { chain: [], window: 'Human Benchmark - Reaction Time Test' } }), function (mac) {
     ['Click!', 'reaction test area', 'green box', 'Click anywhere to start', 'Reaction Time Test'].forEach(function (w) { mac.pass(3); mac.events = []; var r = mac.call('click_when', Object.assign({}, GO, { target: w })); mac.want(/^Done: clicked/.test(r), w + ': ' + r); });

@@ -261,7 +261,13 @@ meant_part() (   # 26 December 2026: 96 of 237 sentences were the TV or somebody
   says_ 8 "So, the second one."; check "and begins a conversation" 'sent "So, the second one."'; took
   print $launcher > "$R/busy"; sleep 0.3; : > "$R/not-for-me"; rm -f "$R/busy"; sleep 0.3; says_ 8 "And so on."; check "if the AI says that it wasn't for it, the conversation is over" '[[ ! -e $R/voice-task && ! -e $R/not-for-me ]]'
   print $launcher > "$R/busy"; print -r -- $'check\tthis'$'\n'"Can I?" > "$R/question"; sleep 0.3; says_ 3 "Bagel."; check "a word from the room is no answer to a question" '[[ ! -e $R/voice-task ]]'
-  says_ 3 "Yes, do it."; check "a yes is, also a quiet one" 'sent "Yes, do it."'; took; rm -f "$R/question" "$R/busy"; sleep 0.3
+  says_ 3 "Yes, do it."; check "nor is a quiet yes: it could be the TV. The sign asks whether that was you" '[[ ! -e $R/voice-task ]] && (( $(seen "sign: .*Was that you. Say it again, or click") == 1 ))'
+  says_ 3 "Yes."; check "said again, it counts" 'sent "Yes."'; took; says_ 8 "Yes, do it."; check "and at once if it is about as loud as you" 'sent "Yes, do it."'; took
+  sleep 0.2; says_ 3 "Always."; says_ 3 "Always."; check "but a quiet \"always\" never allows anything for good" '[[ ! -e $R/voice-task ]]'; says_ "3 named" "Always."; check "with the name it does" 'sent "Always."'; took
+  print name > "$D/listens"; says_ 12 "Yes."; says_ 12 "Yes."; check "with /listen name, no yes counts without it, however loud" '[[ ! -e $R/voice-task ]] && (( $(seen "sign: .*Begin your answer with") >= 1 ))'; says_ "4 named" "Yes."; check "and with it, it does" 'sent "Yes."'; took
+  hears stop "Stop." 0.3; check "\"stop\" always counts" '[[ -s $R/halted && "$(<"$R/voice-task")" == stop ]]'; took; rm -f "$R/question" "$R/busy" "$R/STOP" "$D/listens"; sleep 0.3
+  says_ 8 "Open the mail."; took; print name > "$D/listens"; hears how 9 0.05; hears words "open youtube and" 0.3; check "what isn't meant for it is on the sign, but opens nothing early" '[[ ! -e $R/speaking ]] && (( $(seen "sign: .*open youtube and") >= 1 ))'
+  hears how "9 named" 0.05; hears words "open youtube and look" 0.3; check "with the name, it may" '[[ "$(<"$R/speaking")" == "free open youtube and look" ]]'; hears how 9 0.05; hears words "" 0.1; rm -f "$D/listens"
   print always > "$D/listens"; sleep 3.2; says_ 1 "Blah blah."; check "/listen always: everything counts" 'sent "Blah blah."'; took
   print name > "$D/listens"; says_ 12 "Open the news."; check "/listen name: only with the name" '[[ ! -e $R/voice-task ]]'; says_ "5 named" "Open the news."; check "and then it does" 'sent "Open the news."'; took; rm -f "$D/listens"
   print "12 12 11 12 13 12 12 11 12" > "$D/loudness"; sleep 3.2; says_ 7 "Open the mail."; check "it knows how loud you usually are" '[[ ! -e $R/voice-task ]]'; says_ 10 "Open the calendar."; check "so you still get through" 'sent "Open the calendar."'; took
@@ -444,7 +450,7 @@ in_use_part() (   # another app, such as a call, uses the microphone when hands-
   leave in_use
 )
 
-parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free voice meant lid ears_gone hands_free_off question stop_listening hands_free_stop press task two_windows unclear in_use fresh beside) expected=221
+parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free voice meant lid ears_gone hands_free_off question stop_listening hands_free_stop press task two_windows unclear in_use fresh beside) expected=229
 slow_parts=(late_0 late_2 late_5 late_10 no_answer stuck)   # one after the other, these would take minutes
 for part in $wanted; do (( ${parts[(Ie)$part]} || ${slow_parts[(Ie)$part]} )) || { print -u2 "listen-box-test: there is no part $part. There are: $parts $slow_parts"; exit 2; }; done
 (( $#wanted )) && { parts=(${parts:*wanted}) slow_parts=(${slow_parts:*wanted}) expected=0; }

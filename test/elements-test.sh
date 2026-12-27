@@ -50,6 +50,8 @@ check "it sees that an AI is still at work, by the button to stop it" '[[ $(word
 check "it finds a button by its name on one side, with the words around it" '[[ $(words look) == *"\"around\":\""*"\"name\":\"Allow once\""* && $(words nobutton) == "{\"error\":\"none\"}" ]]'
 check "and presses it once, but not if it is somewhere else now" '[[ $(words away) == "{\"error\":\"changed\"}" && $(words push) == *"\"done\""* && $(words pushes) == "0 1" ]]'
 check "with \"only\", no other window will do" '[[ $(words nowindow) == "{\"error\":\"no window\"}" && $(words anywindow) == *"\"text\""* ]]'
+each=$(print -l "1 1" "2 2" | "$T"/state/elements-<->-<-> each $q2; print "code $pipestatus[2]")
+check "for the instant click, it answers line by line, and ends with its input" '[[ $each == ready$'"'"'\n'"'"'"{"*"}"$'"'"'\n'"'"'"{"*"}"$'"'"'\n'"'"'"code 0" ]]'
 check "without the permission it reads no other app" '[[ $(line other) == *permission* || $(line other) == *items* ]]'
 check "the window stayed invisible, and it never came to the front" '[[ $(line visible) == false && ( $front == $after || "$(lsappinfo info -only name $after)" != *(fixture|quits)* ) ]]'
 check "it lists the apps with a place in the Dock, and no others" '[[ $apps == *\"name\":\"Finder\"* && $apps != *$q1* && $apps != *$q2* ]]'
