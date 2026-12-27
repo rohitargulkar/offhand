@@ -70,6 +70,10 @@ print -r -- "$hello"
 case $now in
   *wait*) go_on ;;
   ask*) print -r -- "2026-01-01T00:00:00Z ASK Delete \"report.pdf\"?"$'\n'"It can't be undone." >> "$D"/state/run.*/actions.log; go_on ;;
+  *permission*)                                   # its tools ask "Can I ...?" and wait, see askHere in lib/mac-mcp.js
+    R=("$D"/state/run.*(/N)); sleep 0.4; how=check always="normal commands in Terminal"; [[ $now == *careful* ]] && how=careful always=""
+    print -r -- "2026-01-01T00:00:00Z ASK Can I run it?" >> $R[1]/actions.log; print -r -- "$how"$'\t'"$always"$'\n'"Can I run “deskdive doctor” in Terminal?" > $R[1]/q.new; mv $R[1]/q.new $R[1]/question
+    for i in {1..200}; do [[ -s $R[1]/reply ]] && break; sleep 0.05; done; print -r -- "$(<$R[1]/reply)" >> "$D/replies"; rm -f $R[1]/reply $R[1]/question; print -r -- "2026-01-01T00:00:01Z ANSWER ok" >> $R[1]/actions.log; sleep 0.3 ;;
   *drag*)                                         # leaves its tool server behind in the middle of a drag
     for tag in $PPID ${PPID}0; do "$T/server" offhand-run-$tag < /dev/null > /dev/null 2>&1 & done; print $! > "$D/other window"
     until [[ -s $D/pressed && $(<"$D/pressed") == *$'\n'* ]]; do sleep 0.02; done; go_on ;;
@@ -115,6 +119,21 @@ trap '' INT; print "$1" >> "$D/pressed"; repeat 200 sleep 0.1
 EOF
 chmod +x "$T/brain" "$T/server"
 
+ears_here() {   # a stand-in for lib/ears
+[[ -x $T/ears ]] && return 0
+cat > "$T/ears" <<'EOF'
+#!/bin/zsh
+print on >> "$D/ears-log"; trap 'print off >> "$D/ears-log"' EXIT; trap 'exit' TERM   # when the microphone would be on
+zmodload zsh/system; print -r -- "start $*" >> "$D/told"; print ready
+while true; do
+  sysread -t 0.05 part
+  case $? in 0) print -rn -- "$part" >> "$D/told"; [[ $part == *quit* ]] && break ;; 5) break ;; esac
+  [[ -e $D/hears ]] && mv "$D/hears" "$D/heard" && cat "$D/heard"
+done
+print closed
+EOF
+chmod +x "$T/ears"
+}
 within() {   # within SECONDS 'condition': wait until it is true
   local tries_left=$(( $1 * 20 ))   # a name no condition uses
   while (( tries_left-- > 0 )); do eval "$2" && return 0; sleep 0.05; done
@@ -129,6 +148,7 @@ prepare() {   # prepare NAME [OPTION...]: the files for one Offhand window, in $
   export D T BUBBLE_LOG="$D/bubble" OFFHAND_CLAUDE="$T/brain" OFFHAND_CODEX="$T/brain" OFFHAND_STATE="$D/state" OFFHAND_LISTEN_TEST=1
   export OFFHAND_INSTANT=${INSTANT:-0}   # here even "open the calculator" is a task for the AI; limits-test.sh tests the instant commands
   unset OFFHAND_BUBBLE OFFHAND_VOICE OFFHAND_BRAIN OFFHAND_MODEL
+  export OFFHAND_HANDS_FREE=${LISTENS:-0}   # otherwise every window here would begin to listen, see listens_part
   command=("$A/offhand" --dry-run --fake-screen "$A/lib/prompt.md" "${@[2,-1]}")
 }
 started() {   # wait for the window, and for its listener if it has one
@@ -172,6 +192,30 @@ talk() {   # talk WORDS: hold the keys, talk, let go
 slot() { while (( ${(M)#${(v)jobstates}:#running*} >= 3 )); do sleep 0.05; done; }   # no more than 3 at a time: each window starts several helpers
 INTERRUPTED='(I interrupted you to say this.)' STOPPED='(I had stopped you. The stop is over now, and this is my next message.)'
 ANSWER='(This is my spoken answer to the question you just asked in the dialog. The dialog is closed now.)'
+
+thinking_part() (   # while you pause, the AI already thinks about what you have said
+  started() { within 10 'shows /quit && RUN=($D/state/run.*) && [[ -n $RUN ]]' || print "FAIL  the window didn't start"; RUN=$RUN[1]; }
+  INSTANT=1 open_window thinking --no-bubble --no-voice   # with the instant commands: they never go to the AI
+  waiting() { pgrep -f "$T/brain .*$RUN/warm.*stream-json" > /dev/null; }
+  speak() { print -r -- '🎤 “so then I' > "$RUN/sign"; within 4 waiting; }
+  pauses() { print -rn -- "$1" > "$RUN/early.tmp" && mv "$RUN/early.tmp" "$RUN/early"; }
+  sends() { says "$1"; rm -f "$RUN/early" "$RUN/sign"; }   # in this order, as lib/listen.js does it
+  speak; pauses "look at the news"; check "in the pause, the AI gets your words" 3 '[[ $(last_task) == "look at the news" ]]'
+  sleep 0.6; check "but its tools have to wait, and nothing is shown" 1 '[[ -s $RUN/unsure && ! -e $RUN/sure ]] && ! shows "All done." && free'
+  sends "look at the news"; check "once you have finished, the same one goes on" 5 'shows "All done." && free && (( $(tasks) == 1 )) && [[ ! -e $RUN/unsure && -s $RUN/sure ]]'
+  check "and what counts as asked for is what you said" 2 '[[ $(<"$RUN/asked") == "look at the news" ]]'
+  speak; pauses "delete the note"; within 3 '(( $(tasks) == 2 ))'; first=$(tail -n 1 "$D/brains"); rm -f "$RUN/early"
+  check "if you go on speaking, that one is ended" 4 '! kill -0 $first'
+  within 4 waiting; pauses "delete the note about the trip"; check "and the next one gets everything" 4 '[[ $(last_task) == "(You may have got the beginning of this message before. This is all of it.) delete the note about the trip" ]]'
+  sends "delete the note about the trip"; check "and does it once" 5 'free && (( $(tasks) == 3 )) && [[ $(<"$RUN/asked") == "delete the note about the trip" ]]'
+  speak; pauses "look at the weather"; within 3 '(( $(tasks) == 4 ))'; sends "look at the weather in Boston"
+  check "if other words are sent than expected, those count" 6 '[[ $(last_task) == *"look at the weather in Boston" ]] && free && (( $(tasks) == 5 ))'
+  for line in "scroll down" "never open my bank" "set up for calc" "stop" "effort high"; do speak; pauses "$line"; sleep 0.3; rm -f "$RUN/early"; done
+  check "what Offhand does by itself never gets there" 1 '(( $(tasks) == 5 ))'
+  speak; pauses "count my tabs"; within 3 '(( $(tasks) == 6 ))'; last=$(tail -n 1 "$D/brains"); print -r -- "$(( ${$(/usr/bin/perl -MTime::HiRes=time -e 'printf "%d", time * 1000')} )) Esc held down" > "$RUN/halted"
+  check "a stop in the pause ends it" 3 '! kill -0 $last'; sleep 3.2
+  speak; pauses "read my mail"; within 3 '(( $(tasks) == 7 ))'; last=$(tail -n 1 "$D/brains"); types "/quit"; check "closing Offhand ends it" 5 'gone $WINDOW && ! kill -0 $last && ! pgrep -f "$D/state" > /dev/null'
+)
 
 spoken_part() (
   export ANTHROPIC_API_KEY=made-up ANTHROPIC_BASE_URL=http://127.0.0.1:9 CLAUDE_CODE_USE_BEDROCK=1 CODEX_API_KEY=made-up
@@ -219,6 +263,10 @@ stopping_part() (   # stopping by voice, in the window and with the emergency st
   within 6 'free'; types "/new"; types "fresh start"
   check "but what was typed during the task doesn't" 6 'shows "What you typed during the task was dropped." && [[ $(tail -n 2 "$D/tasks") == "$STOPPED Now the news."$'\''\n'\''"fresh start" ]]'
   check "/new starts a conversation without the old one" 1 '! grep -qx talk-1 "$D/args"'
+  within 6 free; types "hello again"; within 6 '[[ $(last_task) == *"hello again" ]] && free && [[ $(bubble | tail -n 1) == "end ✅ All done." ]]'
+  says "Stop."; check "\"stop\" after a task ends the answer that is still being shown" 3 '[[ $(bubble | tail -n 1) == "end ■ Stopped." ]]'
+  types "and hello"; within 6 '[[ $(last_task) == *"and hello" ]] && free && [[ $(bubble | tail -n 1) == "end ✅ All done." ]]'; halts "you said \"stop\""
+  check "so does a stop that only the listener or the watcher has noticed" 3 '[[ $(bubble | tail -n 1) == "end ■ Stopped." ]]'
 )
 
 halts() { local -i ms="EPOCHREALTIME * 1000 + ${2:-0}"; print -r -- "$ms $1" > "$RUN/halted"; }   # what the listening box and the watcher do
@@ -246,6 +294,48 @@ just_before_part() (   # a stop just before a task begins: that one must not run
   types "and now"; check "the next task runs, and the AI knows about the stop" 6 '[[ $(last_task) == "$STOPPED and now" ]]'
 )
 
+asking_part() (   # "Can I ...?": the question appears in this window, and the task goes on with the answer. No window opens, and nothing is interrupted.
+  open_window asking; : > "$D/replies"; got() { [[ "$(tail -n 1 "$D/replies")" == $1 ]]; }
+  types "needs permission one"; check "the question is in the window, with what \"always\" means" 6 'shows "❓ Can I run “deskdive doctor” in Terminal?" && shows "never asks again about normal commands in Terminal"'
+  check "the tools know that they can ask here" 1 'grep -qF "\"OFFHAND_ASK_HERE\":\"1\"" "$D/args"'
+  types "yes"; check "a typed answer goes to the tools, and the same task goes on" 5 'got yes && free && (( $(tasks) == 1 )) && ! shows "Stopping" && [[ $(grep -c "✅" "$D/out") == 1 ]]'
+  types "needs permission two"; within 6 '(( $(grep -c "Can I run" "$D/out") == 2 ))'; says "Always."; check "so does a spoken one" 5 'got "Always." && free && (( $(tasks) == 2 )) && shows "🎤 Always."'
+  types "needs permission three"; sleep 0.1; types "yes, and this is my next task"; within 6 '(( $(grep -c "Can I run" "$D/out") == 3 ))'; sleep 0.4; check "what you had typed before the question is no answer" 1 '(( $(wc -l < "$D/replies") == 2 ))'
+  types "use the other folder"; check "but the next words are, whatever they say" 5 'got "use the other folder"'; check "and the earlier line is the next task" 6 '[[ $(last_task) == *"yes, and this is my next task" ]] && free && (( $(tasks) == 4 ))'
+  types "needs permission four"; within 6 '(( $(grep -c "Can I run" "$D/out") == 4 ))'; types "stop"; check "\"stop\" stops the task" 5 'shows "Stopping: you typed \"stop\"" && free && (( $(wc -l < "$D/replies") <= 4 ))'
+  within 3 free; types "needs careful permission"; check "about money and security, it says that it asks every time" 6 'shows "money, security and dangerous commands are asked every time"'; types "no"; check "a No arrives, too" 5 'got no && free'
+  types "/always"; check "/always: nothing yet" 3 'shows "Nothing is allowed for good"'; printf 'run\tTerminal\t\tdeskdive\nrun\tTerminal\t\t= date\nsend\tGoogle Chrome\tcanvas.example.edu\t\nchange\tDiscord\t\tleave group\n' > "$D/state/always"
+  types "/always"; check "/always shows it in plain words" 3 'shows "1. in Terminal, run normal commands" && shows "2. send on canvas.example.edu" && shows "3. click \"leave group\" in Discord"'
+  types "/always forget 2"; check "and takes one back" 3 'shows "Offhand asks again before it may: send on canvas.example.edu" && (( $(wc -l < "$D/state/always") == 2 )) && ! grep -q canvas "$D/state/always"'
+  types "Always ask me before you send something"; check "a rule to be asked ends all of it" 6 'shows "also about what you had allowed for good" && [[ ! -e $D/state/always ]] && free'
+  printf 'run\tTerminal\t\tdeskdive\n' > "$D/state/always"; types "/always forget"; check "or all at once" 3 '[[ ! -e $D/state/always ]]'
+)
+listens_part() (   # hands-free mode is on from the start, unless you don't want that
+  export OFFHAND_EARS=$T/ears; ears_here; LISTENS=1 open_window listens; check "it listens as soon as it has started" 6 'heard "hands-free: listening" && shows "or just talk"'
+  says "remember this"; within 6 '(( $(tasks) == 1 )) && free'; first=$RUN w1=$WINDOW d1=$D; D2=$T/listens2; mkdir "$D2"; : > "$D2/tasks"; : > "$D2/bubble"; mkfifo "$D2/in"
+  D=$D2 BUBBLE_LOG=$D2/bubble "${command[@]}" < "$D2/in" > "$D2/out" 2>&1 & second=$!; exec 4> "$D2/in"; check "a second window doesn't listen as well, and says so" 10 'grep -q "Another Offhand window is already listening" "$D2/out" && (( $(grep -c "^on" "$d1/ears-log") == 1 )) && [[ ! -s $D2/ears-log ]]'
+  exec 4>&-; within 8 '! kill -0 $second 2>/dev/null'
+  types "/hands-free at start off"; check "it can be switched off for good" 3 'shows "starts without listening" && [[ -e $D/state/starts-quiet ]]'; print press > "$RUN/listen.request"; within 20 'heard "microphone is off" && [[ ! -e $RUN/ears ]]'; types "/restart"; within 20 'shows "Our conversation goes on"'; sleep 1.5
+  check "/restart leaves it off if you had switched it off" 1 '(( $(grep -c "^on" "$D/ears-log") == 1 ))'; within 8 '(( $(grep -c ready "$D/state/listen.log") >= 3 ))'; types "/quit"; within 6 'gone $WINDOW'
+  "${command[@]}" < /dev/null > "$D/out" 2>&1; check "then the next start is quiet" 1 '(( $(grep -c "^on" "$D/ears-log") == 1 )) && shows "press Cmd+Comma and talk"'
+  mkfifo "$D/in2"; "${command[@]}" < "$D/in2" > "$D/out" 2>&1 & WINDOW=$!; exec 3> "$D/in2"; within 10 'shows /quit'; types "/hands-free at start on"; check "and on again" 3 'shows "listens as soon as it starts" && [[ ! -e $D/state/starts-quiet ]]'; types "/quit"; within 6 'gone $WINDOW'
+)
+restart_part() (   # /restart: the same window and the same conversation, with the newest version. And by itself when there is one.
+  export OFFHAND_EARS=$T/ears OFFHAND_VERSION_FILE=$T/restart.version OFFHAND_VERSION_EVERY=1 OFFHAND_AWAKE_FOR=1; print one > "$OFFHAND_VERSION_FILE"; ears_here
+  cp -Rp "$A" "$T/new copy"; A="$T/new copy"; open_window restart; types "remember the blue door"; within 6 '(( $(tasks) == 1 )) && free'; types "/limit 33 300"; within 3 'shows "after 33 steps"'
+  first=$RUN; types "/restart"; check "/restart: the same window goes on, in a folder of its own" 12 'shows "Offhand has restarted. Our conversation goes on." && RUN=($D/state/run.*(N)) && [[ $#RUN == 1 && $RUN[1] != $first ]] && kill -0 $WINDOW'; RUN=$RUN[1]
+  check "it doesn't greet you again, and nothing is left of the old one" 3 '! shows "Last time" && (( $(grep -c "/quit" "$D/out") == 1 )) && [[ -z "$(print $D/state/restart.*(N))" ]] && (( $(pgrep -f "listen.js.*$D/state" | wc -l) == 1 ))'
+  within 8 '[[ -s $D/state/listener ]] && (( $(grep -c ready "$D/state/listen.log") >= 2 ))'; : > "$D/args"; types "and open it"; check "the AI still has the conversation" 8 '(( $(tasks) == 2 )) && free && grep -qx -- --resume "$D/args" && grep -qx talk-1 "$D/args" && [[ $(last_task) == "and open it" ]]'
+  print press > "$RUN/listen.request"; within 6 'heard "hands-free: listening"'; n=$(grep -c "hands-free: listening" "$D/state/listen.log"); says "Restart Offhand."; check "by voice, too, and hands-free mode is on again afterwards" 15 '(( $(grep -c "hands-free: listening" "$D/state/listen.log") == n + 1 && $(grep -c "Our conversation goes on" "$D/out") == 2 ))'
+  check "with only one microphone: the old one was off before" 2 '[[ "$(cat "$D/ears-log")" == $'"'"'on\noff\non'"'"' ]]'; RUN=($D/state/run.*(N)); RUN=$RUN[1]
+  sed -i '' 's/^banner() {/banner() { # newer/; s/This is the new version of Offhand/This is version two/' "$A/offhand"; types "wait for it"; within 6 '[[ $(last_task) == *"wait for it" ]] && ! free'; print two > "$OFFHAND_VERSION_FILE"; sleep 2.5; check "a new version waits until the task is over" 1 '! shows "version two" && ! free'
+  says "Stop."; check "then the window takes it over by itself" 15 'shows "This is version two. Our conversation goes on."'; RUN=($D/state/run.*(N)); RUN=$RUN[1]
+  within 8 '(( $(grep -c ready "$D/state/listen.log") >= 4 ))'; print "if then (" >> "$A/lib/asking.zsh"; print three > "$OFFHAND_VERSION_FILE"; check "one with an error isn't taken over, and it says so once" 6 'shows "it has an error, so this window stays with the old one"'
+  types "still there"; check "and the window goes on working" 8 '[[ $(last_task) == *"still there" ]] && free && (( $(grep -c "it has an error" "$D/out") == 1 ))'
+  types "/quit"; check "quitting still quits" 8 'gone $WINDOW && ! pgrep -f "$D/state" > /dev/null'
+  sed -i '' '$d' "$A/lib/asking.zsh"; open_terminal restart_tty; first=$RUN; types "/restart"; within 12 'shows "Our conversation goes on"'; RUN=($D/state/run.*(N)); RUN=$RUN[1]; within 8 '(( $(grep -c ready "$D/state/listen.log") >= 2 ))'
+  types "hello there"; check "the same in a real terminal" 8 '[[ $(last_task) == *"hello there" && $RUN != $first ]] && free'; types "/quit"; within 6 'gone $WINDOW'
+)
 button_stop_part() (   # finding 6 of the review of 26 December 2026: what was typed into the round button before a stop must not start after it
   zmodload zsh/datetime; heard() { return 0; }; open_window button_stop --no-voice   # without voice there is no listener that could tidy up
   clicked() { print -r -- "$1" > "$RUN/clicked.tmp"; [[ -n ${2:-} ]] && touch -t "$(strftime %Y%m%d%H%M.%S $(( EPOCHSECONDS - $2 )))" "$RUN/clicked.tmp"; mv "$RUN/clicked.tmp" "$RUN/voice-task"; }   # what lib/button.swift does: the file says when
@@ -409,17 +499,7 @@ leaving_part() (   # every way out, at the prompt and during a task: is everythi
 )
 
 # A stand-in for lib/ears: it "hears" the lines that a test puts into $D/hears, and writes down what it is told.
-cat > "$T/ears" <<'EOF'
-#!/bin/zsh
-zmodload zsh/system; print -r -- "start $*" >> "$D/told"; print ready
-while true; do
-  sysread -t 0.05 part
-  case $? in 0) print -rn -- "$part" >> "$D/told"; [[ $part == *quit* ]] && break ;; 5) break ;; esac
-  [[ -e $D/hears ]] && mv "$D/hears" "$D/heard" && cat "$D/heard"
-done
-print closed
-EOF
-chmod +x "$T/ears"
+ears_here
 hears() { print -r -- "$1"$'\t'"$2" > "$D/hears.tmp" && mv "$D/hears.tmp" "$D/hears"; within 3 '[[ ! -e $D/hears ]]'; }
 
 quick_part() (   # two prompts in quick succession, on a Mac so busy that Offhand needs a second to begin with the first
@@ -465,11 +545,12 @@ EOE
     print "RIFF", pack("V", 36 + length $s), "WAVEfmt ", pack("VvvVVvv", 16, 1, 1, 16000, 32000, 2, 16), "data", pack("V", length $s), $s' > "$D/noise.wav"
   "$T/real ears" --check > /dev/null            # compiles it
   open_window listening --hands-free
-  check "a prompt with a short thinking pause arrives in one piece" 12 '[[ $(last_task) == (#i)"open the calculator"*"and add 12 and 30." ]] && (( $(tasks) == 1 ))'
-  check "the next one belongs to the same conversation" 10 '[[ $(last_task) == (#i)*"wait for me." ]] && (( $(tasks) == 2 )) && grep -q -- --resume "$D/args"'
+  check "a prompt with a short thinking pause arrives in one piece" 12 '[[ $(last_task) == (#i)"open the calculator"*"and add 12 and 30." ]] && (( $(tasks) == 2 ))'
+  check "the AI had only thought about its beginning, and that one was ended" 3 '[[ $(head -n 1 "$D/tasks") == (#i)"open the calculator." ]] && ! kill -0 $(head -n 1 "$D/brains") 2>/dev/null && (( $(grep -cF "🎤" "$D/out") == 1 ))'
+  check "the next one belongs to the same conversation" 10 '[[ $(last_task) == (#i)*"wait for me." ]] && (( $(tasks) == 3 )) && grep -q -- --resume "$D/args"'
   check "what is said during the task doesn't interrupt it" 10 'heard "sign: .*next: “Then read the news.”" && ! free'
   check "\"stop\" stops it" 8 'shows "Stopping: you said" && free'
-  check "noise and silence send nothing, and what was waiting is gone" 15 '(( $(tasks) == 3 ))'
+  check "noise and silence send nothing, and what was waiting is gone" 15 '(( $(tasks) == 4 ))'
   check "after that, it goes on listening" 3 '[[ $(last_task) == "$STOPPED"*"hat is the weather today?" ]]'
   within 6 free; box press; check "Cmd+Comma switches it off, and its process is gone" 5 'heard "the microphone is off" && ! pgrep -f "compiled/ears.*$D/" > /dev/null'
   exec 3>&-; within 6 'gone $WINDOW'
@@ -492,7 +573,7 @@ early_part() (   # the AI's program starts when you begin to speak, and waits fo
   types ""; says "stop"; within 6 free; speak; within 3 waiting; types "/quit"; check "closing Offhand ends one that is still waiting" 5 'gone $WINDOW && ! waiting && ! pgrep -f "$D/state" > /dev/null'
 )
 
-parts=(early spoken talking stopping just_before button_stop limits afresh questions quick hands_free listening ends typed piped one_task two_windows leaving) expected=124
+parts=(early thinking spoken talking stopping just_before button_stop asking listens restart limits afresh questions quick hands_free listening ends typed piped one_task two_windows leaving) expected=170
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   slot; [[ $part == leaving ]] && wait   # that part starts up to 3 windows by itself

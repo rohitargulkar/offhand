@@ -56,6 +56,9 @@ state heard; print -rn -- 'The answer' > "$R/said"; print -r -- '🎤 “open th
 state onit; phase thinking; print -rn -- '👋 On it… Sol · medium' > "$R/said"; draw 23-onit; check "\"On it\" adds nothing to the emoji" 'cmp -s "$images/23-onit-light.png" "$images/04-thinking-light.png"'
 state 24-hold; phase working; print "the user is using the mouse or keyboard" > "$R/hold"; draw 24-hold
 state 25-showing; phase showing; draw 25-showing
+state 26-can-i; phase working; printf 'check\tevery command with deskdive\nCan I run “deskdive doctor” in Terminal?\n' > "$R/question"; draw 26-can-i; draw 27-other open
+printf 'careful\t\nCan I run “deskdive doctor” in Terminal?\n' > "$R/question"; draw 28-every-time; check "without \"Always\" where that isn't possible" '! cmp -s "$images/28-every-time-light.png" "$images/26-can-i-light.png"'
+rm "$R/busy"; draw 29-over; check "a question of a task that has ended isn't shown" 'cmp -s "$images/29-over-light.png" "$images/01-ready-light.png"'
 sketch() {   # sketch NAME JSON: a circle or an arrow over a made-up window
   state $1; print -r -- "$2" > "$R/mark"; "$T/button" --sketch "$images/$1.png" "$R"; "$T/button" --sketch "$images/$1-night.png" "$R" dark
   check "$1: drawn in light and dark" '[[ -s $images/'$1'.png && -s $images/'$1'-night.png ]] && ! cmp -s "$images/'$1'.png" "$images/'$1'-night.png"'
@@ -77,4 +80,4 @@ check "and leaves nothing behind that would stop the next one" '[[ ! -e $R/STOP 
 print 1 > "$R/busy"; "$T/button" --do stop "$R"; check "Stop stops a running task" '[[ "$(<"$R/STOP")" == "you clicked Stop" ]]'
 "$T/button" "$R" $$ > "$T/said"; code=$?; check "this build refuses to show the button" '(( code == 3 ))'
 
-if (( failed == 0 && passed == 45 )); then print "PASS: $passed checks"; else print "FAIL: $passed ok, $failed failed, 45 expected"; exit 1; fi
+if (( failed == 0 && passed == 51 )); then print "PASS: $passed checks"; else print "FAIL: $passed ok, $failed failed, 51 expected"; exit 1; fi

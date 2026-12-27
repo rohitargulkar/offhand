@@ -5,7 +5,7 @@
 // lib/ears compiles and starts this. Hands-free mode talks to it, one command or event per line:
 //   commands  pause SECONDS, level BARS (what is quieter counts as background noise), working on|off (only while a task runs is a stop word special), mute on|off, quit.
 //             The end of the input also means quit, so the microphone never stays on after Offhand is gone.
-//   events    ready, mic, loud, words, prompt, stop, dropped, sound, problem, closed; a tab comes before the text.
+//   events    ready, mic, loud, words, early (the prompt, if nothing more comes), prompt, stop, dropped, sound, problem, closed; a tab comes before the text.
 //
 // The way of a sound: one channel at 16 kHz (Blocks) -> does it stand out from the room? (Background) -> only
 // then Apple's speech recogniser hears it (Recogniser) -> a prompt, a stop word or nothing (Ears). In a quiet
@@ -28,7 +28,7 @@ let BLOCK = 800                 // samples in a block (0.05 s): the steps in whi
 let LOOK_BACK = 0.6             // seconds before a sound that the recogniser gets too, so that the first word isn't cut
 let WORD_GAP = 0.2              // a word that may be "stop" counts as complete after this long without a voice
 let PHRASE_GAP = 0.7            // the recogniser is asked for its final words after this long without a voice
-let UNFINISHED = 1.75           // a sentence that sounds unfinished gets this many times the pause
+let UNFINISHED = 0.75           // seconds that a sentence which sounds unfinished gets on top of the pause
 let AFTER_SOUND = 0.5           // another app's sound may still echo for this long
 let LONGEST = 300.0             // seconds of talk without a pause (a radio, perhaps) after which it's dropped
 
@@ -575,7 +575,7 @@ actor Ears {
       return events.send("dropped", "someone talked for five minutes without a pause")
     }
     if recogniser != nil {
-      if quiet >= PHRASE_GAP { await settle() } else if working && quiet >= WORD_GAP && !peeked && voiceTo - voiceFrom < 3 {
+      if quiet >= PHRASE_GAP { await settle(); if let text = draft() { events.send("early", text) } } else if working && quiet >= WORD_GAP && !peeked && voiceTo - voiceFrom < 3 {
         peeked = true; await peek()
       } else if now - newsAt >= (guess.isEmpty && phrases.isEmpty ? 15 : max(1.2, wait() - 1)) && now - voiceFrom >= 1.2 { return await endInNoise() }
     }
@@ -585,7 +585,7 @@ actor Ears {
   }
 
   /// The pause after the last word that ends the prompt.
-  private func wait(_ text: String = "") -> Double { fits(unfinished, text.isEmpty ? phrases.last?.text ?? "" : text) == nil ? pause : pause * UNFINISHED }
+  private func wait(_ text: String = "") -> Double { fits(unfinished, text.isEmpty ? phrases.last?.text ?? "" : text) == nil ? pause : pause + UNFINISHED }
 
   // MARK: words
 
@@ -681,6 +681,15 @@ actor Ears {
     let all = louds.filter { from <= $0.at && $0.at <= to }
     let held = all.indices.dropFirst(2).filter { all[$0].at - all[$0 - 2].at < 0.12 }.map { min(all[$0].bars, all[$0 - 1].bars, all[$0 - 2].bars) }.sorted(by: >)
     return held.count > 1 ? held[1] : 0
+  }
+
+  /// What finish() would send if nothing more came. Offhand's AI may think about that already, but does nothing yet.
+  private func draft() -> String? {
+    guard !working, !muted, stops == 0, !phrases.isEmpty, wait() == pause, loudEnough() else { return nil }
+    let text = current().text, sure = phrases.map(\.sure).reduce(0, +) / Double(phrases.count)
+    guard isWord(text), sure >= 0.25, allowed(text) else { return nil }
+    let prompt = capital(rest(text, after: fits(name, text) ?? 0))
+    return isWord(prompt) && fits(filler, prompt) == nil ? prompt : nil
   }
 
   private func finish() {

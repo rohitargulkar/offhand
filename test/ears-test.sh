@@ -41,7 +41,7 @@ hear() {
   for f; do files+=(--file $f.wav); done
   { eval "$commands"; sleep $seconds; } | OFFHAND_EARS_SPEED=$speed "$ears" $files 2> $name.err | /usr/bin/perl stamp.pl > $name.out
 }
-events() { grep -vE '^[0-9.]+ (preparing|ready|words|loud|closed)' $1.out | cut -d' ' -f2- | tr '\t\n' ':/'; }      # like "stop:Stop./prompt:Yes./"
+events() { grep -vE '^[0-9.]+ (preparing|ready|words|early|loud|closed)' $1.out | cut -d' ' -f2- | tr '\t\n' ':/'; }      # like "stop:Stop./prompt:Yes./"
 at() { grep -m1 "^[0-9.]* $2" $1.out | cut -d' ' -f1; }                                                      # when an event came
 check() { if eval "$2"; then print -r -- "ok    $1"; else print -r -- "FAIL  $1   ${3:+[$(eval "$3")]}"; fail=1; fi; }
 is() { local got=$(events $2); check "$1" '[[ $got == ${~want} ]]' 'print -r -- "$got"'; }
@@ -55,11 +55,11 @@ mkdir empty
 OFFHAND_STATE=$T/other OFFHAND_EARS_TOOLS=$T/empty "$ears" --file none.wav < /dev/null > tools.out; code=$?
 check "without a compiler it says what to install, and exits with 1" '(( code == 1 )) && [[ "$(<tools.out)" == preparing$'\''\nproblem\t'\''*xcode-select\ --install*$'\''\nclosed'\'' ]]' 'cat tools.out'
 words yes "Yes."; sound start.wav yes.wav
-hear first 4 9 '' start & hear second 4 9 '' start &      # their results are checked below
+hear first 4 14 '' start & hear second 4 14 '' start &      # compiling both takes 6 to 10 seconds. Their results are checked below
 
 # --- the sounds
 words open "Open Safari."; words weather "Open Safari and search for the weather in Boston."; words think "Open Safari and [[slnc 1300]] search for cats."
-words brother "Send a message to [[slnc 2500]] my brother."; words stop "Stop."; words okstop "Okay, stop."; words nono "No no, stop!"
+words brother "Send a message to [[slnc 1900]] my brother."; words stop "Stop."; words okstop "Okay, stop."; words nono "No no, stop!"
 words namestop "Offhand, stop."; words never "Never mind."; words bus "Open the page about bus stops."; words dont "Don't stop the music."
 words instead "Stop, open Safari instead."; words music "Stop the music."; words undo "Undo that."; words louder "Louder."; words um "Um."
 words named "Offhand, open the calendar."; words hey "Hey Offhand, scroll down."
@@ -123,9 +123,11 @@ wait
 want='prompt:Open Safari and search for the weather in Boston./'; is "a sentence becomes one prompt" pause
 end=$(/usr/bin/perl end.pl weather.wav)
 took=$(( $(at pause prompt) - end )); check "it is sent 1.5 seconds after the last word (measured: ${took[1,4]})" '(( took > 1.3 && took < 1.8 ))'
+took=$(( $(at pause early) - end )); check "the AI may think about it well before that (measured: ${took[1,4]})" '(( took > 0.5 && took < 1.1 )) && [[ "$(grep -m1 " early" pause.out | cut -f2)" == "$(grep -m1 " prompt" pause.out | cut -f2)" ]]'
+check "but not about a sentence that sounds unfinished" '[[ $(grep " early" brother.out | cut -f2) == "Send a message to "[Mm]"y brother." ]]' 'grep " early" brother.out'
 took=$(( $(at quick prompt) - end )); check "\"pause 1\" makes that 1 second (measured: ${took[1,4]})" '(( took > 0.8 && took < 1.3 ))'
 want='prompt:Open Safari*earch for cats./'; is "a short thinking pause doesn't end the prompt" think
-want='prompt:Send a message to*y brother./'; is "after an unfinished sentence it waits longer" brother
+want='prompt:Send a message to [Mm]y brother./'; is "after an unfinished sentence it waits longer" brother
 want='prompt:Open Safari and search for the weather in Boston./prompt:Undo that./'; is "two prompts in a row lose and repeat nothing" two
 want='prompt:Who wrote*published for the*time[.?]/prompt:Open*switched on at the moment[.?]/prompt:Look*is the largest[.?]/'; is "two sentences in one prompt stay whole" whole
 want='prompt:Yes./prompt:Undo that./prompt:Louder./dropped:only a filler word/'; is "short prompts get through, and \"um\" doesn't" short

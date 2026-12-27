@@ -8,6 +8,8 @@
 //   elements front PID                      bring the app to the front again (after a question)
 //   elements apps                           the apps that are open and have a place in the Dock
 //   elements quit PID...                    ask these to quit, as Cmd+Q would. "left": those that are still there, because they ask something
+//   elements tabs PID                       the tabs of the browser window in front: titles, and which one is selected
+//   elements closetabs PID TITLE...         close these, each with its own close button, and say which ones are really gone
 //   elements clipboard                      lend the clipboard to a text, until an app has taken it: see "The clipboard" below
 // It prints one line of JSON; "error" is there if something went wrong. A password is never read.
 // The idea of pressing by name, and of checking the element again right before, comes from Open Skydive (see THIRD-PARTY.md).
@@ -166,6 +168,56 @@ func describe(_ f: Found) -> [String: Any] {
   return d
 }
 
+// MARK: - Browser tabs, by their titles. (Closing a tab with its own button, and checking that only this one is gone: the idea is Hover's, see THIRD-PARTY.md.)
+struct Tab { let node: Node; let title: String }
+func tabs(_ app: Node) -> [Tab] {
+  var out: [Tab] = [], stack = [windows(app).first].compactMap { $0 }, seen = 0
+  while let n = stack.popLast(), seen < 1500, out.count < 200 {
+    seen += 1
+    let role = n.role
+    if role == "AXWebArea" || role == "AXMenu" { continue }   // a page can draw tabs of its own
+    if role == "AXRadioButton" { if n.text(kAXSubroleAttribute) == "AXTabButton" || n.parent?.role == "AXTabGroup" { out.append(Tab(node: n, title: n.name)) }; continue }
+    stack.append(contentsOf: n.children.reversed())
+  }
+  return out
+}
+func closeButton(_ t: Tab) -> Node? {
+  let all = t.node.children.filter { $0.role == "AXButton" }, named = all.filter { $0.name.lowercased().hasPrefix("close") }
+  return named.count == 1 ? named[0] : all.count == 1 ? all[0] : nil
+}
+func closeTabs(_ app: Node, _ titles: [String]) -> [String: Any] {
+  var closed: [String] = [], left: [String] = [], by = [String]()   // by: these show no close button, so they have to be selected first
+  for title in titles {
+    if stopped() { return ["error": "stopped", "closed": closed] }
+    let before = tabs(app)
+    guard before.count > 1, let t = before.first(where: { $0.title == title }) else { left.append(title); continue }   // never the last one: that would close the window
+    guard let b = closeButton(t) else { by.append(title); continue }
+    sent = true
+    _ = AXUIElementPerformAction(b.ref, kAXPressAction as CFString)   // once, whatever it answers: only the tabs that are there afterwards count
+    var wanted = before.map(\.title); wanted.remove(at: wanted.firstIndex(of: title)!)
+    let until = Date().addingTimeInterval(1.5); var gone = false
+    while !gone && Date() < until { gone = tabs(app).count < before.count; if !gone { usleep(40_000) } }
+    if gone { closed.append(title) } else { left.append(title); break }   // it asks something, perhaps: then nothing more is closed
+  }
+  return ["closed": closed, "left": left, "noButton": by, "tabs": tabs(app).map(\.title)]
+}
+
+// MARK: - Chrome builds the list of what is on a page only when somebody asks for it, and is ready a moment later
+let chromes = ["com.google.Chrome", "com.brave.Browser", "com.microsoft.edgemac", "company.thebrowser.Browser", "org.chromium.Chromium", "com.vivaldi.Vivaldi", "com.operasoftware.Opera"]
+func webPage(_ app: Node) -> Node? {
+  var stack = [windows(app).first].compactMap { $0 }, seen = 0
+  while let n = stack.popLast(), seen < 400 { seen += 1; if n.role == "AXWebArea" { return n }; stack.append(contentsOf: n.children.reversed()) }
+  return nil
+}
+func askChrome(_ app: Node, _ pid: pid_t) {
+  guard let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier, chromes.contains(where: { id.hasPrefix($0) }) else { return }
+  if (app.get("AXEnhancedUserInterface") as? Bool) != true { AXUIElementSetAttributeValue(app.ref, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) }
+}
+func waitForPage(_ app: Node, _ most: Double) {   // only while there is a page and nothing in it yet
+  let until = Date().addingTimeInterval(most)
+  while Date() < until, let p = webPage(app), p.children.isEmpty, p.text(kAXURLAttribute).hasPrefix("http") { usleep(40_000) }
+}
+
 // MARK: - Which apps are open, and quitting them. This needs no permission.
 func openApps() -> [[String: Any]] {   // not the helpers in the menu bar, and no parts of macOS
   let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -192,6 +244,7 @@ func answer(_ args: [String]) -> [String: Any] {
   if args[0] != "front" {
     guard AXIsProcessTrusted() || pid == getpid() else { return ["error": "permission"] }
     AXUIElementSetAttributeValue(app.ref, "AXManualAccessibility" as CFString, kCFBooleanTrue)   // apps made with Electron only then have names
+    askChrome(app, pid)
   }
   switch args[0] {
   case "at":
@@ -223,7 +276,10 @@ func answer(_ args: [String]) -> [String: Any] {
     out["window"] = (app.node(kAXFocusedWindowAttribute) ?? app.node(kAXMainWindowAttribute))?.text(kAXTitleAttribute) ?? ""
     if let r = f.frame { out["x"] = Int(r.midX); out["y"] = Int(r.midY) }
     return out
+  case "tabs": return ["tabs": tabs(app).map(\.title), "selected": tabs(app).first { ($0.node.get(kAXValueAttribute) as? NSNumber)?.boolValue == true }?.title ?? ""]
+  case "closetabs": return closeTabs(app, Array(args.dropFirst(2)))
   case "list":
+    waitForPage(app, 1)
     let all = everything(app)
     return ["window": all.window?.text(kAXTitleAttribute) ?? "", "items": all.found.map(describe), "cut": all.cut]
   case "press":
@@ -330,6 +386,6 @@ func json(_ d: [String: Any]) -> String {
     DispatchQueue.global().asyncAfter(deadline: .now() + 8) { exit(1) }
     lendClipboard()
   }
-  DispatchQueue.global().asyncAfter(deadline: .now() + (CommandLine.arguments.dropFirst().first == "quit" ? 7 : 4)) { print(sent ? "{\"done\":\"unsure\"}" : "{\"error\":\"too slow\"}"); fflush(stdout); exit(1) }   // never hold everything up
+  DispatchQueue.global().asyncAfter(deadline: .now() + (CommandLine.arguments.dropFirst().first == "quit" ? 7 : CommandLine.arguments.dropFirst().first == "closetabs" ? 20 : 4)) { print(sent ? "{\"done\":\"unsure\"}" : "{\"error\":\"too slow\"}"); fflush(stdout); exit(1) }   // never hold everything up
   print(json(answer(Array(CommandLine.arguments.dropFirst())))) } }
 #endif

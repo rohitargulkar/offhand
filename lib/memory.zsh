@@ -76,14 +76,16 @@ save_rules() {
   if (( $#RULES )); then print -rl -- $RULES | keep_file rules; else rm -f "$STATE/rules"; fi
 }
 learn_rules() {   # learn_rules LINE: keeps the rules in it, and says so
-  local rule new=0
+  local rule new=0; local -a ends=()
   load_rules   # another window may have got some meanwhile
   for rule in "${(@f)$(find_rules "$1" | scrub)}"; do
     [[ -n $rule ]] && (( ! ${RULES[(Ie)$rule]} )) || continue
     RULES+=("$rule"); new=1 LAST_LOCK=""
+    ends+=("$rule")
     say "${c_dim}📌 Kept as a rule, also after a restart: $rule  (\"forget that rule\" takes it back)${c_off}"
   done
   (( new )) && save_rules
+  for rule in $ends; do rule_ends_always "$rule"; done
   return 0
 }
 rules_text() {
@@ -188,7 +190,7 @@ do_memory() {   # after memory_words. Sets TOOK_BACK to a note for the AI, if it
       TALK+="${TALK:+$'\n'}User: $1"$'\n'"(None of the rules from before this count any more.)"
       TOOK_BACK="(I have taken back all my rules.) "; save_memory ;;
     all)
-      RULES=() TALK="" BEFORE=""; rm -f "$STATE/rules" "$STATE/memory"
+      RULES=() TALK="" BEFORE=""; rm -f "$STATE/rules" "$STATE/memory" "$STATE/always"
       SESSION_ID="" NOTE="" SIZE=0 PAUSED=0 AFRESH=0 QUICK="" SESSION_MODEL=""
       say "Forgotten: this conversation, the last one, and all your rules."
       locks_stay
