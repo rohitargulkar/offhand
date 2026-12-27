@@ -34,7 +34,7 @@ Then quit Terminal (⌘Q) and open it again. `offhand --doctor` checks both, and
 
 ### Before you use it
 
-- It sees everything on your main screen while it works, and those pictures go to Anthropic or OpenAI.
+- It sees everything on your main screen while it works, and can read the words of a window, also what is scrolled out of sight (never passwords). Those pictures and words go to Anthropic or OpenAI.
 - It clicks and types for real, and an AI makes mistakes. It asks before many risky steps, but it can't notice all of them.
 - Text on a website or in a mail could try to trick the AI. Don't let it work alone where money, passwords or other people's data are.
 - To stop it: push the mouse into the top left corner, hold Esc, or say "stop".
@@ -293,7 +293,7 @@ offhand (zsh launcher)
 
 **The screen with your task.** A picture of the screen goes to the AI together with your task, unless it begins with opening something. That saves about two seconds when the task is about what is on the screen. The picture also goes along when talk in the room is taken for a task. `OFFHAND_FIRST_LOOK=0` switches it off.
 
-**Instant commands.** "Scroll down", "again", "turn it down a bit", "louder", "volume 30", "mute", "pause", "next song", "open Safari", "quit Spotify" and "open YouTube", and by voice also "next tab", "new tab", "zoom in" and "go back", work at once and without the AI. So do plain searches on YouTube, Google, Wikipedia, Google Maps, Google Images, Amazon, Reddit and GitHub: "search YouTube for black holes", "look up otters on Wikipedia", "google pancake recipes". With a second step, such as "and play the first one", the AI does it. `OFFHAND_INSTANT=0 offhand` switches that off.
+**Instant commands.** (Also after "okay" or "um", and several after each other: "Scroll down. Open Notes.") "What's my battery?", "what's my storage?", "is my Wi-Fi working?", "what time is it?" and "what did you say?" are answered at once, too. "Scroll down", "again", "turn it down a bit", "louder", "volume 30", "mute", "pause", "next song", "open Safari", "quit Spotify" and "open YouTube", and by voice also "next tab", "new tab", "zoom in" and "go back", work at once and without the AI. So do plain searches on YouTube, Google, Wikipedia, Google Maps, Google Images, Amazon, Reddit and GitHub: "search YouTube for black holes", "look up otters on Wikipedia", "google pancake recipes". With a second step, such as "and play the first one", the AI does it. `OFFHAND_INSTANT=0 offhand` switches that off.
 
 **It starts while you are speaking.** Say "open YouTube and look for cats", and YouTube is already opening, behind your windows, when you say "and". Only opening an app or a well-known website is done that early, and only if it comes first. The rest waits until you have finished. It is a guess: if Offhand then finds that it has misheard you, or drops what you said, the page has been visited all the same. It opens nothing early right after a stop, or while another Offhand window is working. `OFFHAND_AHEAD=0 offhand` switches that off.
 

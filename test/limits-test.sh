@@ -74,7 +74,7 @@ instant_part() (   # simple commands without the AI. The tools are in dry-run mo
   check "and the AI hears what was done without it" 1 '[[ $(last_task) == *"I also said \"Scroll down\" \"again\" \"Open Notes.\" \"open YouTube\" \"Search YouTube for black holes.\" \"Look up café & 50% \"x\" on Wikipedia\" \"Open YouTube and search for sea otters\" \"Next tab.\" \"Turn it down a bit.\" \"Again.\", and Offhand did that at once"* ]]'
   # Quitting needs the list of open apps, which these tests don't have. So this only checks what is understood; mcp-smoke.sh checks the rest.
   mkdir -p "$T/apps/Safari.app"
-  means() { ( eval "$(sed -n '/^find_app()/,/^}/p; /^volume_words()/,/^}/p; /^media_words()/,/^}/p; /^instant()/,/^}/p; /^json_str()/,/^}/p; /^url_words()/,/^}/p' "$F/offhand")"; typeset -A SITES; SPOKEN=0; instant "$1" && print -r -- "$TOOL $ARGS $DONE" || print no ) }
+  means() { ( eval "$(sed -n '/^find_app()/,/^}/p; /^volume_words()/,/^}/p; /^media_words()/,/^}/p; /^fact_words()/,/^}/p; /^instant()/,/^}/p; /^json_str()/,/^}/p; /^url_words()/,/^}/p' "$F/offhand")"; typeset -A SITES; SPOKEN=0; instant "$1" && print -r -- "$TOOL $ARGS $DONE" || print no ) }
   loud() { local w=$1 x bad=""; shift; for x; do [[ "$(means "$x")" == "$w"* ]] || bad+="$x: $(means "$x"); "; done; [[ -z $bad ]] || { print -r -- "$bad"; return 1; }; }
   check "ways to say louder" 1 'loud "volume + 12" "turn it up" "Turn up the music." "louder" "turn the volume up" "volume up" && loud "volume + 6" "a bit louder" "turn it up a little bit" && loud "volume + 25" "turn it up a lot" "way louder"'
   check "and quieter" 1 'loud "volume - 12" "turn it down please" "Offhand, turn down the volume" "quieter" "make it quieter" "lower the volume" && loud "volume - 25" "turn it way down"'
@@ -92,6 +92,26 @@ instant_part() (   # simple commands without the AI. The tools are in dry-run mo
   n=$(dry | wc -l); halts "Esc held down"; types "scroll up"; check "a stop just before it wins" 4 'shows "Stopped before it began" && free && (( $(dry | wc -l) == n ))'
   sleep 0.5; types "wait here"; within 6 'shows "Working on it."'; n=$(tasks); says "Scroll down."
   check "during a task, it belongs to that task" 6 '(( $(tasks) == n + 1 )) && [[ $(last_task) == *"Scroll down." ]]'
+)
+facts_part() (   # step 6 of 27 December 2026: small things that needed the AI, and don't
+  mkdir -p "$T/apps5/Notes.app" "$T/apps5/Google Chrome.app"; export OFFHAND_APPS=$T/apps5 OFFHAND_TEST_FACT="Now drawing from 'Battery Power' -InternalBattery-0 (id=1) 85%; discharging; 3:45 remaining present: true"; INSTANT=1 open_window facts
+  dry() { grep -o "DRY .*" "$RUN/actions.log" 2>/dev/null; }; count() { local n=$(dry | grep -cx "$1"); print ${n:-0}; }
+  says "Okay, open YouTube."; check "\"okay\" in front doesn't matter" 5 '(( $(count "DRY open https://www.youtube.com") == 1 )) && free'
+  says "Um, so, Offhand, open Notes, please."; check "nor \"um\", the name and \"please\"" 5 '(( $(count "DRY open app Notes") == 1 )) && free'
+  says "Okay, that's the other thing. Open YouTube."; check "talk in front of it doesn't, either" 5 '(( $(count "DRY open https://www.youtube.com") == 2 )) && free'
+  says "Scroll down. Open Notes."; check "two simple ones after each other are both done, in this order" 5 '[[ "$(dry | tail -n 2)" == "DRY scroll down x5"*"DRY open app Notes" ]] && free && shows "⚡ Scrolled down. Opened Notes."'
+  says "Go to Chrome."; check "\"go to\" an app" 5 '(( $(count "DRY open app Google Chrome") == 1 )) && free'
+  check "none of this went to the AI" 1 '(( $(tasks) == 0 ))'
+  says "What's my battery at?"; check "the battery, at once" 5 'shows "⚡ Your battery is at 85 percent. That is enough for about 3 hours." && free && (( $(tasks) == 0 ))'
+  check "and aloud, if you have asked aloud" 2 '[[ "$(<"$RUN/aloud")" == $'"'"'answer\n'"'"'"Your battery is at 85 percent. That is enough for about 3 hours. " ]]'
+  n=0; for words in "Turn it on. Open YouTube." "Open YouTube. And tell me what is new." "It is the note about the party on Friday. Open Notes." "Go to the second page" "Open Notes. Can you?" "Don't open YouTube. Open Notes." "what time is it in Tokyo" "how much storage does Notes use" "what's my battery like compared to yours"; do n=$(( n + 1 )); says "$words"; check "for the AI: $words" 6 '(( $(tasks) == n )) && [[ $(last_task) == *"$words" ]] && free'; done
+  says "What did you say?"; check "\"what did you say?\" repeats it without the AI" 5 '(( $(tasks) == n )) && shows "⚡ All done." && free'
+  answers() { ( eval "$(sed -n '/^tell_fact()/,/^}/p; /^fact_words()/,/^}/p' "$F/offhand")"; local OFFHAND_TEST_FACT=$2; fact_words "$1" && tell_fact "$ARGS" && print -r -- "$DONE" || print no ); }; same_() { local got=$(answers "$1" "$2"); [[ $got == "$3" ]] || { print -r -- "        $1 -> $got" >&2; return 1; }; }
+  check "the battery in every state" 1 'same_ "what'"'"'s my battery" "88%; charging; 0:59 remaining" "Your battery is at 88 percent, and it is charging" && same_ "how much battery do i have left" "100%; charged; 0:00 remaining" "Your battery is full" && same_ "battery" "9%; discharging; 0:25 remaining" "Your battery is at 9 percent. That is enough for about 25 minutes" && same_ "battery level" "50%; discharging; (no estimate)" "Your battery is at 50 percent" && same_ "is my mac charging" "AC Power 80%; AC attached; not charging" "Your battery is at 80 percent, plugged in, but not charging" && same_ battery "no battery here" no'
+  check "the storage, as Finder counts it" 1 'same_ "what'"'"'s my storage" "23456789012 245107195904" "You have 23 of 245 gigabytes free" && same_ "how much space do i have left on this mac" "1500000000 994662584320" "You have 2 of 995 gigabytes free" && same_ "how much storage do i have" "0 0" no && same_ "how much storage do i have" "x y" no'   # always with a made-up answer: the test never asks the disk
+  check "Wi-Fi" 1 'same_ "is my wifi working" "Wi-Fi Power (en0): On 10.0.0.7 Reachable" "Wi-Fi is on, and you are online" && same_ "am i on wi-fi" "Wi-Fi Power (en0): On  Not Reachable" "Wi-Fi is on, but not connected to a network" && same_ "is the wifi on" "Wi-Fi Power (en0): Off  Not Reachable" "Wi-Fi is off" && same_ "is the internet working" "Wi-Fi Power (en0): On 10.0.0.7 Not Reachable" "You are connected to Wi-Fi, but there is no internet"'
+  check "the time and the date" 1 '[[ "$(answers "what time is it" x)" == "It is "<1-12>:[0-5][0-9]" "[AP]M && "$(answers "what day is it today" x)" == "Today is "*"day, "*" "<1-31> ]]'
+  types "/quit"; within 6 'gone $WINDOW'
 )
 spoken_yes_part() (   # a yes that you say to a question in a dialog reaches the next tool server
   open_window spoken_yes
@@ -292,7 +312,7 @@ setups_part() (   # "set up for calc". The tools are in dry-run mode and only wr
   types "wait here"; within 6 'shows "Working on it."'; n=$(tasks); says "Set up for lab"; check "during a task it belongs to that task" 6 '(( $(tasks) == n + 1 )) && [[ $(last_task) == *"Set up for lab" ]]'
 )
 
-parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups offers) expected=176
+parts=(just_before limits afresh review instant facts spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups offers) expected=198
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

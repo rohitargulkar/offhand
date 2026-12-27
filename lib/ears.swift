@@ -28,7 +28,7 @@ let BLOCK = 800                 // samples in a block (0.05 s): the steps in whi
 let LOOK_BACK = 0.6             // seconds before a sound that the recogniser gets too, so that the first word isn't cut
 let WORD_GAP = 0.2              // a word that may be "stop" counts as complete after this long without a voice
 let PHRASE_GAP = 0.7            // the recogniser is asked for its final words after this long without a voice
-let UNFINISHED = 0.75           // seconds that a sentence which sounds unfinished gets on top of the pause
+let UNFINISHED = 1.5            // seconds that a sentence which sounds unfinished gets on top of the pause
 let AFTER_SOUND = 0.5           // another app's sound may still echo for this long
 let LONGEST = 300.0             // seconds of talk without a pause (a radio, perhaps) after which it's dropped
 
@@ -45,9 +45,9 @@ let stopAlone = pattern("^\(BEFORE_STOP)\(STOP)\(AFTER_STOP)\\s*(?:$|[,.;:!?-]+\
 let stopFirst = pattern("^\(BEFORE_STOP)\(STOP)\\b")
 let name = pattern("^(?:(?:hey|hi|hello|okay|ok|yo|so|and|oh|er|h?[ue]?m+|uh)[\\s,.!]+)*(?:pay )?\(NAME)\\b[\\s,.;:!?-]*")
 // (A trailing "and" is often written "Ann".)
-let unfinished = pattern("(?:,|\\b(?:and|or|but|so|because|if|when|while|then|to|the|a|an|of|with|from|for|at|into|my|your|our|their|his|is|are|ann|um|uh|uhm|er|erm|hmm)[\\s.…]*)$")
+let unfinished = pattern("(?:,|\\b(?:and|or|but|so|because|if|when|while|then|to|the|a|an|of|with|from|for|at|into|my|your|our|their|his|is|are|ann|um|uh|uhm|er|erm|hmm|just|also|very|every|(?:can|could|would|will|should|shall|do|does|did) (?:we|you|i|he|she|they)|i (?:want|need|think|mean)|(?:tell|show|give|let|get) me|let.?s|(?:what|where|who|how|there|here).?s|i.?m|(?:tell|show) me about|think about)[\\s.…]*)$")
 /// These are whole as they are, so nothing more has to be waited for. Not "open ...", "play" or "search": those often go on after a moment ("... and").
-let whole = pattern("^(?:please )?(?:(?:scroll|page) (?:up|down)(?: (?:more|again|a (?:lot|bit|little|little bit|page)))?|(?:turn (?:it|the (?:volume|music|sound)) (?:up|down)|(?:make it )?(?:louder|quieter)|volume (?:up|down)|a (?:bit|little) (?:louder|quieter))(?: a (?:bit|little|little bit|lot))?|(?:un)?mute(?: it)?|pause(?: (?:it|(?:the |my )?(?:music|song|video)))?|(?:next|previous|last) (?:song|track|tab)|skip (?:this|the) (?:song|track))(?: please)?[\\s.!]*$")
+let whole = pattern("^(?:please )?(?:(?:scroll|page) (?:up|down)(?: (?:more|again|a (?:lot|bit|little|little bit|page)))?|(?:turn (?:it|the (?:volume|music|sound)) (?:up|down)|(?:make it )?(?:louder|quieter)|volume (?:up|down)|a (?:bit|little) (?:louder|quieter))(?: a (?:bit|little|little bit|lot))?|(?:un)?mute(?: it)?|pause(?: (?:it|(?:the |my )?(?:music|song|video)))?|(?:next|previous|last) (?:song|track|tab)|skip (?:this|the) (?:song|track)|what time is it|what.s the time|how much battery do i have(?: left)?|what.s my (?:battery|storage)|what did you (?:just )?say|say that again)(?: please)?[\\s.!?]*$")
 let filler = pattern("^(?:(?:h?[ue]?m+|uh+|er+|ah+|eh|oh+|mhm|uh-huh|mm-hmm|huh)[\\s,.!?…-]*)*$")
 
 func pattern(_ s: String) -> NSRegularExpression { try! NSRegularExpression(pattern: s, options: .caseInsensitive) }
