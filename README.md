@@ -267,7 +267,7 @@ offhand (zsh launcher)
 
 **Which apps it may use.** All of them, unless you lock one: `/lock Robinhood` or `/lock robinhood.com` locks an app or a website, and so does saying "never touch Robinhood". The tools enforce that before every action, whatever the AI has read or been told. With `/apps ask on`, Offhand also asks before it uses an app for the first time.
 
-**In the background (an experiment, off at first).** After `/background on`, you can say "in the background, ...": Offhand then works in one window that may be behind the others, while you use another app. All checks count there as well. It waits only if you use the same app. There is no dragging and no menu bar, and some apps ignore such clicks. macOS has no official way to do this, so an update can end it. `./test/background-live-test.sh` shows whether it works on your Mac.
+**In the background (an experiment, off at first).** After `/background on`, you can say "in the background, ...": Offhand then works in one window that may be behind the others, while you use another app. All checks count there as well. It waits only if you use the same app. Web pages open there without coming to the front. There is no dragging and no menu bar, and some apps ignore such clicks. macOS has no official way to do this, so an update can end it. `./test/background-live-test.sh` shows whether it works on your Mac.
 
 **Pasting.** Text goes through your clipboard. Offhand notices when the app has taken it, and gives you your clipboard back right after that. If no app takes it, or if you copy something yourself at that moment, the AI hears that, and doesn't press Return. Right before a Return that sends, pays or runs something, Offhand looks once more whether it is still the same window and field.
 

@@ -1357,6 +1357,27 @@ function elementChecks() {
     mac.call('background', { app: 'Notes' }); [['drag', { from_x: 1, from_y: 100, to_x: 300, to_y: 300 }], ['move_mouse', { x: 5, y: 50 }], ['open_app', { name: 'Safari' }]].forEach(function (t) { var r = mac.call(t[0], t[1]); mac.want(/^ERROR/.test(r) && noMouse(mac) && !mac.ran.length, t[0] + ': ' + r); });
     mac.says = { error: 'macos' }; var r = mac.call('click', { x: 400, y: 250, target: 'New Note' }); mac.want(/^ERROR This version of macOS no longer/.test(r) && noMouse(mac), r);
   });
+  // On 26 December 2026, the address stood in Chrome's address bar twice, and the page never came: Return does nothing there in a covered window.
+  var BAR = { role: 'AXTextField', name: 'Address and search bar', window: 'New Tab', x: 1, y: 1 }, TAB = { list: [item('Address and search bar', 500, 80, 'field')], at: { chain: [BAR], window: 'New Tab' }, cursor: BAR, focus: BAR };
+  function chrome(mac) { mac.win = { app: 'Google Chrome', pid: 77, id: 9, title: 'New Tab', x: 300, y: 100, w: 800, h: 500, seen: true }; var r = mac.call('background', { app: 'Google Chrome' }); mac.ran = []; return r; }
+  function opened(mac) { return mac.ran.map(function (x) { return x.line; }).filter(function (l) { return /bin\/open /.test(l); }).join(' | '); }
+  behind('a page opens in that browser without coming to the front, also if the address is typed into the address bar', TAB, function (mac) {
+    var r = chrome(mac), GO = '/usr/bin/open -g -a Google Chrome https://humanbenchmark.com/tests/reactiontime'; mac.want(/Open pages and searches with open_url/.test(r), r);
+    r = mac.call('open_url', { url: 'humanbenchmark.com/tests/reactiontime' }); mac.want(/^Done: open https/.test(r) && opened(mac) === GO, opened(mac) + ' ' + r);
+    [{ field: 'Address and search bar' }, {}].forEach(function (a) { mac.ran = []; mac.sent = []; mac.pass(3); r = mac.call('type_text', Object.assign({ text: 'humanbenchmark.com/tests/reactiontime', press_return: true }, a)); mac.want(/^Done: open https/.test(r) && opened(mac) === GO && !mac.sent.length && noMouse(mac), JSON.stringify(a) + opened(mac) + mac.sent + r); });
+  });
+  behind('a search isn\'t typed there either, and Return isn\'t pressed: the AI hears what works', TAB, function (mac) {
+    chrome(mac); [['type_text', { text: 'otters', press_return: true }], ['press_key', { keys: 'return' }]].forEach(function (t) { var r = mac.call(t[0], t[1]); mac.want(/^ERROR Nothing was .*Use open_url/.test(r) && !mac.sent.length && noMouse(mac) && !opened(mac), t[0] + ': ' + r); mac.pass(3); });
+    mac.ui.cursor = mac.ui.focus = { role: 'AXTextField', name: 'Street address', window: 'New Tab', x: 1, y: 1 }; mac.call('screenshot'); var r = mac.call('type_text', { text: '12 Main St', press_return: true }); mac.want(mac.sent[0] === 'text 77 "12 Main St"', 'a field in a page is no address bar: ' + r);
+  });
+  behind('a page never opens in another window, or while it works in another app', TAB, function (mac) {
+    chrome(mac); mac.inside.appWindows = function () { return [Object.assign({}, mac.win, { id: 10, title: 'My mail' }), mac.win]; };
+    var r = mac.call('open_url', { url: 'example.com' }); mac.want(/^ERROR Nothing was done: Google Chrome has another window in use \("My mail"\)/.test(r) && !opened(mac), r);
+    mac.inside.bg = Object.assign({}, mac.win, { app: 'Notes' }); mac.pass(3); r = mac.call('open_url', { url: 'example.com' }); mac.want(/^ERROR Nothing was done: you are working in the background in Notes/.test(r) && !opened(mac), r);
+  });
+  behind('in front, the address bar works as before', TAB, function (mac) {
+    mac.ui.app = 'Google Chrome'; var r = mac.call('type_text', { text: 'otters', press_return: true }); mac.want(/^Done: type "otters" and press Return/.test(r), r);
+  });
   function sentTogether(mac) { mac.inside.sentAt = mac.clock.now(); mac.events = []; }
   named('text sent together with the step before it needs a text field', typing(null), function (mac) {
     mac.call('press_key', { keys: 'cmd+n' }); sentTogether(mac);
