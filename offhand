@@ -27,7 +27,7 @@ CLAUDE_BIN=${OFFHAND_CLAUDE:-${commands[claude]:-$HOME/.local/bin/claude}}
 CODEX_BIN=${OFFHAND_CODEX:-${commands[codex]:-/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex}}
 
 brain=${OFFHAND_BRAIN:-claude}   # claude | gpt
-source "$LIB/choice.zsh" && source "$LIB/memory.zsh" && source "$LIB/apps.zsh" && source "$LIB/setups.zsh" && source "$LIB/asking.zsh" && source "$LIB/restart.zsh" && source "$LIB/words.zsh" || exit 1
+source "$LIB/choice.zsh" && source "$LIB/memory.zsh" && source "$LIB/apps.zsh" && source "$LIB/setups.zsh" && source "$LIB/asking.zsh" && source "$LIB/restart.zsh" && source "$LIB/words.zsh" && source "$LIB/commands.zsh" || exit 1
 dry_run=0
 fake_screen=""
 case ${(L)${OFFHAND_BUBBLE:-1}} in 0|off|no|false) bubble=0 ;; *) bubble=1 ;; esac
@@ -101,6 +101,7 @@ Offhand remembers what you say, also when the AI changes. Sentences like "Never 
 back. After a restart, "carry on" brings the last conversation back, for 24 hours. By voice or typed: "what do you remember?",
 "forget that rule", "forget everything".
 /gpt and /claude switch brains and take the conversation along (/gpt fresh: without it), /new starts a fresh conversation, /pause 3 sets the pause, /noise 5 the noise filter, /quit exits.
+You can also say these: "set noise 5", "set the pause to 3", "show usage", "start a fresh conversation".
 EOF
 }
 
@@ -373,7 +374,7 @@ think_again() {   # you have said something else: end it, before its tools could
 early_task() {   # early_task LINE: the task as the AI would get it. Nothing if Offhand does this itself, or if it isn't certain.
   local line=$1 heard=$1 same="" rules SPOKEN=1 resume="" MAY_CHANGE=1
   [[ $line == *[[:space:]]* && -z $GOES_ON$NOTE && $PAUSED == 0 && ${(L)line} != *set*up* ]] || return 0
-  { means_stop "$line" || means_restart "$line" || setting_words "$line" || memory_words "$line" || lock_words "$line" || [[ -n $(find_rules "$line") ]] } && return 0
+  { means_stop "$line" || means_restart "$line" || setting_words "$line" || command_words "$line" || memory_words "$line" || lock_words "$line" || [[ -n $(find_rules "$line") ]] } && return 0
   (( ${OFFHAND_INSTANT:-1} )) && instant "$line" && return 0
   get_ready early > /dev/null 2>&1
   [[ -n $SESSION_ID && $SESSION_BRAIN == $brain ]] && resume=$SESSION_ID
@@ -1364,6 +1365,9 @@ repl() {
       means_stop "$line" && { say "${c_dim}Nothing is running.${c_off}"; hush now; continue; }
     fi
     [[ -z $word ]] && continue
+    if [[ -z $GOES_ON ]] && command_words "$line" && [[ $COMMAND == /* ]]; then
+      word=$COMMAND line=$COMMAND; bubble end "$([[ $word == /new ]] && print "Fresh conversation" || print "🧠 Switching to $([[ $word == /gpt ]] && print ChatGPT || print Claude)")"
+    fi
     means_restart "$word" && { do_restart "$WHY_BACK"; WHY_BACK=""; continue; }
     case $word in
       /quit|/exit|/q|quit|exit) break ;;
@@ -1400,8 +1404,10 @@ repl() {
     fi
     heard=$line ASKS="" TOOK_BACK="" TO_LOCK="" TO_UNLOCK=""
     [[ -z $GOES_ON ]] && setup_words "$line" && continue   # before the rules: "when I say" isn't one
-    if setting_words "$line" || memory_words "$line" || lock_words "$line"; then
-      if [[ -n $TO_UNLOCK ]]; then
+    COMMAND=""
+    if setting_words "$line" || command_words "$line" || memory_words "$line" || lock_words "$line"; then
+      if [[ -n $COMMAND ]]; then do_command
+      elif [[ -n $TO_UNLOCK ]]; then
         if (( SPOKEN )); then say "Only you can unlock that, by typing: /unlock $TO_UNLOCK"; bubble end "🔒 To unlock $TO_UNLOCK, type /unlock $TO_UNLOCK"; else unlock_it "$TO_UNLOCK"; fi
       elif [[ -n $TO_LOCK ]]; then
         lock_it "$TO_LOCK"; NOTE+=$LOCKED_NOTE   # no rule as well: that would stay when you unlock it

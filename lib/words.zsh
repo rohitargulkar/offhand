@@ -59,6 +59,11 @@ hear_words() {   # called while a task runs. Fails if the task has to be interru
   heard=$(<"$RUN/words-taken"); PICKED=$(written_at "$RUN/words-taken") BY_FILE=1; rm -f "$RUN/words-taken"
   [[ $heard == *[[:alnum:]]* ]] || return 0
   if means_stop "$heard"; then print -r -- "you said \"$heard\"" > "$RUN/STOP"; return 0; fi
+  if command_words "$heard"; then   # "set noise 4": at once, and the task goes on
+    say "🎤 $heard"
+    if [[ $COMMAND == /* ]]; then say "Say that again when the task is done."; else do_command; fi
+    return 0
+  fi
   if for_offhand "$heard"; then SAID=$heard; return 1; fi
   say "🎤 $heard"
   say_to_brain "$heard"; own_words "$heard" same
