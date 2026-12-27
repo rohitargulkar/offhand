@@ -157,7 +157,7 @@ function makeMac() {
 }
 
 // Loads the file into this Mac. The result reaches inside it: these names can be read, and replaced.
-var INSIDE = ['bg', 'lookAt', 'plainLook', 'firstLook', 'keyPlace',  'wasIn', 'appWindows', 'helperSays', 'toBackground', 'usersPid', 'windowAt', 'mayUse', 'lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'defaultApp', 'isInstalled', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText', 'hasWords', 'wordsOn', 'placesOf'];
+var INSIDE = ['watchSpot', 'tick', 'feeding', 'saidSomething', 'userIsBusy', 'frontPid', 'bg', 'lookAt', 'plainLook', 'firstLook', 'keyPlace',  'wasIn', 'appWindows', 'helperSays', 'toBackground', 'usersPid', 'windowAt', 'mayUse', 'lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'defaultApp', 'isInstalled', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText', 'hasWords', 'wordsOn', 'placesOf'];
 function load(mac, wait) {
   var inside = '\n;return {' + INSIDE.map(function (n) { return 'get ' + n + '() { return ' + n + '; }, set ' + n + '(value) { ' + n + ' = value; }'; }).join() + '};';
   return new Function('$', 'Application', 'delay', 'Date', 'Ref', read(file) + inside)(mac.bridge, mac.apps, wait || mac.pass, mac.clock, function () { return [0]; });
@@ -195,7 +195,7 @@ function check(name, setUp, test) {
 function tools(name, test) { return check(name, function (mac) { loadTools(mac); }, test); }
 
 var ACTIONS = { // every tool that touches the Mac
-  click: { x: 100, y: 100 }, move_mouse: { x: 100, y: 100 }, drag: { from_x: 100, from_y: 100, to_x: 300, to_y: 300 }, scroll: { direction: 'down' },
+  click: { x: 100, y: 100 }, click_when: { x: 100, y: 100, target: 'Game', colour: 'green' }, move_mouse: { x: 100, y: 100 }, drag: { from_x: 100, from_y: 100, to_x: 300, to_y: 300 }, scroll: { direction: 'down' },
   type_text: { text: 'hello', press_return: true }, press_key: { keys: 'cmd+t' }, open_app: { name: 'Notes' }, open_url: { url: 'https://example.com' }, ask_user: { question: 'OK?' }
 };
 function firstEffect(mac) { // when the AI touched something for the first time
@@ -431,7 +431,7 @@ function stopChecks() {
 function speakingChecks() {
   tools('every action waits while the listening box is open', function (mac) {
     Object.keys(ACTIONS).forEach(function (tool) {
-      var m = makeMac(); loadTools(m); speaks(m, 0, 20);
+      var m = makeMac(); loadTools(m); speaks(m, 0, 20); m.inside.feeding = function () { return true; }; m.inside.tick = function () { m.pass(0.001); }; m.inside.watchSpot = function () { return { seen: function () { return true; }, end: function () {} }; };
       var r = m.call(tool, ACTIONS[tool]), t = firstEffect(m);
       mac.want(t > 20 && t < 20.6 && !/^ERROR/.test(r), tool + ' after ' + t.toFixed(1) + ' s: ' + r.slice(0, 60));
     });
@@ -1312,6 +1312,44 @@ function elementChecks() {
     ['Notes', 'Safari', 'Claude', 'Terminal'].forEach(function (n) { mac.ui.app = n; var r = mac.call('click', EVERY.click); mac.want(/^Done/.test(r), n + ': ' + r); }); mac.want(!mac.dialogs.length && !rules(), 'it asked');
   });
   apps('a part of a word is another app', 'no app Notes\n', { app: 'Stickynotes', at: button('Search') }, function (mac) { var r = mac.call('click', EVERY.click); mac.want(/^Done/.test(r), r); });
+  // ---- the instant click
+  var PAGE = { app: 'Google Chrome', list: LIST, at: button('Game') }, GO = { x: 640, y: 400, target: 'Game', colour: 'green' };
+  function instant(name, ui, test) { named('instant click: ' + name, Object.assign({}, ui), function (mac) {
+    var i = mac.inside, front = i.frontPid; mac.spots = []; mac.turns = 2; i.feeding = function () { return true; }; i.tick = function () { mac.pass(0.001); };
+    i.watchSpot = function (p, c) { var t0 = mac.now, w = { at: p, colour: c, over: false }; mac.spots.push(w); return { seen: function () { return mac.now - t0 >= mac.turns; }, end: function () { w.over = true; w.t = mac.now; } }; };
+    mac.downs = function () { return mac.events.filter(function (e) { return e.type === 1; }); }; test(mac);
+  }); }
+  instant('it clicks the moment it is green', PAGE, function (mac) {
+    var t0 = mac.now, r = mac.call('click_when', GO), d = mac.downs(); mac.want(/^Done: clicked/.test(r) && d.length === 1 && mac.spots[0].colour === 'green' && mac.spots[0].over, r + mac.story()); mac.want(d[0].t - t0 < 2.6, 'late: ' + (d[0].t - t0));
+  });
+  instant('five rounds in one call, each started by a click', PAGE, function (mac) {
+    var r = mac.call('click_when', Object.assign({ times: 5, click_first: true }, GO)); mac.want(/^Done: clicked 5 times/.test(r) && mac.downs().length === 10 && mac.spots.length === 5, r + mac.downs().length);
+  });
+  instant('if it never happens, nothing is clicked, and the AI hears so', PAGE, function (mac) {
+    mac.turns = 999; var t0 = mac.now, r = mac.call('click_when', Object.assign({ seconds: 5 }, GO)); mac.want(/^Clicked 0 of 1.*within 5 seconds/.test(r) && !did(mac) && mac.now - t0 < 9 && mac.spots[0].over, r);
+  });
+  instant('a stop ends it at once', PAGE, function (mac) {
+    mac.at(mac.now + 1, function () { mac.files[STOP] = 'Esc held down'; }); var r = mac.call('click_when', GO); mac.want(STOPPED.test(r) && !did(mac), r);
+  });
+  instant('and so do your mouse, your words and another app', PAGE, function (mac) {
+    var i = mac.inside, r; i.saidSomething = function () { return mac.now % 1000 > 0 && mac.spots.length > 0; }; r = mac.call('click_when', GO); mac.want(/user has just said/.test(r) && !did(mac), 'words: ' + r);
+    i.saidSomething = function () { return false; }; mac.pass(3); mac.spots = []; i.userIsBusy = function () { return mac.spots.length ? 'the user is using the mouse or keyboard' : ''; }; r = mac.call('click_when', GO); mac.want(/using the Mac/.test(r) && !did(mac), 'mouse: ' + r);
+    i.userIsBusy = function () { return ''; }; mac.pass(3); mac.spots = []; var was = i.frontPid; i.frontPid = function () { return mac.spots.length ? 99 : was(); }; r = mac.call('click_when', GO); mac.want(/another app is in front/.test(r) && !did(mac), 'app: ' + r);
+  });
+  instant('never for buying or deleting', Object.assign({}, PAGE, { at: button('Buy now') }), function (mac) {
+    var r = mac.call('click_when', Object.assign({}, GO, { target: 'Buy now' })); mac.want(/hard to undo/.test(r) && !did(mac) && !mac.dialogs.length && !mac.spots.length, r); mac.ui.at = button('Game'); mac.pass(3);
+    r = mac.call('click_when', Object.assign({}, GO, { target: 'Delete' })); mac.want(/hard to undo/.test(r) && !did(mac), 'by its target: ' + r);
+  });
+  instant('nor in the next round, if the button has become another one', PAGE, function (mac) {
+    mac.at(mac.now + 2.3, function () { mac.ui.at = button('Buy now'); }); var r = mac.call('click_when', Object.assign({ times: 3 }, GO)); mac.want(/^Clicked 1 of 3.*hard to undo/.test(r) && mac.downs().length === 1, r);
+  });
+  instant('the words on a reaction test are fine, on a page that tells no names', Object.assign({}, PAGE, { at: { chain: [], window: 'Human Benchmark - Reaction Time Test' } }), function (mac) {
+    ['Click!', 'reaction test area', 'green box', 'Click anywhere to start', 'Reaction Time Test'].forEach(function (w) { mac.pass(3); mac.events = []; var r = mac.call('click_when', Object.assign({}, GO, { target: w })); mac.want(/^Done: clicked/.test(r), w + ': ' + r); });
+    mac.pass(3); var r = mac.call('click_when', Object.assign({}, GO, { target: 'green button' })); mac.want(/not what it does/.test(r), r);
+  });
+  instant('without the feed, it says what to do instead', PAGE, function (mac) {
+    mac.inside.feeding = function () { return false; }; var r = mac.call('click_when', GO); mac.want(/^ERROR Nothing was clicked: this needs the feed/.test(r) && !did(mac), r);
+  });
   // ---- working in a window in the background
   function behind(name, ui, test) { named('background: ' + name, Object.assign({}, ui), function (mac) {
     var inside = mac.inside, whole = inside.screen; inside.screen = function () { return inside.bg ? { w: inside.bg.w, h: inside.bg.h } : whole(); }; mac.sent = []; mac.win = { app: 'Notes', pid: 77, id: 9, title: 'My notes', x: 300, y: 100, w: 800, h: 500, seen: true };
@@ -2394,8 +2432,8 @@ protocol_part() (
   } | $server > "$D/replies" 2> "$D/errors"
   code=$pipestatus[2] replies=("${(@f)$(<"$D/replies")}")
   check "MCP: the server introduces itself" "$(has "$replies[1]" '"id":"first"')" "$(has "$replies[1]" '"protocolVersion":"2025-06-18"')" "$(has "$replies[1]" '"name":"offhand-mac"')"
-  names=(screenshot zoom click click_element menu list_elements move_mouse drag scroll type_text press_key do_plan open_app quit_app close_tabs open_url wait ask_user point guide find_files open_file move_files)
-  check "MCP: it lists its 23 tools" "$(is "$(grep -o '"name":"[a-z_]*","description"' <<< "$replies[2]" | cut -d'"' -f4 | tr '\n' ' ')" "$names ")" "$(is "$(grep -o '"inputSchema":{"type":"object"' <<< "$replies[2]" | grep -c .)" 23)"
+  names=(screenshot zoom click click_element menu list_elements move_mouse drag scroll type_text press_key do_plan open_app quit_app close_tabs open_url wait click_when ask_user point guide find_files open_file move_files)
+  check "MCP: it lists its 24 tools" "$(is "$(grep -o '"name":"[a-z_]*","description"' <<< "$replies[2]" | cut -d'"' -f4 | tr '\n' ' ')" "$names ")" "$(is "$(grep -o '"inputSchema":{"type":"object"' <<< "$replies[2]" | grep -c .)" 24)"
   check "MCP: ping, also in two pieces" "$(is "$replies[3]" '{"jsonrpc":"2.0","id":3,"result":{}}')" "$(is "$replies[9]" '{"jsonrpc":"2.0","id":8,"result":{}}')"
   check "MCP: errors for an unknown method, a broken line, an unknown tool and missing arguments" "$(has "$replies[4]" '"id":4,"error":{"code":-32601')" \
     "$(has "$replies[5]" '"id":null,"error":{"code":-32700')" "$(has "$replies[6]" 'Unknown tool: no_such_tool"}],"isError":true')" "$(has "$replies[7]" 'x must be a number"}],"isError":true')"

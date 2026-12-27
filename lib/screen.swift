@@ -5,6 +5,8 @@
 //   screen FILE ORDERS     FILE always holds the newest look: a number, the time (seconds since the Mac started), 64 x 40 grey squares, and
 //                   the number again, so that a reader can tell a half-written one. ORDERS is a named pipe. A line in it asks for a picture:
 //                       take PATH WIDTH HEIGHT      (with tabs) PATH is then that picture as a JPEG, and PATH.look its look, written before it
+//                       watch PATH X Y COLOUR       PATH is there the moment that this place (in pixels) has that colour, such as green;
+//                                                   with "change", as soon as it looks different. A new one, or "watch" alone, ends the last
 //                   WIDTH 0: in full size. It ends with the process that started it, and removes FILE.
 //
 // Windows that are hidden from screenshots, such as Offhand's own button, aren't in the feed either.
@@ -32,8 +34,32 @@ func look(_ b: CVPixelBuffer) -> [UInt8] {
   return out
 }
 
+/// The name of a colour, as a person would say it.
+func colourName(_ r: Int, _ g: Int, _ b: Int) -> String {
+  let high = max(r, g, b), low = min(r, g, b), d = high - low
+  if d < 30 || d * 100 < high * 18 { return high > 200 ? "white" : high < 60 ? "black" : "grey" }
+  if high < 50 { return "black" }
+  var hue = high == r ? 60 * Double(g - b) / Double(d) : high == g ? 120 + 60 * Double(b - r) / Double(d) : 240 + 60 * Double(r - g) / Double(d)
+  if hue < 0 { hue += 360 }
+  return hue < 15 || hue >= 340 ? "red" : hue < 42 ? "orange" : hue < 70 ? "yellow" : hue < 170 ? "green" : hue < 255 ? "blue" : hue < 295 ? "purple" : "pink"
+}
+/// 24 dots around a place. The pointer is on the place itself, and a word may be there too, so nearly half of them are enough.
+func dots(_ b: CVPixelBuffer, _ x: Int, _ y: Int) -> [(Int, Int, Int)] {
+  CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+  guard let base = CVPixelBufferGetBaseAddress(b)?.assumingMemoryBound(to: UInt8.self) else { return [] }
+  let w = CVPixelBufferGetWidth(b), h = CVPixelBufferGetHeight(b), row = CVPixelBufferGetBytesPerRow(b)
+  var out: [(Int, Int, Int)] = []
+  for j in -2...2 { for i in -2...2 where i != 0 || j != 0 {
+    let p = base + min(max(y + j * 12, 0), h - 1) * row + min(max(x + i * 20, 0), w - 1) * 4
+    out.append((Int(p[2]), Int(p[1]), Int(p[0])))
+  } }
+  return out
+}
+struct Watch { let path: String, x: Int, y: Int, colour: String, before: [(Int, Int, Int)] }
+
 final class Feed: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
   let queue = DispatchQueue(label: "offhand.screen"), file: UnsafeMutableRawPointer
+  var watching: Watch?
   var number: UInt64 = 0, newest: CVPixelBuffer?, stream: SCStream?
   let colours = CGDisplayCopyColorSpace(CGMainDisplayID())
 
@@ -62,7 +88,19 @@ final class Feed: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendabl
     guard let raw = about?[.status] as? Int, let status = SCFrameStatus(rawValue: raw) else { return }
     if status == .idle, number > 0 { file.storeBytes(of: ProcessInfo.processInfo.systemUptime, toByteOffset: 8, as: Double.self); return }   // nothing has moved: still the newest
     guard status == .complete, let buffer = sample.imageBuffer else { return }
-    newest = buffer; put(look(buffer))
+    newest = buffer; check(buffer); put(look(buffer))
+  }
+  func watch(_ p: [String]) {
+    watching = nil
+    guard p.count == 5, let x = Int(p[2]), let y = Int(p[3]), let newest else { return }
+    watching = Watch(path: p[1], x: x, y: y, colour: p[4], before: dots(newest, x, y)); check(newest)
+  }
+  func check(_ b: CVPixelBuffer) {
+    guard let w = watching else { return }
+    let now = dots(b, w.x, w.y)
+    let n = w.colour == "change" ? zip(w.before, now).filter { max(abs($0.0 - $1.0), abs($0.1 - $1.1), abs($0.2 - $1.2)) > 50 }.count
+                                 : now.filter { colourName($0.0, $0.1, $0.2) == w.colour }.count
+    if n >= 11 { watching = nil; close(open(w.path, O_WRONLY | O_CREAT, 0o600)) }
   }
   /// Lets `body` use the picture where it is, without copying 20 MB for each one. It must be done with it when it returns.
   func seen<T>(_ b: CVPixelBuffer, _ body: (CGImage) -> T?) -> T? {
@@ -115,6 +153,7 @@ final class Feed: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendabl
       var line: UnsafeMutablePointer<CChar>?, size = 0
       while getline(&line, &size, orders) > 0 {
         let p = String(cString: line!).trimmingCharacters(in: .newlines).components(separatedBy: "\t")
+        if p[0] == "watch" { feed.queue.async { feed.watch(p) } }
         if p.count == 4, p[0] == "take", let w = Int(p[2]), let h = Int(p[3]) { feed.queue.async { feed.take(p[1], w, h) } }
       }
     }
