@@ -182,7 +182,7 @@ struct Device {
     apple = Device.words(id, kAudioDevicePropertyModelUID).lowercased().hasSuffix(" 4c")        // the maker's number: Apple
     hears = Device.streams(id, kAudioObjectPropertyScopeInput); plays = Device.streams(id, kAudioObjectPropertyScopeOutput)
   }
-  /// For tests: "7 Rohit's AirPods|wireless hears".
+  /// For tests: "7 Kim's AirPods|wireless hears".
   init(_ line: Substring) {
     let half = line.split(separator: "|"), space = half[0].firstIndex(of: " ")!
     id = AudioObjectID(half[0][..<space])!; name = String(half[0][half[0].index(after: space)...])

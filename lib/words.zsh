@@ -22,7 +22,7 @@ feed_brain() {   # feed_brain FOLDER: the input of Claude's program
   done
 }
 # The screen comes along with a task, so that the AI doesn't have to ask for it first; that took two seconds in every fourth task. Not if the task begins
-# with opening something. It also goes along when talk in the room is taken for a task; Rohit is fine with that (26 December 2026). OFFHAND_FIRST_LOOK=0 switches it off.
+# with opening something. It also goes along when talk in the room is taken for a task. OFFHAND_FIRST_LOOK=0 switches it off.
 # The tools know the picture, too (firstLook in mac-mcp.js), so a click still needs the place to look as it does in there.
 LOOK=""   # the file with the picture for this task, or nothing
 first_look() {   # first_look TASK

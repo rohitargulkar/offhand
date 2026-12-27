@@ -3,7 +3,7 @@
 # The AI sees your screen and uses your mouse and keyboard to do what you ask.
 #
 # The brain is an AI account you already have, used through that company's own CLI:
-#   Claude  -> the `claude` CLI, signed in with your claude.ai account (e.g. a university premium seat)
+#   Claude  -> the `claude` CLI, signed in with your claude.ai account (a paid plan)
 #   ChatGPT -> the `codex` CLI that ships inside the ChatGPT Mac app, signed in with your ChatGPT account
 # No API keys and no extra billing: usage counts against your plan's normal limits.
 # The eyes and hands are lib/mac-mcp.js, a tool server that runs on macOS's built-in JavaScript.
@@ -14,7 +14,9 @@ zmodload zsh/zselect zsh/system zsh/datetime 2>/dev/null
 
 # Use only the plan you're signed in to. Each of these variables would quietly switch the CLIs to an API key,
 # another account or another company's servers, with a bill of its own, although they still say "logged in".
-unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL \
+# Whoever wants to pay by use, with an API key of their own, sets OFFHAND_USE_API_KEY=1. Then ANTHROPIC_API_KEY stays, and nothing else.
+[[ ${OFFHAND_USE_API_KEY:-0} == 1 && -n ${ANTHROPIC_API_KEY:-} ]] && OWN_KEY=1 || { OWN_KEY=0; unset ANTHROPIC_API_KEY; }
+unset ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL \
   CLAUDE_CODE_USE_{BEDROCK,VERTEX,FOUNDRY,MANTLE,ANTHROPIC_AWS,ANTHROPIC_GOOGLE_CLOUD} CODEX_API_KEY CODEX_ACCESS_TOKEN
 unset CLAUDE_CODE_EFFORT_LEVEL   # it would win over the effort that you choose here
 
@@ -23,10 +25,12 @@ unset CLAUDE_CODE_EFFORT_LEVEL   # it would win over the effort that you choose 
 OFFHAND_HOME=${0:A:h}
 LIB=$OFFHAND_HOME/lib
 STATE=${OFFHAND_STATE:-$HOME/.offhand}
-CLAUDE_BIN=${OFFHAND_CLAUDE:-${commands[claude]:-$HOME/.local/bin/claude}}
-CODEX_BIN=${OFFHAND_CODEX:-${commands[codex]:-/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex}}
+first_there() { local p; for p; do [[ -n $p && -x $p && ! -d $p ]] && { REPLY=$p; return; }; done; REPLY=$2; }   # the first program that is there; otherwise the usual place
+first_there "${OFFHAND_CLAUDE:-${commands[claude]}}" {$HOME/.local,/opt/homebrew,/usr/local}/bin/claude; CLAUDE_BIN=${OFFHAND_CLAUDE:-$REPLY}
+first_there "${OFFHAND_CODEX:-${commands[codex]}}" {,$HOME}/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex {$HOME/.local,/opt/homebrew,/usr/local}/bin/codex; CODEX_BIN=${OFFHAND_CODEX:-$REPLY}
 
-brain=${OFFHAND_BRAIN:-claude}   # claude | gpt
+usual_brain() { local b=""; [[ -r $STATE/brain ]] && read -r b < "$STATE/brain"; [[ $b == gpt ]] && print gpt || print claude; }   # see --use
+brain=${OFFHAND_BRAIN:-$(usual_brain)}   # claude | gpt
 source "$LIB/choice.zsh" && source "$LIB/memory.zsh" && source "$LIB/apps.zsh" && source "$LIB/setups.zsh" && source "$LIB/asking.zsh" && source "$LIB/restart.zsh" && source "$LIB/words.zsh" && source "$LIB/commands.zsh" || exit 1
 dry_run=0
 fake_screen=""
@@ -62,6 +66,7 @@ Offhand (local): an AI that sees your screen and uses your mouse and keyboard.
   offhand "task"             run one task, then exit
   offhand --gpt "task"       use ChatGPT (your ChatGPT login) instead of Claude
   offhand --claude "task"    use Claude (your claude.ai login), the default
+  offhand --use gpt          from now on, use ChatGPT without being asked for it (--use claude: Claude again)
   offhand -m MODEL "task"    choose a model: sonnet (the usual), opus or haiku; with --gpt: terra, sol or astra
   offhand --effort high      how hard the AI thinks: low, medium, high, xhigh or max
   offhand --no-bubble      don't show the AI's words beside the round button, only in this window
@@ -73,6 +78,8 @@ Offhand (local): an AI that sees your screen and uses your mouse and keyboard.
   offhand --mic-key on       talk with the 🎤 key too: hold 🎤, talk, let go (off: undo, status: check)
   offhand --no-voice         no listening and no shortcuts in this window
   offhand --doctor           check logins and macOS permissions
+  offhand --version          which version this is
+  offhand --uninstall        take Offhand off this Mac (only if install.sh has put it there)
 
 Stop a running task at any time: slam the mouse into the TOP-LEFT corner of the
 screen, hold Esc for half a second, or press Ctrl+C in this window.
@@ -120,6 +127,7 @@ term_app() {
 
 claude_account() {
   local json
+  (( OWN_KEY )) && { print -r -- "your own API key, billed for each task"; return 0; }
   json=$("$CLAUDE_BIN" auth status 2>/dev/null) || return 1
   [[ $(plutil -extract loggedIn raw -o - - <<<"$json" 2>/dev/null) == true ]] || return 1
   plutil -extract orgName raw -o - - <<<"$json" 2>/dev/null || print -r -- "signed in"
@@ -138,9 +146,9 @@ check_brain() {
     ACCOUNT=$(codex_account) || { say "${c_red}Codex isn't signed in.${c_off} Run this, then choose Sign in with ChatGPT:"; say "  \"$CODEX_BIN\" login"; return 1; }
   else
     [[ -x $CLAUDE_BIN ]] || {
-      say "${c_red}The claude CLI wasn't found.${c_off} Install Claude Code from https://claude.com/claude-code, then start Offhand again."
+      say "${c_red}The claude CLI wasn't found.${c_off} Install Claude Code from https://code.claude.com/docs/en/setup, then start Offhand again."
       say "If you have it somewhere else, set OFFHAND_CLAUDE to its path."
-      [[ -x $CODEX_BIN ]] && say "Or use your ChatGPT account instead: offhand --gpt"
+      [[ -x $CODEX_BIN ]] && say "Or use your ChatGPT account instead: offhand --gpt (from now on: offhand --use gpt)"
       return 1
     }
     ACCOUNT=$(claude_account) || { say "${c_red}The claude CLI isn't signed in.${c_off} Run this and sign in with your claude.ai account:"; say "  $CLAUDE_BIN auth login"; return 1; }
@@ -172,11 +180,37 @@ doctor_ears() {   # hands-free mode: the speech model and the microphone. The fi
   esac
 }
 
+accounts() {   # which AI could be used on this Mac?
+  if [[ ! -x $CLAUDE_BIN ]]; then print claude missing; elif old_claude; then print claude old; elif claude_account > /dev/null; then print claude yes; else print claude no; fi
+  if [[ ! -x $CODEX_BIN ]]; then print gpt missing; elif codex_account > /dev/null; then print gpt yes; else print gpt no; fi
+}
+permissions() {
+  local r=$(/usr/bin/osascript -l JavaScript "$LIB/mac-mcp.js" --check 2>/dev/null)
+  [[ $r == *"screen=yes"* ]] && print screen yes || print screen no
+  [[ $r == *"accessibility=yes"* ]] && print control yes || print control no
+}
+use_always() {   # --use claude|gpt
+  case ${(L)1} in
+    claude) rm -f "$STATE/brain"; say "Offhand uses Claude from now on." ;;
+    gpt|chatgpt|codex) mkdir -p "$STATE" && print gpt > "$STATE/brain" && say "Offhand uses ChatGPT from now on." ;;
+    *) say "Like this: offhand --use claude, or offhand --use gpt. Now it is $(usual_brain)."; return 2 ;;
+  esac
+}
+old_claude() {   # does this version of Claude Code lack something that Offhand needs?
+  local help=$("$CLAUDE_BIN" --help 2>/dev/null) f
+  for f in --restricted --replay-user-messages --effort --strict-mcp-config; do [[ $help == *$f* ]] || return 0; done
+  return 1
+}
+billed_by_use() { [[ $("$CLAUDE_BIN" auth status 2>/dev/null | plutil -extract authMethod raw -o - - 2>/dev/null) == (*[Kk]ey*|*[Cc]onsole*) ]]; }   # not a plan, but an account that pays for each task
+
 doctor() {
   say "${c_bold}Offhand doctor${c_off}"
   local a
   if [[ ! -x $CLAUDE_BIN ]]; then say "  ! Claude: the claude CLI wasn't found"
-  elif a=$(claude_account); then say "  ${c_green}✓${c_off} Claude: signed in · $a"
+  elif a=$(claude_account); then
+    say "  ${c_green}✓${c_off} Claude: signed in · $a"
+    old_claude && say "  ${c_yellow}!${c_off} Claude: this version is too old for Offhand → run: claude update"
+    billed_by_use && say "  ${c_yellow}!${c_off} Claude: this sign-in pays for each task, it isn't a plan like Pro or Max. Every task costs money."
   else say "  ${c_yellow}!${c_off} Claude: not signed in → run: $CLAUDE_BIN auth login"; fi
   if [[ ! -x $CODEX_BIN ]]; then say "  ! ChatGPT: the Codex CLI wasn't found (it ships inside the ChatGPT Mac app)"
   elif a=$(codex_account); then say "  ${c_green}✓${c_off} ChatGPT: $a"
@@ -623,7 +657,7 @@ start_afresh() {   # a long conversation: begin a new one that knows everything 
   SESSION_ID="" SIZE=0
 }
 FRESH_WHY=""   # why the next conversation is a new one, if not because of its length
-# Hands-free mode is on from the start (Rohit, 26 December 2026). Only in a window that listens at all, and only in one at a time: two would both do what you say.
+# Hands-free mode is on from the start, unless you have said otherwise. Only in a window that listens at all, and only in one at a time: two would both do what you say.
 starts_listening() { (( voice )) && [[ ${OFFHAND_HANDS_FREE:-1} != 0 && ! -e $STATE/starts-quiet ]] && print 1 || print 0; }
 listen_now() {
   (( voice )) || return 0
@@ -1541,6 +1575,11 @@ main() {
     case $1 in
       --gpt|--chatgpt|--codex) brain=gpt ;;
       --claude) brain=claude ;;
+      --use) use_always "${2:-}"; exit $? ;;
+      --accounts) accounts; exit 0 ;;         # these two are for install.sh
+      --permissions) permissions; exit 0 ;;
+      --version) say "Offhand ${$(which_version):-(unknown version)}"; exit 0 ;;
+      --uninstall) [[ -f $OFFHAND_HOME/uninstall.sh && ! -e $OFFHAND_HOME/.git ]] || { say "This Offhand wasn't put here by install.sh, so there is nothing to undo. It is in the folder $OFFHAND_HOME."; exit 1; }; exec /bin/zsh "$OFFHAND_HOME/uninstall.sh" ;;
       -m|--model) [[ -n ${2:-} ]] || { say "--model needs a value"; exit 2; }; want_model=$2; shift ;;
       --effort) [[ -n ${2:-} ]] || { say "--effort needs a value"; exit 2; }; want_effort=$2; shift ;;
       --doctor) doctor; exit $? ;;
