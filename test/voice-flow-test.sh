@@ -193,6 +193,30 @@ slot() { while (( ${(M)#${(v)jobstates}:#running*} >= 3 )); do sleep 0.05; done;
 INTERRUPTED='(I interrupted you to say this.)' STOPPED='(I had stopped you. The stop is over now, and this is my next message.)'
 ANSWER='(This is my spoken answer to the question you just asked in the dialog. The dialog is closed now.)'
 
+thinking_part() (   # while you pause, the AI already thinks about what you have said
+  started() { within 10 'shows /quit && RUN=($D/state/run.*) && [[ -n $RUN ]]' || print "FAIL  the window didn't start"; RUN=$RUN[1]; }
+  INSTANT=1 open_window thinking --no-bubble --no-voice   # with the instant commands: they never go to the AI
+  waiting() { pgrep -f "$T/brain .*$RUN/warm.*stream-json" > /dev/null; }
+  speak() { print -r -- '🎤 “so then I' > "$RUN/sign"; within 4 waiting; }
+  pauses() { print -rn -- "$1" > "$RUN/early.tmp" && mv "$RUN/early.tmp" "$RUN/early"; }
+  sends() { says "$1"; rm -f "$RUN/early" "$RUN/sign"; }   # in this order, as lib/listen.js does it
+  speak; pauses "look at the news"; check "in the pause, the AI gets your words" 3 '[[ $(last_task) == "look at the news" ]]'
+  sleep 0.6; check "but its tools have to wait, and nothing is shown" 1 '[[ -s $RUN/unsure && ! -e $RUN/sure ]] && ! shows "All done." && free'
+  sends "look at the news"; check "once you have finished, the same one goes on" 5 'shows "All done." && free && (( $(tasks) == 1 )) && [[ ! -e $RUN/unsure && -s $RUN/sure ]]'
+  check "and what counts as asked for is what you said" 2 '[[ $(<"$RUN/asked") == "look at the news" ]]'
+  speak; pauses "delete the note"; within 3 '(( $(tasks) == 2 ))'; first=$(tail -n 1 "$D/brains"); rm -f "$RUN/early"
+  check "if you go on speaking, that one is ended" 4 '! kill -0 $first'
+  within 4 waiting; pauses "delete the note about the trip"; check "and the next one gets everything" 4 '[[ $(last_task) == "(You may have got the beginning of this message before. This is all of it.) delete the note about the trip" ]]'
+  sends "delete the note about the trip"; check "and does it once" 5 'free && (( $(tasks) == 3 )) && [[ $(<"$RUN/asked") == "delete the note about the trip" ]]'
+  speak; pauses "look at the weather"; within 3 '(( $(tasks) == 4 ))'; sends "look at the weather in Boston"
+  check "if other words are sent than expected, those count" 6 '[[ $(last_task) == *"look at the weather in Boston" ]] && free && (( $(tasks) == 5 ))'
+  for line in "scroll down" "never open my bank" "set up for calc" "stop" "effort high"; do speak; pauses "$line"; sleep 0.3; rm -f "$RUN/early"; done
+  check "what Offhand does by itself never gets there" 1 '(( $(tasks) == 5 ))'
+  speak; pauses "count my tabs"; within 3 '(( $(tasks) == 6 ))'; last=$(tail -n 1 "$D/brains"); print -r -- "$(( ${$(/usr/bin/perl -MTime::HiRes=time -e 'printf "%d", time * 1000')} )) Esc held down" > "$RUN/halted"
+  check "a stop in the pause ends it" 3 '! kill -0 $last'; sleep 3.2
+  speak; pauses "read my mail"; within 3 '(( $(tasks) == 7 ))'; last=$(tail -n 1 "$D/brains"); types "/quit"; check "closing Offhand ends it" 5 'gone $WINDOW && ! kill -0 $last && ! pgrep -f "$D/state" > /dev/null'
+)
+
 spoken_part() (
   export ANTHROPIC_API_KEY=made-up ANTHROPIC_BASE_URL=http://127.0.0.1:9 CLAUDE_CODE_USE_BEDROCK=1 CODEX_API_KEY=made-up
   open_window spoken --no-bubble
@@ -521,11 +545,12 @@ EOE
     print "RIFF", pack("V", 36 + length $s), "WAVEfmt ", pack("VvvVVvv", 16, 1, 1, 16000, 32000, 2, 16), "data", pack("V", length $s), $s' > "$D/noise.wav"
   "$T/real ears" --check > /dev/null            # compiles it
   open_window listening --hands-free
-  check "a prompt with a short thinking pause arrives in one piece" 12 '[[ $(last_task) == (#i)"open the calculator"*"and add 12 and 30." ]] && (( $(tasks) == 1 ))'
-  check "the next one belongs to the same conversation" 10 '[[ $(last_task) == (#i)*"wait for me." ]] && (( $(tasks) == 2 )) && grep -q -- --resume "$D/args"'
+  check "a prompt with a short thinking pause arrives in one piece" 12 '[[ $(last_task) == (#i)"open the calculator"*"and add 12 and 30." ]] && (( $(tasks) == 2 ))'
+  check "the AI had only thought about its beginning, and that one was ended" 3 '[[ $(head -n 1 "$D/tasks") == (#i)"open the calculator." ]] && ! kill -0 $(head -n 1 "$D/brains") 2>/dev/null && (( $(grep -cF "🎤" "$D/out") == 1 ))'
+  check "the next one belongs to the same conversation" 10 '[[ $(last_task) == (#i)*"wait for me." ]] && (( $(tasks) == 3 )) && grep -q -- --resume "$D/args"'
   check "what is said during the task doesn't interrupt it" 10 'heard "sign: .*next: “Then read the news.”" && ! free'
   check "\"stop\" stops it" 8 'shows "Stopping: you said" && free'
-  check "noise and silence send nothing, and what was waiting is gone" 15 '(( $(tasks) == 3 ))'
+  check "noise and silence send nothing, and what was waiting is gone" 15 '(( $(tasks) == 4 ))'
   check "after that, it goes on listening" 3 '[[ $(last_task) == "$STOPPED"*"hat is the weather today?" ]]'
   within 6 free; box press; check "Cmd+Comma switches it off, and its process is gone" 5 'heard "the microphone is off" && ! pgrep -f "compiled/ears.*$D/" > /dev/null'
   exec 3>&-; within 6 'gone $WINDOW'
@@ -548,7 +573,7 @@ early_part() (   # the AI's program starts when you begin to speak, and waits fo
   types ""; says "stop"; within 6 free; speak; within 3 waiting; types "/quit"; check "closing Offhand ends one that is still waiting" 5 'gone $WINDOW && ! waiting && ! pgrep -f "$D/state" > /dev/null'
 )
 
-parts=(early spoken talking stopping just_before button_stop asking listens restart limits afresh questions quick hands_free listening ends typed piped one_task two_windows leaving) expected=159
+parts=(early thinking spoken talking stopping just_before button_stop asking listens restart limits afresh questions quick hands_free listening ends typed piped one_task two_windows leaving) expected=170
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   slot; [[ $part == leaving ]] && wait   # that part starts up to 3 windows by itself

@@ -9,7 +9,7 @@ CAME_BACK=0 WHY_BACK=""           # was this window just restarted? why?
 VERSION="" VERSION_LOG="" VERSION_SEEN=0 VERSION_AT=0 QUIET_SINCE=0
 GIT=/Library/Developer/CommandLineTools/usr/bin/git   # never /usr/bin/git: without Apple's tools, that opens a window that offers to install them
 KEPT=(brain SESSION_ID SESSION_BRAIN SESSION_MODEL NOW_MODEL NOW_EFFORT MODEL_BY EFFORT_BY SET_MODEL SET_EFFORT SIZE TALK NOTE QUICK AFRESH NOTES NOTES_OF BEFORE BEFORE_AT
-  TASKS STEPS PICTURES SINCE LAST PAUSED LONG LAST_LOCK)
+  TASKS STEPS PICTURES SINCE LAST PAUSED LONG LAST_LOCK HALF)
 
 which_version() {   # what is installed now; empty if nobody can tell
   if [[ -n ${OFFHAND_VERSION_FILE:-} ]]; then cat "$OFFHAND_VERSION_FILE" 2>/dev/null   # for tests
@@ -33,7 +33,7 @@ time_to_update() {   # called all the time while nothing runs
   [[ -n $VERSION ]] && (( SECONDS - VERSION_AT >= ${OFFHAND_VERSION_EVERY:-5} )) || return 1
   VERSION_AT=$SECONDS
   [[ $(written_at "$VERSION_LOG") != "$VERSION_SEEN" ]] || return 1
-  you_are_speaking || [[ -e $STATE/listening || -s $RUN/speaking || -s $RUN/voice-task || -s $RUN/question ]] && return 1
+  you_are_speaking || [[ -e $STATE/listening || -s $RUN/speaking || -s $RUN/early || -s $RUN/voice-task || -s $RUN/question ]] && return 1
   local now=$(which_version)
   VERSION_SEEN=$(written_at "$VERSION_LOG")
   [[ -n $now && $now != "$VERSION" ]] || return 1
@@ -54,7 +54,7 @@ do_restart() {   # do_restart WHY: only comes back if it can't
   local file talk=0 pid i
   sound_version || { say "${c_yellow}The version in Offhand's folder has an error, so this window stays as it is.${c_off}"; return 1; }
   if [[ -z $fake_screen ]]; then   # parts that have to be compiled first: while this window still works
-    for i in elements button ears; do [[ -x $LIB/$i ]] && OFFHAND_STATE=$STATE "$LIB/$i" --prepare < /dev/null > /dev/null 2>&1; done
+    for i in elements screen button ears; do [[ -x $LIB/$i ]] && OFFHAND_STATE=$STATE "$LIB/$i" --prepare < /dev/null > /dev/null 2>&1; done
   fi
   [[ -e $RUN/ears ]] && talk=1
   file=$(umask 077; mktemp "$STATE/restart.XXXXXX") || return 1

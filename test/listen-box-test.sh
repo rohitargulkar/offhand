@@ -179,9 +179,11 @@ hands_free_part() (
   do_ press; check "Cmd+Comma switches hands-free conversation on, without the box" '(( $(seen "hands-free: listening") == 1 && $(seen opened) == 0 )) && told "^start --pause 1.5 --level 5$" && (( $(seen "sign: .*Listening") == 1 ))'
   do_ release; hears words "open the calc"; check "the sign shows the words as you speak" '(( $(seen "sign: .*“open the calc”") == 1 )) && [[ ! -e $R/voice-task ]]'
   check "the launcher can read them already" '[[ "$(<"$R/speaking")" == "free open the calc" ]]'
+  hears early "Open the calculator."; check "half a pause lets the AI think about them, but sends nothing" '[[ "$(<"$R/early")" == "Open the calculator." && ! -e $R/voice-task ]]'
+  hears words "open the calculator and"; check "going on takes that back" '[[ ! -e $R/early ]]'; hears early "Open the calculator."
   hears prompt "Open the calculator."; check "a pause sends them, and the AI's tools aren't held up" '[[ "$(<"$R/voice-task")" == "Open the calculator." && ! -e $D/listening ]]'
   rm -f "$R/voice-task"; print $launcher > "$R/busy"; check "during a task the sign says that the AI is thinking" 'told "^working on$" && (( $(seen "sign: .*Thinking") >= 1 ))'
-  check "and no longer once they are sent" '[[ ! -e $R/speaking ]]'; hears words "something else"; check "nor during a task" '(( $(seen "sign: .*something else") == 1 )) && [[ ! -e $R/speaking ]]'
+  check "and no longer once they are sent" '[[ ! -e $R/speaking && ! -e $R/early ]]'; hears words "something else"; check "nor during a task" '(( $(seen "sign: .*something else") == 1 )) && [[ ! -e $R/speaking ]]'
   print "2026-01-01T00:00:00Z DO  click at (1, 2)" >> "$R/actions.log"; check "and when it acts" '(( $(seen "sign: .*Acting") >= 1 ))'
   hears prompt "Add two and three."; hears prompt "Then read it to me." 0.4
   check "what you say during a task waits for the end of it" '[[ ! -e $R/voice-task ]] && (( $(seen "sign: .*next: “Add two and three. Then read it to me.”") >= 1 ))'
@@ -360,7 +362,7 @@ in_use_part() (   # another app, such as a call, uses the microphone when hands-
   leave in_use
 )
 
-parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off question stop_listening hands_free_stop press task two_windows unclear in_use fresh beside) expected=162
+parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free hands_free_off question stop_listening hands_free_stop press task two_windows unclear in_use fresh beside) expected=164
 slow_parts=(late_0 late_2 late_5 late_10 no_answer stuck)   # one after the other, these would take minutes
 for part in $wanted; do (( ${parts[(Ie)$part]} || ${slow_parts[(Ie)$part]} )) || { print -u2 "listen-box-test: there is no part $part. There are: $parts $slow_parts"; exit 2; }; done
 (( $#wanted )) && { parts=(${parts:*wanted}) slow_parts=(${slow_parts:*wanted}) expected=0; }

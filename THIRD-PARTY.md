@@ -111,3 +111,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## DeskDive, https://github.com/lymvista/DeskDive (MIT or Apache License 2.0), read on 26 December 2026
+
+One idea comes from there, with code of our own: keeping a feed of the screen open, so that the newest picture is always at hand (`lib/screen.swift`).

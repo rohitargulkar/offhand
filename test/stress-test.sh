@@ -4,6 +4,7 @@
 #   stress-test.sh [PART...]     all parts by default; their names are at the end of this file
 emulate -R zsh
 here=${0:A:h}
+eval "$(sed -n '/^ears_here() {/,/^}/p' "$here/voice-flow-test.sh")"   # it is in the middle of the parts that are left out below
 eval "$(sed -e '/^spoken_part() (/,/^# A stand-in for lib\/ears/d' -e '/^hands_free_part() (/,$d' -e "s|^F=.*|F=${(q)here:h}|" "$here/voice-flow-test.sh")"
 [[ -n $T ]] && disarmed "$A/lib/listen.js" || { print -u2 "stress-test: voice-flow-test.sh has changed, so nothing was started"; exit 2; }
 export OFFHAND_EARS=$T/ears
