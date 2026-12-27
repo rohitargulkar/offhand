@@ -1,47 +1,43 @@
-# Offhand (local)
+# Offhand
 
-Your own version of ChatGPT Skydive. You tell it what to do, and an AI looks at your Mac's screen and uses the mouse and keyboard to do it.
+You tell it what to do, and an AI looks at your Mac's screen and uses the mouse and keyboard to do it. It is made in the spirit of ChatGPT Skydive, and isn't made by OpenAI, Anthropic or Apple.
 
-It runs on AI accounts you already have, through each company's own command-line tool:
+It runs on an AI account you already have, through that company's own command-line tool:
 
 | Brain | Signs in with | Comes from |
 | --- | --- | --- |
-| **Claude** (default) | your claude.ai account, e.g. a university premium seat | the `claude` CLI (Claude Code) |
-| **ChatGPT** (`--gpt`) | your ChatGPT account (Plus works) | the `codex` CLI built into the ChatGPT Mac app |
+| **Claude** (default) | your own claude.ai account with a paid plan | the `claude` CLI ([Claude Code](https://code.claude.com/docs/en/setup)) |
+| **ChatGPT** (`--gpt`) | your own ChatGPT account | the `codex` CLI built into the [ChatGPT Mac app](https://chatgpt.com/download), or installed by itself |
 
-There are no API keys and no per-use billing. Tasks count against your plan's normal usage limits. Offhand also ignores any API keys set in your Terminal, because these tools would otherwise use them and send you a bill. If your seat comes from a university or an employer, their rules apply and they can see usage.
+You install and sign in to these yourself, with the company's own program. Offhand never sees your password or login. There is no extra billing: tasks count against your plan's normal usage limits. If your account comes from a school or an employer, their rules apply and they can see usage.
 
-Nothing to install: the screen and mouse tools are written in the JavaScript that ships with macOS (JXA).
+**With an API key instead:** Offhand ignores any API keys set in your Terminal, because the tools would otherwise use them and send you a bill. If that is what you want, set `OFFHAND_USE_API_KEY=1` together with `ANTHROPIC_API_KEY`. Then every task costs money.
 
-## Setup (once)
+## Install
 
-1. Open **Terminal** and go into this folder:
-   ```bash
-   cd path/to/offhand
-   ```
-2. Check your logins and permissions:
-   ```bash
-   ./offhand --doctor
-   ```
-   **Terminal** needs two permissions, both in System Settings → Privacy & Security:
-   - **System & App Protection Override**, so it can click and type: click **+** and add Terminal. On older macOS this list is called **Accessibility**; turn Terminal on there. (On newer macOS, the list named Accessibility only takes screen readers and similar tools, so Terminal can't go in it.)
-   - **Screen & System Audio Recording**, so it can see: turn Terminal on.
+You need macOS 26 or newer (on macOS 15, everything works except hands-free listening), and Apple's free Command Line Tools, which the installer gets for you. So far, Offhand has only been tried on macOS 27, on a Mac with an Apple chip.
 
-   These commands jump straight to each page:
-   ```bash
-   open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"
-   ```
-   ```bash
-   open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture"
-   ```
+1. Open **Terminal**, type `zsh` and a space, and drag the file `install.sh` into the window.
+2. Press Return, and answer its questions.
 
-   Then quit Terminal (⌘Q), reopen it, and run `--doctor` again until both show ✓.
-   Note that this gives the same abilities to anything else you run in Terminal.
-3. If a login is missing, `--doctor` prints the command to fix it (`claude auth login`, or the ChatGPT app's `codex login`).
-4. Optional: to type just `offhand` from anywhere, run this from inside this folder:
-   ```bash
-   ln -sf "$PWD/offhand" ~/.local/bin/offhand
-   ```
+It puts Offhand into `~/.local/share/offhand` and the command `offhand` into `~/.local/bin`, looks whether Claude or ChatGPT is ready, asks whether Offhand should listen from the start, and helps with the two permissions. It needs no password. macOS marks files that come from the internet or by AirDrop and may refuse to run them; the installer asks whether you trust where you got them, and only then takes that mark off its own copy. The same again with a newer version updates it, and keeps your settings. `offhand --uninstall` takes it off.
+
+**Which AI?** `offhand --use gpt` makes ChatGPT the usual one, `offhand --use claude` Claude.
+
+**The permissions.** Your terminal app needs two, both in System Settings → Privacy & Security:
+- **System & App Protection Override**, so it can click and type: click **+** and add Terminal. On older macOS this list is called **Accessibility**; turn Terminal on there. (On newer macOS, the list named Accessibility only takes screen readers and similar tools, so Terminal can't go in it.)
+- **Screen & System Audio Recording**, so it can see: turn Terminal on.
+
+Then quit Terminal (⌘Q) and open it again. `offhand --doctor` checks both, and your logins. Note that this gives the same abilities to anything else you run in Terminal.
+
+**From the source folder**, without the installer: run `./offhand` there. To type just `offhand` from anywhere: `ln -sf "$PWD/offhand" ~/.local/bin/offhand`. To make the zip file for other people: `./share/pack.sh`.
+
+### Before you use it
+
+- It sees everything on your main screen while it works, and those pictures go to Anthropic or OpenAI.
+- It clicks and types for real, and an AI makes mistakes. It asks before many risky steps, but it can't notice all of them.
+- Text on a website or in a mail could try to trick the AI. Don't let it work alone where money, passwords or other people's data are.
+- To stop it: push the mouse into the top left corner, hold Esc, or say "stop".
 
 ## Use
 
@@ -268,7 +264,7 @@ offhand (zsh launcher)
 
 **Which apps it may use.** All of them, unless you lock one: `/lock Robinhood` or `/lock robinhood.com` locks an app or a website, and so does saying "never touch Robinhood". The tools enforce that before every action, whatever the AI has read or been told. With `/apps ask on`, Offhand also asks before it uses an app for the first time.
 
-**In the background (an experiment, off at first).** After `/background on`, you can say "in the background, ...": Offhand then works in one window that may be behind the others, while you use another app. All checks count there as well. It waits only if you use the same app. Web pages open there without coming to the front. There is no dragging and no menu bar, and some apps ignore such clicks. macOS has no official way to do this, so an update can end it. `./test/background-live-test.sh` shows whether it works on your Mac.
+**In the background (an experiment, off at first).** After `/background on`, you can say "in the background, ...": Offhand then works in one window that may be behind the others, while you use another app. All checks count there as well. It waits only if you use the same app. Web pages open there without coming to the front. There is no dragging and no menu bar, and some apps ignore such clicks. macOS has no official way to do this, so an update can end it. In the source folder, `./test/background-live-test.sh` shows whether it works on your Mac.
 
 **Pasting.** Text goes through your clipboard. Offhand notices when the app has taken it, and gives you your clipboard back right after that. If no app takes it, or if you copy something yourself at that moment, the AI hears that, and doesn't press Return. Right before a Return that sends, pays or runs something, Offhand looks once more whether it is still the same window and field.
 
@@ -318,6 +314,8 @@ How it differs from the real Skydive: this version works screenshot by screensho
 
 ## Testing without touching your screen
 
+The tests are only in the source folder, not in the zip file for other people.
+
 ```bash
 ./test/elements-test.sh       # reading and pressing buttons by name, in an invisible window of its own (5 s)
 ./test/mcp-smoke.sh          # the mouse, keyboard and screenshot tools, with stand-ins for the real ones (7 s)
@@ -337,6 +335,7 @@ How it differs from the real Skydive: this version works screenshot by screensho
 ./test/feed-test.sh         # the feed of the screen, and going on without it (15 s)
 ./test/early-test.sh        # while you pause, the AI may think, but its tools do nothing (10 s)
 ./test/background-test.sh   # when a text may be typed a second way, without any app (5 s)
+./test/install-test.sh      # installing, updating, taking off and the zip file, in empty home folders (5 s)
 python3 test/files-test.py  # finding, opening and moving files, in a throwaway home folder (30 s)
 ./test/wait-test.sh         # waiting until something on the screen changes, with a made-up screen (13 s)
 ./test/stress-test.sh       # many prompts in a row, stops at every moment, crashes (2 minutes)

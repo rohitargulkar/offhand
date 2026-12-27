@@ -2,7 +2,7 @@
 #
 # The window stays, and so does everything that you have said: the program replaces itself with the newest version, and gets the conversation, your
 # settings and the counters in a file that only you can read and that is gone a moment later. Hands-free mode is on again if it was on.
-# A new version is a new commit in Offhand's own folder. It is taken over when nothing is going on: no task, no question, and you aren't talking or typing.
+# A new version is a new commit in Offhand's own folder, or another number in its file VERSION if install.sh has put it there. It is taken over when nothing is going on: no task, no question, and you aren't talking or typing.
 
 typeset -a START_ARGS=()          # the options that this window was started with
 CAME_BACK=0 WHY_BACK=""           # was this window just restarted? why?
@@ -13,12 +13,15 @@ KEPT=(brain SESSION_ID SESSION_BRAIN SESSION_MODEL NOW_MODEL NOW_EFFORT MODEL_BY
 
 which_version() {   # what is installed now; empty if nobody can tell
   if [[ -n ${OFFHAND_VERSION_FILE:-} ]]; then cat "$OFFHAND_VERSION_FILE" 2>/dev/null   # for tests
-  elif [[ -e $OFFHAND_HOME/.git && -x $GIT ]]; then $GIT -C "$OFFHAND_HOME" rev-parse HEAD 2>/dev/null; fi
+  elif [[ -e $OFFHAND_HOME/.git ]]; then [[ -x $GIT ]] && $GIT -C "$OFFHAND_HOME" rev-parse HEAD 2>/dev/null
+  else cat "$OFFHAND_HOME/VERSION" 2>/dev/null; fi
 }
 watch_version() {   # at the start: remember it
   VERSION=$(which_version)
   [[ -n $VERSION ]] || return 0
-  VERSION_LOG=${OFFHAND_VERSION_FILE:-$($GIT -C "$OFFHAND_HOME" rev-parse --absolute-git-dir 2>/dev/null)/logs/HEAD}
+  if [[ -n ${OFFHAND_VERSION_FILE:-} ]]; then VERSION_LOG=$OFFHAND_VERSION_FILE
+  elif [[ -e $OFFHAND_HOME/.git ]]; then VERSION_LOG=$($GIT -C "$OFFHAND_HOME" rev-parse --absolute-git-dir 2>/dev/null)/logs/HEAD
+  else VERSION_LOG=$OFFHAND_HOME/VERSION; fi
   VERSION_SEEN=$(written_at "$VERSION_LOG")
 }
 sound_version() {   # can the shell read all of it? Otherwise this window rather stays as it is

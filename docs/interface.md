@@ -1,6 +1,6 @@
 # How the hand and the bubble look
 
-Rohit approved the design on 26 December 2026, as a picture with six examples and a kit made by Codex. The code is in `lib/button.swift`. If something here and the picture disagree, the picture is right.
+The design was approved on 26 December 2026, as a picture with six examples and a kit made by Codex. The code is in `lib/button.swift`. If something here and the picture disagree, the picture is right.
 
 ## The hand
 
