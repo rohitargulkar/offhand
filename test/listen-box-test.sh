@@ -81,6 +81,9 @@ print closed
 EOE
 chmod +x "$T/ears"
 
+# And one that is gone the moment it has said that no sound comes, like the real one when the MacBook is closed.
+print -r -- $'#!/bin/zsh\nprint ready; sleep 0.4; print "problem\tNo sound comes from the microphone. Check it."; print closed; exit 1' > "$T/ears-gone"; chmod +x "$T/ears-gone"
+
 seen() { local n=$(grep -cE -- "$1" "$D/log" 2>/dev/null); print ${n:-0}; }   # how often the log says this
 told() { grep -qE -- "$1" "$D/told" 2>/dev/null; }
 hears() { print -r -- "$1"$'\t'"$2" > "$D/hears.tmp" && mv -f "$D/hears.tmp" "$D/hears"; within 2 '[[ ! -e $D/hears ]]'; sleep ${3:-0.1}; }
@@ -203,6 +206,14 @@ hands_free_part() (
   check "if the task can take words, they go there at once" '[[ "$(<"$R/words")" == "Add two and three."* && ! -e $R/voice-task ]]'; rm -f "$R/words"
   print -r -- $'check\t\nCan I run it?' > "$R/question"; hears prompt "Not into the task."; sleep 0.4; check "but while it asks you something, your words are the answer" '[[ ! -e $R/words && "$(<"$R/voice-task")" == "Not into the task." ]]'; rm -f "$R/question" "$R/voice-task" "$R/takes-words"
   leave hands_free; check "the microphone goes off when Offhand does" 'told "^(quit|end of input)$" && ! pgrep -P 1 -f "${T#/private}/ears" > /dev/null'
+)
+ears_gone_part() (   # 27 December 2026: whenever the MacBook was closed, the listener died without a word, because it wrote to ears that had just ended
+  export OFFHAND_LID=$T/lid2; print closed > "$OFFHAND_LID"; ears=$T/ears-gone; local n m i   # it happens by chance, about once in ten times, so: often
+  box pipe; do_ "pipe?"; check "the listener ignores the signal that ended it" '(( $(seen "PIPE is ignored: true") == 1 ))'; leave pipe
+  for n in 1 2 3; do for m in 1 2 3 4; do ( box gone$n$m; me=$(pgrep -f "listen.js.* $R " | head -1)
+    for i in 1 2 3 4; do do_ "talk on"; within 4 '(( $(seen "hands-free: off, the MacBook is closed") == '$i' )) || ! kill -0 '$me; within 3 '(( $(seen "hands-free: the microphone is off") == '$i' )) || ! kill -0 '$me; done
+    kill -0 $me 2>/dev/null && (( $(seen "hands-free: off, the MacBook is closed") == 4 )) && print alive >> "$T/alive"; kill $launcher 2>/dev/null ) & done; wait; done
+  check "ears that are gone the moment they say that there is no sound never take the listener along" '(( $(grep -c alive "$T/alive") == 12 ))'
 )
 lid_part() (   # a closed MacBook has no microphone (26 December 2026: "this is what happened")
   ears=$T/ears; export OFFHAND_LID=$T/lid.lid; box lid; print closed > "$T/lid.lid"
@@ -372,7 +383,7 @@ in_use_part() (   # another app, such as a call, uses the microphone when hands-
   leave in_use
 )
 
-parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free lid hands_free_off question stop_listening hands_free_stop press task two_windows unclear in_use fresh beside) expected=172
+parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free lid ears_gone hands_free_off question stop_listening hands_free_stop press task two_windows unclear in_use fresh beside) expected=175
 slow_parts=(late_0 late_2 late_5 late_10 no_answer stuck)   # one after the other, these would take minutes
 for part in $wanted; do (( ${parts[(Ie)$part]} || ${slow_parts[(Ie)$part]} )) || { print -u2 "listen-box-test: there is no part $part. There are: $parts $slow_parts"; exit 2; }; done
 (( $#wanted )) && { parts=(${parts:*wanted}) slow_parts=(${slow_parts:*wanted}) expected=0; }

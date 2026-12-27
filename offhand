@@ -515,20 +515,30 @@ check_button() {   # start it again if it has crashed: everything Offhand says a
 start_listener() {   # waits for the shortcut or the 🎤 key and shows the listening box; ends when Offhand does
   (( voice )) || return 0
   [[ -z $LISTENER_SINCE || $LISTENER_SINCE == 0 ]] && { OFFHAND_STATE=$STATE "$LIB/ears" --prepare < /dev/null > /dev/null 2>&1 &! }   # compiled before you need it
-  ( trap '' INT HUP; exec /usr/bin/osascript -l JavaScript "$LIB/listen.js" "$RUN" $$ "$STATE/listener" ) \
+  ( trap '' INT HUP PIPE; exec /usr/bin/osascript -l JavaScript "$LIB/listen.js" "$RUN" $$ "$STATE/listener" ) \
     < /dev/null > /dev/null 2>> "$STATE/listen.log" &
-  LISTENER=$! LISTENER_SINCE=$SECONDS
+  LISTENER=$! LISTENER_SINCE=$SECONDS LISTENER_AGAIN=0
 }
 
+LISTENER_AGAIN=0 LISTENED=0   # when to try again after several crashes, and whether hands-free mode was on
 check_listener() {   # start it again if it has crashed: without it, the keys and the emergency stop for hands-free are gone
   check_button
+  if (( LISTENER_AGAIN && SECONDS >= LISTENER_AGAIN )) && [[ -z $LISTENER ]]; then
+    start_listener; (( LISTENED )) && print "talk on" > "$RUN/listen.request"; return 0
+  fi
   [[ -n $LISTENER ]] && ! kill -0 $LISTENER 2>/dev/null || return 0
+  local code; wait $LISTENER 2>/dev/null; code=$?
+  print -r -- "$(/bin/date -u +%Y-%m-%dT%H:%M:%S.000Z) the listener ended by itself, with code $code" >> "$STATE/listen.log"   # more than 128: by the signal code - 128
   LISTENER=""
   local listened=0; [[ -e $RUN/ears ]] && listened=1   # this file is there as long as hands-free mode is on
   rm -f "$RUN/ears" "$RUN/sign" "$RUN/hands-free" "$RUN/speaking" "$RUN/early"      # what the old one said is no longer true; its microphone goes off when it is gone
   (( SECONDS - LISTENER_SINCE > 60 )) && LISTENER_CRASHES=0
   if (( ++LISTENER_CRASHES <= 3 )); then start_listener; (( listened )) && print "talk on" > "$RUN/listen.request"   # but not over and over
-  else say "${c_yellow}Listening stopped working in this window.${c_off} You can still type. Restarting Offhand may help; the log is $STATE/listen.log"
+  else
+    LISTENER_AGAIN=$(( SECONDS + ${OFFHAND_LISTEN_AGAIN:-60} )); (( listened )) && LISTENED=1   # not for good: perhaps the MacBook is only closed
+    (( LISTENER_CRASHES == 4 )) || return 0
+    LISTENED=$listened
+    say "${c_yellow}Listening has stopped working in this window.${c_off} Offhand tries again once a minute. You can still type. The log is $STATE/listen.log"
     [[ -s $STATE/mic ]] && say "${c_yellow}The microphone may still be on.${c_off} If you see the orange dot at the top of the screen, press Esc or the Dictation key."
   fi
 }

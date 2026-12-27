@@ -2569,6 +2569,8 @@ old_stop_part() (   # 26 December: "stop", then "continue", and it stopped again
   check "a stop from before the task doesn't stop the next one" "$(has "$(logged)" "DRY click at (50, 50)")" "$(sed -n 2p "$D/replies" | grep -o 'EMERGENCY STOP')"
   print -rn -- "Esc held down" > "$R/STOP"; call click '{"x":60,"y":60}' >&3; within 12 '(( $(wc -l < "$D/replies") == 3 ))'
   check "but a new one does" "$(has "$(tail -n 1 "$D/replies")" 'EMERGENCY STOP (Esc held down)')"
+  kill -PIPE $pid; sleep 0.2; print -r -- '{"jsonrpc":"2.0","id":9,"method":"ping"}' >&3; within 12 '(( $(wc -l < "$D/replies") == 4 ))'
+  check "a helper that has just ended doesn't take the server along" "$(kill -0 $pid 2>&1)" "$(is "$(tail -n 1 "$D/replies")" '{"jsonrpc":"2.0","id":9,"result":{}}')"
   exec 3>&-; wait $pid 2>/dev/null; true
 )
 watching_part() (   # the real watcher, with a stand-in for the launcher
