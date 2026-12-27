@@ -43,7 +43,7 @@ func reading(_ app: NSApplication) -> Never {
   chat.append(block(780, 110, [say("ok", 790, 110, 20)]))                                          // short, on the right edge of the left chat
   chat += [bullet("milk", 140), bullet("bread", 160)]
   chat.append(part("AXTable", 260, 200, 500, 60, [row1, row2, part("AXColumn", 260, 200, 200, 60, [say("Milk", 260, 200)])]))
-  chat += [part("AXButton", 260, 300, 100, 24, [say("Allow once", 260, 300)]), part("AXButton", 380, 300, 24, 24, label: "Copy"), part("AXCheckBox", 260, 330, 20, 20, title: "Call Kim", value: 1)]
+  chat += [part("AXButton", 260, 300, 100, 24, [say("Allow once", 260, 300)]), part("AXButton", 380, 300, 24, 24, label: "Copy"), block(260, 330, [part("AXCheckBox", 260, 330, 20, 20, title: "Call Kim", value: 1), say(" Call Kim", 285, 330)])]
   chat.append(part("AXTextField", 260, 360, 200, 24, value: "hunter2", label: "Password", sub: "AXSecureTextField"))
   chat.append(part("AXTextArea", 260, 840, 520, 40, value: "a draft", label: "Reply to Claude"))
   chat.append(block(260, 2300, [say("Far below, out of sight.", 260, 2300)]))

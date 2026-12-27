@@ -237,7 +237,7 @@ mcp_env_pairs() {   # NAME=VALUE lines for the tool server's environment
   print -r -- "OFFHAND_LOG=$RUN/actions.log"
   print -r -- "OFFHAND_ASKED_FILE=$RUN/asked"   # what you have said yourself needs no question, see own_words
   [[ -n $OWN_APP ]] && print -r -- "OFFHAND_OWN_APP=$OWN_APP"   # keys that would end Offhand itself are never pressed there
-  [[ -z $fake_screen ]] && print -r -- "OFFHAND_ELEMENTS=$LIB/elements"   # the names of buttons
+  [[ -z $fake_screen || -n ${OFFHAND_TEST_ELEMENTS:-} ]] && print -r -- "OFFHAND_ELEMENTS=${OFFHAND_TEST_ELEMENTS:-$LIB/elements}"   # the names of buttons, and the words of a window
   [[ -z $fake_screen && ${OFFHAND_FEED:-1} != 0 ]] && print -r -- "OFFHAND_SCREEN=$RUN/feed"   # a feed of the screen, see run_task
   [[ -z $fake_screen || -n ${OFFHAND_TEST_APPS:-} ]] && print -r -- "OFFHAND_APP_RULES=$STATE/apps"   # which apps it may use, see lib/apps.zsh
   print -r -- "OFFHAND_STATE=$STATE"

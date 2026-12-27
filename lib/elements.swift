@@ -12,6 +12,9 @@
 //   elements closetabs PID TITLE...         close these, each with its own close button, and say which ones are really gone
 //   elements menu PID PATH [press]          a command in the app's menus, such as "File > Export as PDF…": what it is called exactly; with "press", choose it
 //   elements page PID                       the address of the web page in front, and whether the browser says that it has loaded
+//   elements text PID SIDE FROM MOST [X Y W H]   the words of its window (the one with this frame), also what is scrolled out of sight: SIDE left, right or all,
+//                                           FROM start or end, until there are MOST characters
+//   elements field PID SIDE [X Y W H]       where one can write on that side: the lowest text field there
 //   elements media KEY                      press a media key: "pause" and "next" only if an app is playing something, "play" only if none is
 //   elements clipboard                      lend the clipboard to a text, until an app has taken it: see "The clipboard" below
 // It prints one line of JSON; "error" is there if something went wrong. A password is never read.
@@ -172,6 +175,132 @@ func describe(_ f: Found) -> [String: Any] {
   return d
 }
 
+// MARK: - The words of a window, in the order in which they are read, also those that are scrolled out of sight
+// What is in a field is asked for only once it is clear that it isn't a password.
+let browsers = chromes + ["com.apple.Safari", "org.mozilla.firefox"]
+let noWords: Set<String> = ["AXMenuBar", "AXMenu", "AXScrollBar", "AXSplitter", "AXColumn", "AXImage", "AXProgressIndicator", "AXBusyIndicator", "AXSlider", "AXValueIndicator", "AXGrowArea"]
+func window(_ app: Node, _ at: ArraySlice<String>) -> Node? {   // the one with this frame, or the one in use
+  let n = at.compactMap(Double.init)
+  guard n.count == 4 else { return windows(app).first }
+  func away(_ w: Node) -> Double { guard let f = w.frame else { return .infinity }; return abs(f.minX - n[0]) + abs(f.minY - n[1]) + abs(f.width - n[2]) + abs(f.height - n[3]) }
+  let best = app.nodes(kAXWindowsAttribute).min { away($0) < away($1) }
+  return best.map { away($0) < 40 } == true ? best : windows(app).first
+}
+// What stands side by side in a window, such as two chats: strips from top to bottom with hardly a word between them. It goes by where the words are to be seen,
+// because many pages don't tell their boxes. A field counts more than its height: where one writes is as wide as the chat above it.
+func columns(_ w: Node, web only: Bool) -> [ClosedRange<CGFloat>] {
+  guard let area = w.frame, area.width > 200, area.height > 100 else { return [] }
+  let step: CGFloat = 4
+  var full = [CGFloat](repeating: 0, count: Int(area.width / step) + 1), stack = [(w, !only)], seen = 0, fields: [CGRect] = []
+  while let (n, web) = stack.popLast(), seen < 6000, !late(3) {
+    seen += 1
+    let role = n.role, here = web || role == "AXWebArea"
+    if let f = n.frame, f.width > 0, f.height > 0, !f.intersects(area) { continue }              // scrolled out of sight
+    let field = textRoles.contains(role), last = field || role == "AXStaticText" || pressRoles.contains(role) && role != "AXLink"
+    if last, here, let f = n.frame?.intersection(area), !f.isNull, f.width < area.width * 0.9 {
+      let high = field ? max(f.height, area.height * 0.1) : f.height
+      if field && f.width > area.width * 0.15 && f.midY > area.midY { fields.append(f) }
+      for i in stride(from: Int((f.minX - area.minX) / step), through: Int((f.maxX - area.minX) / step), by: 1) where full.indices.contains(i) { full[i] += high }
+    }
+    if !last && !noWords.contains(role) { stack.append(contentsOf: n.children.map { ($0, here) }) }
+  }
+  let two = fields.sorted { $0.width > $1.width }.prefix(2).sorted { $0.minX < $1.minX }           // two places to write, side by side: then the border is between them
+  if two.count == 2, two[0].maxX <= two[1].minX + 4, abs(two[0].width - two[1].width) < area.width * 0.3 { return [two[0].minX...two[0].maxX, max(two[1].minX, two[0].maxX)...two[1].maxX] }
+  var out: [ClosedRange<CGFloat>] = [], from: Int?
+  for i in 0...full.count {
+    let words = i < full.count && full[i] >= area.height * 0.06
+    if words { if from == nil { from = i } } else if let a = from {
+      let r = (area.minX + CGFloat(a) * step)...(area.minX + CGFloat(i) * step); from = nil
+      if let l = out.last, r.lowerBound - l.upperBound < 16 { out[out.count - 1] = l.lowerBound...r.upperBound } else { out.append(r) }
+    }
+  }
+  return out
+}
+func half(_ w: Node, _ side: String, web only: Bool) -> ClosedRange<CGFloat>? {   // from where to where that side goes: one of the two widest columns, or half of the window if there are no two
+  guard side == "left" || side == "right", let area = w.frame else { return nil }
+  func wide(_ r: ClosedRange<CGFloat>) -> CGFloat { r.upperBound - r.lowerBound }
+  let all = columns(w, web: only), two = all.filter { wide($0) > area.width * 0.12 }.sorted { wide($0) > wide($1) }.prefix(2).sorted { $0.lowerBound < $1.lowerBound }
+  guard two.count == 2 else { return side == "left" ? area.minX...area.midX : area.midX...area.maxX }
+  let me = side == "left" ? two[0] : two[1], before = all.last { $0.upperBound <= me.lowerBound }, after = all.first { $0.lowerBound >= me.upperBound }
+  let most: CGFloat = 60                                                                            // what is further away than this belongs to something else, such as a list on the left
+  return (before.map { ($0.upperBound + me.lowerBound) / 2 } ?? max(area.minX, me.lowerBound - most))...(after.map { ($0.lowerBound + me.upperBound) / 2 } ?? min(area.maxX, me.upperBound + most))
+}
+func words(_ w: Node, _ at: ClosedRange<CGFloat>?, end: Bool, most: Int, web only: Bool) -> (text: String, more: Bool) {
+  enum Step { case node(Node, row: Bool, web: Bool, page: Bool), edge(String) }
+  var out: [String] = [], size = 0, seen = 0, gap = "", hold = false, more = false
+  let begun = Date(), tall = (w.frame?.height ?? 800) * 0.4
+  func edge(_ e: String) { if !hold && (e == "\n" || gap.isEmpty) { gap = e } }              // a new line counts more than a new cell
+  func add(_ s: String) {
+    let empty = s.allSatisfy { $0.isWhitespace }
+    if empty && (s.isEmpty || out.isEmpty || !gap.isEmpty) { return }
+    if let last = out.last {
+      let (a, b) = end ? (s, last) : (last, s)                                                   // from the end, everything comes the other way round
+      let close = a.last?.isWhitespace == true || b.first?.isWhitespace == true || ".,;:!?)]}'’”%".contains(b.first!) || "([{“‘$".contains(a.last!)
+      out.append(gap.isEmpty ? close ? "" : " " : gap)
+    }
+    out.append(s); size += s.count; gap = ""; hold = false
+  }
+  func value(_ n: Node) -> String { ((n.get(kAXValueAttribute) as? String) ?? "").replacingOccurrences(of: "\r\n", with: "\n").filter { $0 != "\u{FFFC}" && $0 != "\u{200B}" } }
+  var stack: [Step] = [.node(w, row: false, web: !only, page: false)]
+  while let step = stack.popLast() {
+    guard case let .node(n, row, web, before) = step else { if case let .edge(e) = step { edge(e) }; continue }
+    seen += 1
+    if size >= most || seen > 12_000 || Date().timeIntervalSince(begun) > 3 { more = true; break }
+    let role = n.role, line = row ? "\t" : "\n"
+    if noWords.contains(role) { continue }
+    if let at, let f = n.frame, f.width > 0, f.height > 0, f.maxX <= at.lowerBound || f.minX >= at.upperBound { continue }   // all of it is on the other side
+    let page = before || role == "AXWebArea", here = web || page                                    // in a page, words that follow each other belong to one line
+    func outside() -> Bool { guard let at, let f = n.frame, f.width > 0 else { return false }; return !at.contains(f.midX) }
+    func alone(_ s: String) { if !s.isEmpty { edge(line); add(s); edge(line) } }
+    if role == "AXStaticText" {
+      if !here || outside() || n.parent.map({ CFEqual($0.ref, w.ref) }) == true && n.text(kAXValueAttribute) == n.parent?.text(kAXTitleAttribute) { continue }   // the last: the window's own title
+      let s = value(n); if page { add(s) } else { alone(s.trimmingCharacters(in: .whitespacesAndNewlines)) }
+      continue
+    }
+    if textRoles.contains(role) {
+      if !here || outside() { continue }
+      let s = n.secure ? "" : value(n).trimmingCharacters(in: .whitespacesAndNewlines), name = n.name
+      if s.count > 200 || (n.frame?.height ?? 0) > tall && !s.isEmpty { alone(s) }              // a document, and not a field in a form
+      else { alone("[field" + (name.isEmpty ? "" : " \"" + name.prefix(80) + "\"") + (s.isEmpty || s == name ? "" : ": " + s) + "]") }
+      continue
+    }
+    if role == "AXListMarker" { let s = value(n).trimmingCharacters(in: .whitespaces); if !s.isEmpty && here { if end { gap = " " }; add(s); if !end { gap = " "; hold = true } }; continue }
+    if role == "AXHeading" { if here && !outside() { let s = texts(of: n, most: 20).joined(separator: " "); alone(s.isEmpty ? "" : "# " + s) }; continue }
+    if pressRoles.contains(role) && role != "AXLink" {                                             // only what can be read on it: not the names of buttons with just a symbol
+      if !here || outside() { continue }
+      let title = n.text(kAXTitleAttribute), s = title.isEmpty || title == n.text(kAXDescriptionAttribute) ? texts(of: n, most: 8).joined(separator: " ") : title
+      if role == "AXCheckBox" {
+        let box = (n.get(kAXValueAttribute) as? NSNumber)?.boolValue == true ? "[x]" : "[ ]"
+        if page { add(box) } else { alone(box + (s.isEmpty ? "" : " " + s)) }                        // in a page, the words beside it follow by themselves
+      } else if !s.isEmpty { alone("[" + s.prefix(160) + "]") }
+      continue
+    }
+    let rows = ["AXTable", "AXOutline"].contains(role) ? n.children.filter { $0.role == "AXRow" } : [], inner = rows.isEmpty ? n.children : rows   // not the same words again by columns
+    if role == "AXLink" { if inner.isEmpty { if here && !outside() { add(n.name) } } else { stack.append(contentsOf: (end ? inner : inner.reversed()).map { .node($0, row: row, web: here, page: page) }) }; continue }
+    let flows = n.text(kAXSubroleAttribute).hasSuffix("StyleGroup"), around = flows ? [] : [Step.edge(role == "AXRow" ? "\n" : line)]
+    stack += around + (end ? inner : inner.reversed()).map { .node($0, row: row || role == "AXRow", web: here, page: page) } + around
+  }
+  var text = (end ? out.reversed() : out).joined()
+  for (a, b) in [("[ \\t]+\n", "\n"), ("\n\t+", "\n"), ("\t{2,}", "\t"), ("\n{3,}", "\n\n")] { text = text.replacingOccurrences(of: a, with: b, options: .regularExpression) }
+  return (text.trimmingCharacters(in: .whitespacesAndNewlines), more)
+}
+func fieldThere(_ w: Node, _ at: ClosedRange<CGFloat>?, web only: Bool) -> [String: Any] {
+  guard let area = w.frame else { return ["error": "none"] }
+  var best: Found?, stack = [(w, !only)], seen = 0
+  while let (n, web) = stack.popLast(), seen < 6000, !late(3) {
+    seen += 1
+    let role = n.role, here = web || role == "AXWebArea"
+    if let f = n.frame, f.width > 0, f.height > 0, !f.intersects(area) { continue }
+    if textRoles.contains(role) {
+      if here, !n.secure, role != "AXSearchField", let f = n.frame, f.width >= 80, f.height >= 12, area.contains(CGPoint(x: f.midX, y: f.midY)), at?.contains(f.midX) ?? true, n.enabled,
+         best == nil || f.maxY > best!.frame.maxY { best = Found(node: n, role: role, name: n.name, frame: f) }
+      continue
+    }
+    stack.append(contentsOf: n.children.map { ($0, here) })
+  }
+  return best.map(describe) ?? ["error": "none"]
+}
+
 // MARK: - Browser tabs, by their titles. (Closing a tab with its own button, and checking that only this one is gone: the idea is Hover's, see THIRD-PARTY.md.)
 struct Tab { let node: Node; let title: String }
 func tabs(_ app: Node) -> [Tab] {
@@ -217,9 +346,9 @@ func askChrome(_ app: Node, _ pid: pid_t) {
   guard let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier, chromes.contains(where: { id.hasPrefix($0) }) else { return }
   if (app.get("AXEnhancedUserInterface") as? Bool) != true { AXUIElementSetAttributeValue(app.ref, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) }
 }
-func waitForPage(_ app: Node, _ most: Double) {   // only while there is a page and nothing in it yet
+func waitForPage(_ app: Node, _ most: Double, any: Bool = false) {   // only while there is a page and nothing in it yet
   let until = Date().addingTimeInterval(most)
-  while Date() < until, let p = webPage(app), p.children.isEmpty, p.text(kAXURLAttribute).hasPrefix("http") { usleep(40_000) }
+  while Date() < until, let p = webPage(app), p.children.isEmpty, any || p.text(kAXURLAttribute).hasPrefix("http") { usleep(40_000) }
 }
 
 // MARK: - Menu commands, without opening the menus. (The idea is Dardo's and Benson's, see THIRD-PARTY.md.)
@@ -354,6 +483,21 @@ func answer(_ args: [String]) -> [String: Any] {
     var out: [String: Any] = ["url": String(p.text(kAXURLAttribute).prefix(2000))]
     if let l = p.get("AXLoaded") as? Bool { out["loaded"] = l && ((p.get("AXLoadingProgress") as? NSNumber)?.doubleValue ?? 1) >= 1 }
     return out
+  case "text", "field":
+    let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "", browser = browsers.contains { id.hasPrefix($0) }, text = args[0] == "text"
+    guard args.count > (text ? 4 : 2) else { return ["error": "usage"] }
+    waitForPage(app, 1.5, any: true)
+    guard let w = window(app, args.dropFirst(text ? 5 : 3)) else { return ["error": "no window"] }
+    var at = half(w, args[2], web: browser)
+    var out: [String: Any] = ["window": String(w.text(kAXTitleAttribute).prefix(200))]
+    if !text { return out.merging(fieldThere(w, at, web: browser)) { a, _ in a } }
+    var found = words(w, at, end: args[3] == "end", most: Int(args[4]) ?? 10_000, web: browser)
+    while found.text.count < 40 && !late(1.6) && (found.text.isEmpty || webPage(app) != nil) {                                                    // some build the list of what they show only when somebody asks, and are ready a moment later
+      usleep(150_000); at = half(w, args[2], web: browser); let again = words(w, at, end: args[3] == "end", most: Int(args[4]) ?? 10_000, web: browser); if again.text.count >= found.text.count { found = again }
+    }
+    out["text"] = found.text; out["more"] = found.more
+    if browser, let p = webPage(app) { out["url"] = String(p.text(kAXURLAttribute).prefix(500)) }
+    return out
   case "list":
     waitForPage(app, 1)
     let all = everything(app)
@@ -462,6 +606,6 @@ func json(_ d: [String: Any]) -> String {
     DispatchQueue.global().asyncAfter(deadline: .now() + 8) { exit(1) }
     lendClipboard()
   }
-  DispatchQueue.global().asyncAfter(deadline: .now() + (CommandLine.arguments.dropFirst().first == "quit" ? 7 : CommandLine.arguments.dropFirst().first == "closetabs" ? 20 : 4)) { print(sent ? "{\"done\":\"unsure\"}" : "{\"error\":\"too slow\"}"); fflush(stdout); exit(1) }   // never hold everything up
+  DispatchQueue.global().asyncAfter(deadline: .now() + (["quit", "text", "field"].contains(CommandLine.arguments.dropFirst().first ?? "") ? 7 : CommandLine.arguments.dropFirst().first == "closetabs" ? 20 : 4)) { print(sent ? "{\"done\":\"unsure\"}" : "{\"error\":\"too slow\"}"); fflush(stdout); exit(1) }   // never hold everything up
   print(json(answer(Array(CommandLine.arguments.dropFirst())))) } }
 #endif
