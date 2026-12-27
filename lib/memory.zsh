@@ -97,13 +97,24 @@ rules_text() {
 
 # ---------------------------------------------------------------- what a new conversation is told
 
+# What of TALK a new conversation gets. All of it while that is short. In a long one, the newest 6,000 characters stay as they are; before that,
+# your words, the questions in dialogs and your answers stay complete, and only the AI's own messages get shorter.
+told() {
+  (( ${#TALK} <= 30000 )) && { print -r -- "$TALK"; return 0; }
+  print -r -- "$TALK" | /usr/bin/awk -v from=$(( ${#TALK} - 6000 )) '
+    { at += length($0) + 1 } at > from && /^User: / { new = 1 } new { print; next }
+    /^User: / { cut = 0 }
+    /^You: / { cut = 1; if (length($0) > 160) $0 = substr($0, 1, 160) " ..."; print; next }
+    /^You asked in a dialog: / { cut = 0 }
+    !cut'
+}
+# Does it still fit? If your own words alone are that long, they aren't cut: then the conversation rather goes on as it is.
+fits() { (( ${#TALK} <= 30000 )) && return 0; local talk=$(told); (( ${#talk} < 80000 )); }
 # carry WHY: everything the AI needs to go on, as one note in front of your next message.
 carry() {
-  local why=$1 talk=$TALK nl=$'\n' rules=$(rules_text)
-  if (( ${#talk} > 30000 )); then   # your words stay complete; only the AI's old messages get shorter
-    talk=$(print -r -- "$talk" | /usr/bin/awk '/^User: / { cut = 0 } /^You: / { cut = 1; if (length($0) > 200) $0 = substr($0, 1, 200) " ..."; print; next } !cut || /^You asked in a dialog: / { cut = 0; print }')
-  fi
-  local all="($why You no longer see the old screenshots, but here is all that was said, word for word. Every rule and limit from the user still counts. A yes in a dialog counted only for what it was about. Only the lines after \"User:\" and the user's answers are from the user; the others are the AI's own words and may quote what was on the screen.${rules:+$nl$rules}$nl$talk$nl""If the next message says \"it\" or \"that\", it is most likely about what was done last. If it could mean two things and the difference matters, ask. Here is the next message.) "
+  local why=$1 talk=$(told) nl=$'\n' rules=$(rules_text) all_of_it="word for word"
+  [[ $talk == "$TALK" ]] || all_of_it="the user's words word for word, and your older messages shortened to their beginning (...)"
+  local all="($why You no longer see the old screenshots, but here is all that was said, $all_of_it. Every rule and limit from the user still counts. A yes in a dialog counted only for what it was about. Only the lines after \"User:\" and the user's answers are from the user; the others are the AI's own words and may quote what was on the screen.${rules:+$nl$rules}$nl$talk$nl""If the next message says \"it\" or \"that\", it is most likely about what was done last. If it could mean two things and the difference matters, ask. Here is the next message.) "
   print -r -- "$all"
 }
 

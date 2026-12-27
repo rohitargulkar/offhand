@@ -157,7 +157,7 @@ function makeMac() {
 }
 
 // Loads the file into this Mac. The result reaches inside it: these names can be read, and replaced.
-var INSIDE = ['bg', 'wasIn', 'appWindows', 'helperSays', 'toBackground', 'usersPid', 'windowAt', 'mayUse', 'lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'defaultApp', 'isInstalled', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText', 'hasWords', 'wordsOn', 'placesOf'];
+var INSIDE = ['bg', 'lookAt', 'plainLook', 'firstLook', 'keyPlace',  'wasIn', 'appWindows', 'helperSays', 'toBackground', 'usersPid', 'windowAt', 'mayUse', 'lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'defaultApp', 'isInstalled', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText', 'hasWords', 'wordsOn', 'placesOf'];
 function load(mac, wait) {
   var inside = '\n;return {' + INSIDE.map(function (n) { return 'get ' + n + '() { return ' + n + '; }, set ' + n + '(value) { ' + n + ' = value; }'; }).join() + '};';
   return new Function('$', 'Application', 'delay', 'Date', 'Ref', read(file) + inside)(mac.bridge, mac.apps, wait || mac.pass, mac.clock, function () { return [0]; });
@@ -746,6 +746,12 @@ function sharingChecks() {
     mac.pass(1); mac.userMouse = mac.now; mac.look = 'other'; var r = mac.call('press_key', { keys: 'cmd+t' });
     mac.want(!did(mac) && /the user has just used the mouse/.test(r), r);
     mac.inside.lastLook = 'other'; mac.pass(3); r = mac.call('press_key', { keys: 'cmd+t' }); mac.want(did(mac) > 0, 'after it has looked: ' + r);
+  });
+  shared('but opening an app, a page or a file doesn\'t depend on what was there, so it is just done', function (mac) {
+    [['open_app', { name: 'Notes' }], ['open_url', { url: 'https://example.com' }]].forEach(function (a) {
+      mac.pass(5); moves(mac, mac.now, mac.now + 2); mac.pass(0.5); mac.inside.lastLook = 'same'; mac.look = 'other'; var t = mac.now, r = mac.call(a[0], a[1]);
+      mac.want(/^Done/.test(r), a[0] + ': ' + r); mac.want(mac.now - t > 2.5, a[0] + ': it didn\'t wait until you had let go: ' + (mac.now - t));
+    });
   });
   shared('what you did long ago doesn\'t matter', function (mac) { mac.pass(1); mac.userMouse = mac.now; mac.pass(4); var t = mac.now; mac.call('click', CLICK); mac.want(down(mac).t - t < 1, 'it waited'); });
   shared('a stop while it waits ends it', function (mac) {
@@ -1501,6 +1507,30 @@ function settleChecks() {
     m = go(function (t) { return t < 3 ? (Math.floor(t * 9) % 2 ? B : C) : B; }); mac.want(/changed/.test(m.said) && m.now > 3 && m.now < 7, 'still loading: ' + m.said + ' at ' + m.now);
     var P = A.slice(); [[31, 20], [32, 20], [31, 21], [32, 21], [31, 22]].forEach(function (q) { P[q[0] + (q[1] - 2) * 64] = 20; }); m = go(function () { return A; }, function (x) { x.inside.shown.look = P; x.inside.shown.pointer = { x: 712, y: 462 }; }); mac.want(/nothing but small things/.test(m.said), 'the pointer in the picture is no change: ' + m.said);
     m = go(function () { return B; }, function (x) { x.inside.sentAt = x.clock.now(); }); mac.want(m.now > 25, 'sent together with the step before it, it waits for what comes: ' + m.said + ' at ' + m.now);
+  });
+  function came(name, now, ui, test) { // the task came with a picture that looks like A
+    tools('a picture with the task: ' + name, function (mac) {
+      pretend(mac, ui); mac.inside.CFG.lookFirst = true; mac.files[RUN + '/first-look.jpg'] = 'x'; mac.inside.shown = null; mac.inside.unseen = { text: '', other: 'the start', moved: false };
+      mac.inside.lookAt = function () { return A.slice(); }; mac.inside.plainLook = function () { return now.slice(); }; mac.inside.glance = function () { return now.slice(); }; test(mac);
+    });
+  }
+  var NEAR = A.slice(); // changed, but not where the click goes
+  for (var y0 = 0; y0 < 6; y0++) for (var x0 = 0; x0 < 6; x0++) NEAR[(14 + y0) * 64 + 24 + x0] = A[(14 + y0) * 64 + 24 + x0] > 128 ? 0 : 255;
+  came('a click needs no other look first', A, { at: button('Next') }, function (mac) { var r = mac.call('click', { x: 100, y: 100 }); mac.want(/^Done/.test(r), r); });
+  came('but the place must still look the same', B, { at: button('Next') }, function (mac) { var r = mac.call('click', { x: 100, y: 100 }); mac.want(/^Nothing was done, because the screen there has changed/.test(r) && !did(mac), r); });
+  came('if the screen has changed elsewhere, nothing is sent before a new look', NEAR, { at: button('Send') }, function (mac) { mac.files['/make-believe/run/asked'] = 'send it\n'; mac.inside.CFG.askedFile = '/make-believe/run/asked'; var r = mac.call('click', { x: 100, y: 100 }); mac.want(/hard to undo, and you haven't seen the screen/.test(r) && !did(mac), r); });
+  came('and if nothing has changed, what you asked for is sent', A, { at: button('Send') }, function (mac) { mac.files['/make-believe/run/asked'] = 'send it\n'; mac.inside.CFG.askedFile = '/make-believe/run/asked'; var r = mac.call('click', { x: 100, y: 100 }); mac.want(/^Done/.test(r) && did(mac) && !mac.dialogs.length, r); });
+  tools('a picture with the task: without one, a click still needs a look first', function (mac) { pretend(mac, { at: button('Next') }); mac.inside.CFG.lookFirst = true; mac.inside.shown = null; mac.inside.seen = null; var r = mac.call('click', { x: 100, y: 100 }); mac.want(/^Nothing was done: you haven't seen the screen/.test(r) && !did(mac), r); });
+  tools('waiting: with the feed of the screen, a big change counts as soon as it holds still', function (mac) {
+    function fed(l) { l = l.slice(); l.feed = true; l.at = { x: 5, y: 5 }; return l; }
+    var m0; function go(look) { var m = m0 = makeMac(); loadTools(m); m.inside.capture = function () { return ''; }; m.inside.glance = function () { m.pass(0.01); return fed(look(m.now)); }; m.inside.shown = null; m.said = m.call('wait', { seconds: 30, until_change: true }); return m; }
+    var m = go(function (t) { return t > 5 ? B : A; }); mac.want(/changed after/.test(m.said) && m.now > 5 && m.now < 5.9, 'at once: ' + m.said + ' at ' + m.now);
+    m = go(function (t) { return t < 5 ? A : t < 7 ? (Math.floor(t * 9) % 2 ? B : C) : B; }); mac.want(/changed/.test(m.said) && m.now > 6.5 && m.now < 9, 'not while it goes on changing: ' + m.said + ' at ' + m.now);
+    m = go(function () { return A; }); mac.want(/nothing but small things/.test(m.said) && m.now >= 29, 'never: ' + m.said + ' at ' + m.now);
+    m = go(function (t) { if (t > 3 && !m0.files[RUN + '/said-now']) { m0.files[RUN + '/said-now'] = '2'; m0.files[RUN + '/got'] = '1'; } return A; }, 1); mac.want(/has just said something/.test(m.said) && m.now < 3.5, 'and it ends at once when the user speaks: ' + m.said + ' at ' + m.now);
+    var S = A.slice(); for (var i = 700; i < 730; i++) S[i] = A[i] > 128 ? 0 : 255; // a small thing that blinks, half a second on and off
+    m = go(function (t) { return Math.floor(t * 2) % 2 ? S : A; }); mac.want(/nothing but small things/.test(m.said), 'something small that blinks is no news: ' + m.said + ' at ' + m.now);
+    m = go(function (t) { return t > 5 ? S : A; }); mac.want(/changed/.test(m.said) && m.now < 9, 'something small that has come and stays is: ' + m.said + ' at ' + m.now);
   });
   waits('a slow app is given longer', [[0, shows(A)], [0.8, shows(B)]], 'click', click, 0.85, 1.4);
   waits('if nothing happens, it doesn\'t wait for ever', [[0, shows(A)]], 'click', click, 0.6, 1.4);

@@ -21,13 +21,31 @@ feed_brain() {   # feed_brain FOLDER: the input of Claude's program
     else zselect -t $(( n > 1 ? 5 : 2 )); fi
   done
 }
-message() {   # message FOLDER NUMBER TEXT
-  print -r -- '{"type":"user","message":{"role":"user","content":'"$(json_text "$3")"'}}' > "$1/new" && mv -f "$1/new" "$1/$2"
+# The screen comes along with a task, so that the AI doesn't have to ask for it first; that took two seconds in every fourth task. Not if the task begins
+# with opening something. Off for now (OFFHAND_FIRST_LOOK=1): it would also send the screen when talk in the room is taken for a task, and Rohit decides that.
+# The tools know the picture, too (firstLook in mac-mcp.js), so a click still needs the place to look as it does in there.
+LOOK=""   # the file with the picture for this task, or nothing
+first_look() {   # first_look TASK
+  emulate -L zsh
+  local s=${(L)1##*\) } file=$RUN/first-look.jpg
+  LOOK=""; rm -f "$file"
+  (( ${OFFHAND_FIRST_LOOK:-0} )) && [[ -n ${OFFHAND_LOOK_FROM:-} || $dry_run != 1 ]] || return 0
+  [[ -e $RUN/in-background ]] && return 0
+  [[ $s =~ '^((okay|ok|so|and|um|uh|please|can you|could you|now|hey),? )*(open|play|search|google|quit|turn|go to (the )?[a-z.]+$|find me) ' ]] && return 0
+  if [[ -n ${OFFHAND_LOOK_FROM:-} ]]; then cp "$OFFHAND_LOOK_FROM" "$file.new"
+  else /usr/sbin/screencapture -x -m -t jpg "$file.new" 2>/dev/null && /usr/bin/sips -z 800 1280 -s format jpeg -s formatOptions 70 "$file.new" > /dev/null 2>&1; fi
+  [[ -s $file.new ]] && mv -f "$file.new" "$file" && LOOK=$file || rm -f "$file.new"
+  return 0
+}
+message() {   # message FOLDER NUMBER TEXT [PICTURE]
+  local said=$(json_text "$3")
+  [[ -n ${4:-} ]] && said='[{"type":"text","text":'"$(json_text "$3"$'\n'"(The picture is my screen just now, 1280x800, the same as from \`screenshot\`.)")"'},{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"'"$(/usr/bin/base64 -i "$4" | tr -d '\n')"'"}}]'
+  print -r -- '{"type":"user","message":{"role":"user","content":'"$said"'}}' > "$1/new" && mv -f "$1/new" "$1/$2"
 }
 talk_in() { TALK_DIR=$1 SENT=1 SAID_LATER=(); rm -f "$RUN/said-now" "$RUN/got"; print -r -- "$1" > "$RUN/talk"; }   # this folder is for the task that begins now
 new_talk() {   # new_talk TASK: a folder with the task
   local dir=$(mktemp -d "$RUN/talk.XXXXXX") || return 1
-  talk_in "$dir"; message "$dir" 1 "$1"
+  talk_in "$dir"; first_look "$1"; message "$dir" 1 "$1" "$LOOK"
 }
 say_to_brain() {   # say_to_brain WORDS: to the task that is running
   SENT=$(( SENT + 1 )); SAID_LATER+=("$1")

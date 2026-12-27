@@ -295,7 +295,9 @@ warm_up() {
   local NOW_MODEL=${SET_MODEL:-$(usual_model)} MODEL_BY=rules EFFORT_BY=rules RAISED=0 LOWERED=0 MAY_CHANGE=1 NOW_EFFORT resume=""
   NOW_EFFORT=${SET_EFFORT:-$(usual_effort "$NOW_MODEL")}
   [[ -n $SET_MODEL ]] && MODEL_BY=you ; [[ -n $SET_EFFORT ]] && EFFORT_BY=you
-  [[ -n $SESSION_ID && $SESSION_BRAIN == $brain ]] && ! [[ -n $TALK && -z $NOTE && ${#TALK} -lt 30000 && $SIZE -gt $FRESH_ABOVE ]] && resume=$SESSION_ID   # see start_afresh
+  if [[ -n $SESSION_ID && $SESSION_BRAIN == $brain ]]; then   # see start_afresh
+    [[ -n $TALK && -z $NOTE && $SIZE -gt $FRESH_ABOVE ]] && fits || resume=$SESSION_ID
+  fi
   claude_setup "$resume"
   WARM_DIR=$(mktemp -d "$RUN/warm.XXXXXX") || { WARM_DIR=""; return 0; }
   CLAUDE_ARGS[(r)$RUN/mcp.json]=$WARM_DIR/mcp.json
@@ -329,7 +331,7 @@ use_warm() {   # use_warm TASK RESUME: gives it the task, if it is there and exa
   fi
   if [[ $brain != claude || "$TOOLS_JSON ${(j: :)${(@)CLAUDE_ARGS:#$RUN/mcp.json}}" != "$WARM_FOR" ]] || ! kill -0 $WARM_PID 2>/dev/null; then cool_down; return 1; fi
   talk_in "$WARM_DIR"
-  message "$WARM_DIR" 1 "$1" && : > "$WARM_DIR/go" || { cool_down; return 1; }
+  first_look "$1"; message "$WARM_DIR" 1 "$1" "$LOOK" && : > "$WARM_DIR/go" || { cool_down; return 1; }
   BRAIN_PID=$WARM_PID WARM_PID=""
 }
 
@@ -354,7 +356,7 @@ think_ahead() {   # called all the time while nothing runs
   [[ -p $RUN/events ]] || mkfifo "$RUN/events" || return 0
   THINKS_ID=$(( THINKS_ID + 1 )); rm -f "$RUN/sure"
   print -r -- "$$.$THINKS_ID" > "$RUN/unsure" || return 0
-  message "$WARM_DIR" 1 "$task" && THINKS=$task THINKS_AT=$EPOCHREALTIME
+  first_look "$task"; message "$WARM_DIR" 1 "$task" "$LOOK" && THINKS=$task THINKS_AT=$EPOCHREALTIME
 }
 think_again() {   # you have said something else: end it, before its tools could take anything for a yes
   local pid=$WARM_PID i
@@ -611,7 +613,7 @@ start_afresh() {   # a long conversation: begin a new one that knows everything 
   [[ -n $TALK && ( -z $NOTE || ( -z $SESSION_ID && $AFRESH == 1 ) ) ]] || return 0
   if [[ -n $SESSION_ID && $SESSION_BRAIN == $brain ]]; then
     AFRESH=0
-    (( SIZE > FRESH_ABOVE && ${#TALK} < 30000 )) || return 0   # never shortened: rather go on as before
+    (( SIZE > FRESH_ABOVE )) && fits || return 0   # what you said is never shortened: rather go on as before
   else (( AFRESH )) || return 0; fi   # the last fresh start failed before the AI had read it, e.g. without internet: tell it again
   AFRESH=1
   local nl=$'\n' notes=""
@@ -800,7 +802,7 @@ run_task() {
   fi
   rm -f "$RUN/usage" "$RUN/answer" "$RUN/explained" "$RUN/phase" "$RUN/mark" "$RUN/marked" "$RUN/hold" "$RUN/question" "$RUN/reply"
   [[ $task == "(This is my spoken answer"* ]] || rm -f "$RUN/said-yes"   # that yes was only for the question
-  local fresh=$FRESH_DURING ; (( ${#TALK} < 30000 && ! STAY )) || fresh=""   # as in start_afresh
+  local fresh=$FRESH_DURING ; (( ! STAY )) && fits || fresh=""   # as in start_afresh
   MAY_CHANGE=1; rm -f "$RUN/request"
   local over="" back="" ; hands_over && over=1 ; gets_help && over=stuck ; (( LONG )) && [[ $EFFORT_BY == AI ]] && (( RAISED )) && back=20
   OFFHAND_REQUEST_FILE=$RUN/request OFFHAND_HANDOVER=$over OFFHAND_BACK_AFTER=$back \
@@ -1008,7 +1010,7 @@ work() {   # work LINE NOTE: runs the task to its end, with fresh starts and oth
       SESSION_MODEL=$NOW_MODEL; print -r -- "$FRESH" > "$RUN/STOP"
     elif [[ -s $RUN/request ]]; then
       change_ai
-      [[ $CHANGED == model ]] && (( SIZE > FRESH_ABOVE && ${#TALK} < 30000 )) || way=go-on
+      [[ $CHANGED == model ]] && (( SIZE > FRESH_ABOVE )) && fits || way=go-on
     fi
     [[ $way == notes ]] && { write_notes $since || { ended=130; break; }; }
     rm -f "$RUN/STOP"   # "busy" is there all the time, so whoever stops now writes STOP again, or has written "halted"
