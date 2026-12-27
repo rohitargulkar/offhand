@@ -157,7 +157,7 @@ function makeMac() {
 }
 
 // Loads the file into this Mac. The result reaches inside it: these names can be read, and replaced.
-var INSIDE = ['appendText', 'windowById', 'topWindow', 'watchOn', 'watchOnce', 'inDownloads', 'diskNames', 'diskDates', 'onlyATest', 'HOME', 'watchSpot', 'tick', 'feeding', 'saidSomething', 'userIsBusy', 'frontPid', 'bg', 'lookAt', 'plainLook', 'firstLook', 'keyPlace',  'wasIn', 'appWindows', 'helperSays', 'toBackground', 'usersPid', 'windowAt', 'mayUse', 'lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'defaultApp', 'isInstalled', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText', 'hasWords', 'wordsOn', 'placesOf'];
+var INSIDE = ['windowBehind', 'appendText', 'windowById', 'topWindow', 'watchOn', 'watchOnce', 'inDownloads', 'diskNames', 'diskDates', 'onlyATest', 'HOME', 'watchSpot', 'tick', 'feeding', 'saidSomething', 'userIsBusy', 'frontPid', 'bg', 'lookAt', 'plainLook', 'firstLook', 'keyPlace',  'wasIn', 'appWindows', 'helperSays', 'toBackground', 'usersPid', 'windowAt', 'mayUse', 'lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'defaultApp', 'isInstalled', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText', 'hasWords', 'wordsOn', 'placesOf'];
 function load(mac, wait) {
   var inside = '\n;return {' + INSIDE.map(function (n) { return 'get ' + n + '() { return ' + n + '; }, set ' + n + '(value) { ' + n + ' = value; }'; }).join() + '};';
   return new Function('$', 'Application', 'delay', 'Date', 'Ref', read(file) + inside)(mac.bridge, mac.apps, wait || mac.pass, mac.clock, function () { return [0]; });
@@ -1167,6 +1167,10 @@ function readingChecks() {
     var asks = []; mac.inside.CFG.ownApp = 4242; mac.inside.windowAt = function (p, not) { asks.push(not); return ONE; }; mac.call('read_text', { side: 'left' }); mac.want(asks.length === 2 && asks.every(function (n) { return n === 4242; }), 'it looks past the window that Offhand runs in: ' + asks);
     r = mac.call('read_text', { side: 'middle' }); mac.want(/^ERROR side must be left or right/.test(r), r);
   });
+  reads('the window behind, if the one that Offhand runs in is in front', { app: 'Terminal', text: { text: 'A page.' } }, function (mac) {
+    mac.inside.CFG.ownApp = FRONT_APP; mac.inside.windowBehind = function (own) { return own === FRONT_APP ? { app: 'Safari', pid: 77, title: 'P', id: 9, at: [10, 30, 900, 800] } : null; };
+    var r = mac.call('read_text', {}); mac.want(texts(mac)[0] === 'text 77 all start 10001 10 30 900 800' && /written in Safari/.test(r), texts(mac)[0] + ' ' + r); mac.inside.windowBehind = function () { return null; }; mac.asked = []; mac.call('read_text', {}); mac.want(texts(mac)[0] === 'text ' + FRONT_APP + ' all start 10001', 'nothing behind it: ' + texts(mac)[0]);
+  });
   reads('a long text in parts, from both ends, without a gap', {}, function (mac) {
     var all = long(23456); mac.ui.text = function (a) { var n = Number(a[4]); return a[3] === 'end' ? { text: all.slice(-n), more: n < all.length } : { text: all.slice(0, n), more: n < all.length }; };
     function part(a) { var r = mac.call('read_text', a); return { head: r.split('\n\n')[0], text: r.slice(r.indexOf('\n\n') + 2) }; }
@@ -1304,8 +1308,10 @@ function watchingChecks() {
     var r = order(mac, { until: 'time', seconds: 1200, say: 'Take the pizza out.' }), at = goOn(mac, 3000); mac.want(at.length === 1 && at[0][0] >= 1200 && at[0][0] <= 1201 && at[0][2] === 'Take the pizza out.', JSON.stringify(at));
     r = order(mac, { until: 'time', seconds: 600, each_time: true, say: 'Drink something.' }); at = goOn(mac, 1900).filter(function (a) { return a[1] === 'hit'; }); mac.want(/Every 10 minutes/.test(r) && at.length === 3, r + JSON.stringify(at));
     mac.pass(100); at = goOn(mac, 300); mac.want(!at.length, 'nothing that is over is said again: ' + JSON.stringify(at)); at = goOn(mac, 300); mac.want(at.length === 1, 'and then it goes on: ' + JSON.stringify(at));
-    r = order(mac, { until: 'time', at: '17:30' }); var due = JSON.parse(lines(mac, ORDERS)[0][5]).due, d = new Date(due); mac.want(d.getHours() === 17 && d.getMinutes() === 30 && due > mac.clock.now() && due - mac.clock.now() <= 86400000 && /At 5:30 PM/.test(r), r + ' ' + d);
-    [{}, { seconds: 0 }, { seconds: 1e7 }, { at: 'soon' }, { seconds: 5, each_time: true }].forEach(function (a) { r = mac.call('keep_watch', Object.assign({ until: 'time' }, a)); mac.want(/^ERROR For a time/.test(r) && !lines(mac, NEW).length, JSON.stringify(a) + r); });
+    function clockAt(ms) { var d = new Date(mac.clock.now() + ms); return (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes(); }
+    r = order(mac, { until: 'time', at: clockAt(7200000) }); var due = JSON.parse(lines(mac, ORDERS)[0][5]).due; mac.want(due - mac.clock.now() > 7100000 && due - mac.clock.now() <= 7200000 && /At \d+:\d\d [AP]M/.test(r), 'in two hours: ' + r + ' ' + (due - mac.clock.now()));
+    [{ at: clockAt(13 * 3600000) }, { seconds: 86400 }].forEach(function (a) { mac.files[NEW] = ''; r = mac.call('keep_watch', Object.assign({ until: 'time' }, a)); mac.want(/^ERROR That is more than 12 hours away.*Reminders/.test(r) && !lines(mac, NEW).length, 'too far away: ' + r); });
+    [{}, { seconds: 0 }, { at: 'soon' }, { seconds: 5, each_time: true }].forEach(function (a) { r = mac.call('keep_watch', Object.assign({ until: 'time' }, a)); mac.want(/^ERROR For a time/.test(r) && !lines(mac, NEW).length, JSON.stringify(a) + r); });
   });
   watches('orders that make no sense, too many, or nobody there after the task', {}, function (mac) {
     [{}, { until: 'never' }, { until: 'words' }, { until: 'finished', then: 'click' }, { until: 'words', words: 'x', then: 'open' }, { until: 'finished', then: 'dance' }].forEach(function (a) { var r = mac.call('keep_watch', a); mac.want(/^ERROR /.test(r) && !lines(mac, NEW).length, JSON.stringify(a) + r); });

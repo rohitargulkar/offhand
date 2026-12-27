@@ -61,7 +61,7 @@ watch_on() {   # called all the time while nothing runs. Succeeds if there is so
       (( $#new )) && print -rl -- $new >> "$RUN/watched"   # the rest comes after that
       say "${c_bold}🔔 $text${c_off}"; BELL=""
       REPLY=$f[7] SPOKEN=$f[6] WOKEN=1
-      NOTE+="(You were watching for something for me, and it has happened just now: $text Do now what was to come after that in my words below, and only that. Don't watch for the same again$([[ $f[3] == 1 ]] && print ': that goes on by itself').) "
+      NOTE+="(You were watching for something for me, and it has happened just now: $text Do now what was to come after that in my words below, and only that. $([[ $f[3] == 1 ]] && print "Don't watch for it again: that goes on by itself." || print "If it turns out to be something else, watch for it again. Otherwise don't.")) "
       return 0
     fi
     ring "$text"
