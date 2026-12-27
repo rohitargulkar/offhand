@@ -74,8 +74,12 @@ instant_part() (   # simple commands without the AI. The tools are in dry-run mo
   check "and the AI hears what was done without it" 1 '[[ $(last_task) == *"I also said \"Scroll down\" \"again\" \"Open Notes.\" \"open YouTube\" \"Search YouTube for black holes.\" \"Look up café & 50% \"x\" on Wikipedia\" \"Open YouTube and search for sea otters\" \"Next tab.\" \"Turn it down a bit.\" \"Again.\", and Offhand did that at once"* ]]'
   # Quitting needs the list of open apps, which these tests don't have. So this only checks what is understood; mcp-smoke.sh checks the rest.
   mkdir -p "$T/apps/Safari.app"
-  means() { ( eval "$(sed -n '/^find_app()/,/^}/p; /^volume_words()/,/^}/p; /^media_words()/,/^}/p; /^fact_words()/,/^}/p; /^instant()/,/^}/p; /^json_str()/,/^}/p; /^url_words()/,/^}/p' "$F/offhand")"; typeset -A SITES; SPOKEN=0; instant "$1" && print -r -- "$TOOL $ARGS $DONE" || print no ) }
+  means() { ( eval "$(sed -n '/^find_app()/,/^}/p; /^volume_words()/,/^}/p; /^media_words()/,/^}/p; /^fact_words()/,/^}/p; /^without_fillers()/,/^}/p; /^search_words()/,/^}/p; /^instant()/,/^}/p; /^json_str()/,/^}/p; /^url_words()/,/^}/p' "$F/offhand")"; typeset -A SITES=(youtube www.youtube.com) SEARCHES=(youtube 'yt/%s' wikipedia 'wiki/%s' google 'g/%s') SITE_NAMES=(youtube YouTube wikipedia Wikipedia google Google); SPOKEN=0; instant "$1" && print -r -- "$TOOL $ARGS $DONE" || print no ) }
   loud() { local w=$1 x bad=""; shift; for x; do [[ "$(means "$x")" == "$w"* ]] || bad+="$x: $(means "$x"); "; done; [[ -z $bad ]] || { print -r -- "$bad"; return 1; }; }
+  check "what people say to begin doesn't matter" 1 'loud "open_url {\"url\":\"https://wiki/otters\"}" "Okay, go to Wikipedia and search for otters." "I want you to open Wikipedia and I want you to search for otters." "Um, so go on Wikipedia and look up otters" "open wikipedia on com and search for otters" && loud "open_url {\"url\":\"https://www.youtube.com\"}" "Okay, open YouTube" "Can you open YouTube please"'
+  check "a video on something: the results on YouTube" 1 'loud "open_url {\"url\":\"https://yt/ai\"}" "Find me a video on AI." "Okay, open YouTube and find me a video on AI" "search for videos about AI on YouTube"'
+  check "anything more particular is for the AI" 1 'loud no "Go on Wikipedia and look for giraffes and what they eat" "find me a video that explains AI" "find me a video on it" "find me a video on otters and play it" "yeah it is open" "so open the door"'
+  check "\"go to\" a website just opens it" 1 'loud "open_url {\"url\":\"https://www.youtube.com\"}" "go to youtube" "Okay, now go back to YouTube."'
   check "ways to say louder" 1 'loud "volume + 12" "turn it up" "Turn up the music." "louder" "turn the volume up" "volume up" && loud "volume + 6" "a bit louder" "turn it up a little bit" && loud "volume + 25" "turn it up a lot" "way louder"'
   check "and quieter" 1 'loud "volume - 12" "turn it down please" "Offhand, turn down the volume" "quieter" "make it quieter" "lower the volume" && loud "volume - 25" "turn it way down"'
   check "a number, half, all the way, off and on" 1 'loud "volume = 30 " "volume 30" "set the volume to 30%" "turn the volume down to 30 percent" && loud "volume = 50 " "volume to half" && loud "volume = 100 " "full volume" && loud "volume mute" "mute" "mute it" "turn the sound off" && loud "volume unmute" "unmute" "turn the sound back on"'
@@ -312,7 +316,7 @@ setups_part() (   # "set up for calc". The tools are in dry-run mode and only wr
   types "wait here"; within 6 'shows "Working on it."'; n=$(tasks); says "Set up for lab"; check "during a task it belongs to that task" 6 '(( $(tasks) == n + 1 )) && [[ $(last_task) == *"Set up for lab" ]]'
 )
 
-parts=(just_before limits afresh review instant facts spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups offers) expected=198
+parts=(just_before limits afresh review instant facts spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups offers) expected=202
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

@@ -157,7 +157,7 @@ function makeMac() {
 }
 
 // Loads the file into this Mac. The result reaches inside it: these names can be read, and replaced.
-var INSIDE = ['windowBehind', 'appendText', 'windowById', 'topWindow', 'watchOn', 'watchOnce', 'inDownloads', 'diskNames', 'diskDates', 'onlyATest', 'HOME', 'watchSpot', 'tick', 'feeding', 'saidSomething', 'userIsBusy', 'frontPid', 'bg', 'lookAt', 'plainLook', 'firstLook', 'keyPlace',  'wasIn', 'appWindows', 'helperSays', 'toBackground', 'usersPid', 'windowAt', 'mayUse', 'lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'defaultApp', 'isInstalled', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText', 'hasWords', 'wordsOn', 'placesOf'];
+var INSIDE = ['whatChanged', 'canRead', 'snap', 'waitForWords', 'windowBehind', 'appendText', 'windowById', 'topWindow', 'watchOn', 'watchOnce', 'inDownloads', 'diskNames', 'diskDates', 'onlyATest', 'HOME', 'watchSpot', 'tick', 'feeding', 'saidSomething', 'userIsBusy', 'frontPid', 'bg', 'lookAt', 'plainLook', 'firstLook', 'keyPlace',  'wasIn', 'appWindows', 'helperSays', 'toBackground', 'usersPid', 'windowAt', 'mayUse', 'lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'defaultApp', 'isInstalled', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText', 'hasWords', 'wordsOn', 'placesOf'];
 function load(mac, wait) {
   var inside = '\n;return {' + INSIDE.map(function (n) { return 'get ' + n + '() { return ' + n + '; }, set ' + n + '(value) { ' + n + ' = value; }'; }).join() + '};';
   return new Function('$', 'Application', 'delay', 'Date', 'Ref', read(file) + inside)(mac.bridge, mac.apps, wait || mac.pass, mac.clock, function () { return [0]; });
@@ -434,6 +434,11 @@ function speakingChecks() {
       var m = makeMac(); loadTools(m); speaks(m, 0, 20); m.inside.feeding = function () { return true; }; m.inside.tick = function () { m.pass(0.001); }; m.inside.watchSpot = function () { return { seen: function () { return true; }, end: function () {} }; };
       var r = m.call(tool, ACTIONS[tool]), t = firstEffect(m);
       mac.want(t > 20 && t < 20.6 && !/^ERROR/.test(r), tool + ' after ' + t.toFixed(1) + ' s: ' + r.slice(0, 60));
+    });
+  });
+  tools('a key that you hold down is waited for, but not what an arrow key leaves behind', function (mac) {
+    [[0x20000, true], [0x100000, true], [0x800000, true], [0xa00000, false], [0xa20000, true], [0, false]].forEach(function (k) { // fn alone is the real one; with the number pad's sign, it was an arrow key
+      var m = makeMac(); loadTools(m); m.keys = k[0]; m.at(9, function () { m.keys = 0; }); m.call('press_key', { keys: 'a' }); mac.want(firstEffect(m) > 2 === k[1], '0x' + k[0].toString(16) + ': after ' + firstEffect(m).toFixed(1) + ' s');
     });
   });
   tools('looking doesn\'t wait', function (mac) {
@@ -1489,6 +1494,17 @@ function elementChecks() {
     ['Notes', 'Safari', 'Claude', 'Terminal'].forEach(function (n) { mac.ui.app = n; var r = mac.call('click', EVERY.click); mac.want(/^Done/.test(r), n + ': ' + r); }); mac.want(!mac.dialogs.length && !rules(), 'it asked');
   });
   apps('a part of a word is another app', 'no app Notes\n', { app: 'Stickynotes', at: button('Search') }, function (mac) { var r = mac.call('click', EVERY.click); mac.want(/^Done/.test(r), r); });
+  // ---- a place that looks different, but is still the same thing. In real use, 56 of 155 lost steps came from that
+  function looksNew(name, ui, target, ok) { named(name, Object.assign({ app: 'Safari', list: LIST }, ui), function (mac) {
+    mac.call('screenshot'); mac.pass(3); mac.inside.whatChanged = function () { return 'the screen there has changed'; };
+    var r = mac.call('click', { x: 445, y: 267, target: target }); mac.want(ok ? /^Done/.test(r) : /^Nothing was done, because the screen there/.test(r) && !did(mac), r);
+  }); }
+  looksNew('a button that looks different but has the same name is clicked', { at: button('Search') }, 'Search button', true);
+  looksNew('but not if another one is there now', { at: button('Remove') }, 'Search button', false);
+  looksNew('nor if the names only resemble each other', { at: button('Search all') }, 'Search', false);
+  looksNew('nor if nobody can tell', { at: { chain: [], window: 'Shop' } }, 'Search', false);
+  ['Delete', 'Remove', 'Send', 'Buy now'].forEach(function (n) { looksNew('nor "' + n + '": it may belong to another row by now', { at: button(n) }, n, false); });
+  looksNew('and never in a dialog that has just come', { at: button('Search', { dialog: true }) }, 'Search', false);
   // ---- the instant click
   var PAGE = { app: 'Google Chrome', list: LIST, at: button('Game') }, GO = { x: 640, y: 400, target: 'Game', colour: 'green' };
   function instant(name, ui, test) { named('instant click: ' + name, Object.assign({}, ui), function (mac) {

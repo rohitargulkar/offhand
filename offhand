@@ -1158,10 +1158,12 @@ url_words() {   # as a part of an address, byte by byte
 }
 search_words() {   # search_words SENTENCE: is it only a search on one of these sites? Then this sets SITE and WORDS.
   emulate -L zsh; setopt extended_glob
-  local s=$1 site='(youtube|google maps|google images|google|wikipedia|amazon|reddit|github)(\.com|\.org)?'
+  local s=$1 site='(youtube|google maps|google images|google|wikipedia|amazon|reddit|github)(\.com|\.org| on com| dot com)?'
   SITE="" WORDS=""
-  if [[ $s =~ "^(search|check) (on )?$site for (.+)\$" ]]; then SITE=$match[3] WORDS=$match[5]
-  elif [[ $s =~ "^(open|go to) $site,? (and|then|and then) (search|look)( it)? (for|up) (.+)\$" ]]; then SITE=$match[2] WORDS=$match[8]
+  # "find me a video on otters", with or without YouTube: its results. Anything more particular is for the AI.
+  if [[ $s =~ '^((open|go to|go on) youtube,? (and |then |and then ))?(find|search for|look for|look up|search)( me)?( a| some)? videos? (on|about|for|of) (.+)$' ]]; then SITE=youtube WORDS=${match[8]% on youtube}
+  elif [[ $s =~ "^(search|check) (on )?$site for (.+)\$" ]]; then SITE=$match[3] WORDS=$match[5]
+  elif [[ $s =~ "^(open|open up|go to|go on|on) $site,? ((and|then|and then) )?(i want you to )?(search|look)( it)? (for|up) (.+)\$" ]]; then SITE=$match[2] WORDS=$match[10]
   elif [[ $s =~ "^(search for|search|look up|look for|find) (.+) (on|in) $site\$" ]]; then SITE=$match[4] WORDS=$match[2]
   elif [[ $s =~ '^google (.+)$' && $s != google\ (maps|images|docs|drive|calendar|chrome|it)* ]]; then SITE=google WORDS=$match[1]
   else return 1; fi
@@ -1288,15 +1290,22 @@ tell_fact() {   # tell_fact ARGS: sets DONE to the answer. 1: it isn't possible 
   esac
   return 0
 }
+without_fillers() {   # without_fillers SENTENCE: sets REPLY to it without what people only say to begin: "Okay, um, I want you to go to ..."
+  local s=$1 before=""
+  while [[ $s != "$before" ]]; do
+    before=$s
+    [[ $s =~ '^(okay|ok|o\.k\.|um+|uh+|uhm|hmm+|so|now|and|then|alright|all right|hey|well|oh|yeah|yes|great|cool|perfect|nice|thanks|thank you|please|just|actually)[ ,.!]+(.+)$' ]] && s=$match[2]
+    [[ $s =~ "^(i want you to|i need you to|i'd like you to|can you|could you|would you|will you|go ahead and|let's) (.+)\$" ]] && s=$match[2]
+  done
+  REPLY=$s
+}
 instant() {   # instant LINE: is it one of them? Then this sets TOOL, ARGS and DONE.
   emulate -L zsh; setopt extended_glob
   local s=${${(L)1}//’/\'} n="" m app
   s=${${s##[[:space:]]#}%%[[:space:].!?]#}; s=${s//[[:space:]]##/ }
-  local before='^(okay|ok|o\.k\.|um+|uh+|uhm|hmm+|so|well|alright|all right|now|then|and|yeah|oh|great|cool|perfect|nice|thanks|thank you)[ ,.!]+(.+)$'
-  while [[ $s =~ $before ]]; do s=$match[2]; done          # "Okay, open YouTube."
+  without_fillers "$s"; s=$REPLY
   [[ $s =~ '^(hey |pay )?(off?[ -]?hand|offand)[,.!]? (.+)$' ]] && s=$match[3]   # as speech recognition writes it
-  while [[ $s =~ $before ]]; do s=$match[2]; done
-  [[ $s =~ '^(please|can you|could you) (.+)$' ]] && s=$match[2]
+  without_fillers "$s"; s=$REPLY
   [[ $s =~ '^(.+[^,]),? please$' ]] && s=$match[1]
   TOOL="" ARGS="" DONE=""
   if [[ $s =~ '^(scroll|go|move) (up|down)$' || $s =~ '^(scroll) (up|down) (more|again)$' ]]; then m=$match[2] n=5
