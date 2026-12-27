@@ -778,6 +778,15 @@ function sharingChecks() {
   shows('a step with typing waits until you have stopped typing', function (mac) {
     for (var t = 4; t < 9; t += 0.5) mac.at(t, function () { mac.userKey = mac.now; }); var r = mac.call('guide', { x: 640, y: 400, text: 'Type your name', until: 'typing' }); mac.want(/typed something/.test(r) && mac.now > 10.5 && mac.now < 14, r + ' at ' + mac.now);
   });
+  shows('"Done" in the bubble ends a step, whatever it waited for, and the AI looks for itself', function (mac, mark) {
+    ['click', 'typing', 'change'].forEach(function (until) {
+      var t = mac.now; mac.at(t + 5, function () { mac.files[RUN + '/marked'] = '\n' + mark().id + ' done 1\n'; }); var r = mac.call('guide', { x: 640, y: 400, text: 'Select the ticket', until: until });
+      mac.want(/The user says that it is done\. Look whether that was right/.test(r) && mac.now - t < 8 && !mark() && !did(mac), until + ': ' + r + ' after ' + (mac.now - t));
+    });
+  });
+  shows('a "Done" for an earlier drawing doesn\'t count', function (mac, mark) {
+    mac.at(5, function () { mac.files[RUN + '/marked'] = '\n1-1 done 1\n'; }); var r = mac.call('guide', { x: 640, y: 400, text: 'Click it', seconds: 20 }); mac.want(/hasn't done it after 2\d seconds/.test(r), r);
+  });
   shows('without you, a step ends after its time', function (mac, mark) { var r = mac.call('guide', { x: 640, y: 400, text: 'Click it', seconds: 30 }); mac.want(/hasn't done it after 3\d seconds/.test(r) && !mark(), r); });
   shows('a stop during a step takes the drawing away', function (mac, mark) { mac.at(6, function () { mac.files[STOP] = 'Esc held down'; }); var r = mac.call('guide', { x: 640, y: 400, text: 'Click it' }); mac.want(/EMERGENCY STOP/.test(r) && !mark() && mac.now < 8, r); });
   shows('what you did during a lesson doesn\'t hold up the next step', function (mac, mark) {

@@ -5,7 +5,7 @@
 # of the bubble there is a script that only writes them down. The screen is a file, and no action is ever done.
 # The checks themselves are shared with voice-flow-test.sh, which also needs the listener.
 #   limits-test.sh [PART...]     all parts by default: just_before limits afresh review instant spoken_yes
-#                                  one_at_a_time race fresh fresh_gpt voice_hint
+#                                  one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups offers
 emulate -R zsh
 setopt null_glob no_bg_nice extended_glob
 zmodload zsh/datetime || exit 1
@@ -239,6 +239,39 @@ ahead_part() (   # "open YouTube and ...": it opens while you are still speaking
   OFFHAND_AHEAD=0 INSTANT=1 open_window ahead_off; hear "free Open YouTube and"; sleep 1.2; check "OFFHAND_AHEAD=0 switches it off" 1 '(( $(early) == 0 ))'; types "/quit"; within 6 'gone $WINDOW'
 )
 
+offers_part() (   # "Resume" and "Retry" in the bubble. A click there sends "/resume NUMBER", as lib/button.swift does
+  open_window offers; offered() { [[ -s $RUN/$1 && "$(<"$RUN/$1")" == <->$'\t'* ]] || [[ -s $RUN/$1 && "$(<"$RUN/$1")" == <-> ]]; }
+  number() { cut -f 1 "$RUN/$1"; }; again() { grep -c "That button was from before" "$D/out"; }
+  types "all the steps"; check "after a pause, the bubble offers to go on" 8 'shows "Paused to save" && free && offered resume && [[ ! -e $RUN/retry ]]'; local n=$(tasks) old=$(number resume)
+  says "/resume 123"; check "a click on some other offer does nothing" 4 '(( $(again) == 1 && $(tasks) == n )) && free && offered resume'
+  types "effort high"; check "a setting in between leaves the offer" 4 'shows "igh" && free && offered resume'
+  says "/resume $(number resume)"; check "a click goes on, exactly like \"continue\"" 6 '[[ $(last_task) == *"Go on with the task now."*"I said yes before the pause"*"continue" ]] && free && [[ ! -e $RUN/resume ]]'
+  n=$(tasks); says "/resume $old"; check "the second click of a double one does nothing" 4 '(( $(again) == 2 && $(tasks) == n )) && free'
+  types "wait for it"; within 6 '[[ $(last_task) == *"wait for it" ]] && shows "Working on it."'; n=$(tasks); says "/resume $old"; sleep 0.8
+  check "an old click never interrupts what is running now" 1 '(( $(tasks) == n )) && ! free && [[ ! -e $RUN/STOP && ! -e $RUN/voice-task ]]'; says "stop"; within 6 free
+  sleep 0.6; types "one that needs permission"; within 6 '[[ -s $RUN/question ]]'; says "/resume $old"; sleep 0.6; check "nor does it answer a question" 1 '[[ -s $RUN/question && ! -s $D/replies ]]'; says "no"; within 6 free
+  types "all the steps"; within 8 'offered resume && free'; sleep 0.4; says "stop"; check "\"stop\" takes the offer away, and the bubble no longer says that something is paused" 4 '[[ ! -e $RUN/resume && ! -e $RUN/STOP ]] && free'
+  types "continue"; check "\"continue\" still works then" 6 '[[ $(last_task) == *"Go on with the task now."*"continue" ]] && free'
+  types "all the steps"; within 8 'offered resume && free'; sleep 0.4; halts "Esc held down"; check "so does the emergency stop" 4 '[[ ! -e $RUN/resume && ! -e $RUN/STOP ]] && free'
+  sleep 0.6; types "all the steps"; within 8 'offered resume && free'; sleep 0.4; halts "you switched hands-free mode off"; sleep 0.5; check "but not switching the microphone off" 1 'offered resume'
+  types "/new"; check "a new conversation has nothing to go on with" 4 '[[ ! -e $RUN/resume && ! -e $RUN/STOP ]] && free'
+
+  types "tell me something offline"; check "without internet, and before anything was done, it offers to try again" 8 'shows "No connection to Claude" && free && offered retry && [[ "$(<"$RUN/retry")" == *$'"'\\t'"'"No connection to Claude"$'"'\\t'"'"Check the internet." ]]'
+  n=$(tasks); says "/retry $old"; check "a click on some other offer does nothing here, either" 4 '(( $(again) == 3 && $(tasks) == n )) && free && offered retry'
+  old=$(number retry); says "/retry $old"; check "a click gives the same task again, word for word" 6 '(( $(tasks) == n + 1 )) && [[ $(last_task) == *"tell me something offline" ]]'
+  check "still no internet: it offers that again, with another number" 8 'free && offered retry && [[ $(number retry) != $old ]]'
+  : > "$D/online"; n=$(tasks); says "/retry $(number retry)"; check "with internet, it is done, and nothing more is offered" 8 '(( $(tasks) == n + 1 )) && free && [[ ! -e $RUN/retry && ! -e $RUN/resume ]]'; rm "$D/online"
+  types "once more offline"; within 8 'free && offered retry'; old=$(number retry); types "hello"; check "another task takes its place" 6 '[[ $(last_task) == *hello ]] && free && [[ ! -e $RUN/retry ]]'
+  n=$(tasks); says "/retry $old"; check "and then the old click does nothing" 4 '(( $(again) == 4 && $(tasks) == n )) && free'
+  types "once more offline"; within 8 'free && offered retry'; sleep 0.4; says "stop"; check "\"stop\" takes it away" 4 '[[ ! -e $RUN/retry ]] && free'
+  sleep 0.6; types "send it and get cut off"; check "if something had been done before, it is never offered" 6 '[[ $(last_task) == *"cut off" ]] && free && sleep 0.4 && [[ ! -e $RUN/retry ]] && (( $(grep -c "No connection to Claude" "$D/out") >= 5 ))'
+  exec 3>&-; within 6 'gone $WINDOW'
+  OFFHAND_RETRY_FOR=1 open_window offers_old; types "say something offline"; within 8 'offered retry'; check "after a while, the offer ends by itself" 6 '[[ ! -e $RUN/retry ]] && free'
+  types "all the steps"; within 8 'offered resume && free'; sleep 0.4; : > "$D/no-net"; says "/resume $(number resume)"; check "if \"Resume\" finds no internet, it can be tried again" 8 'free && offered retry && [[ $(last_task) == *"Go on with the task now."*continue ]]'
+  rm "$D/no-net"; : > "$D/tasks"; says "/retry $(number retry)"; check "and then it still goes on after the pause" 8 '[[ $(last_task) == *"Go on with the task now."*continue ]] && free && [[ ! -e $RUN/retry && ! -e $RUN/resume ]]'
+  exec 3>&-; within 6 'gone $WINDOW'
+)
+
 setups_part() (   # "set up for calc". The tools are in dry-run mode and only write down what they would open.
   mkdir -p "$T/apps3/Notes.app" "$T/apps3/Mail.app" "$T/setups/home/Documents/School/Calc 3"; export OFFHAND_APPS=$T/apps3 OFFHAND_TEST_APPS=1 HOME="$T/setups/home"; INSTANT=1 open_window setups; local F="$D/state/setups"
   dry() { grep -o "DRY .*" "$RUN/actions.log" 2>/dev/null; }; opened() { local n=$(dry | wc -l); print $(( n )); }
@@ -257,7 +290,7 @@ setups_part() (   # "set up for calc". The tools are in dry-run mode and only wr
   types "wait here"; within 6 'shows "Working on it."'; n=$(tasks); says "Set up for lab"; check "during a task it belongs to that task" 6 '(( $(tasks) == n + 1 )) && [[ $(last_task) == *"Set up for lab" ]]'
 )
 
-parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups) expected=151
+parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups offers) expected=175
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

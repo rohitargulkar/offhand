@@ -1,14 +1,16 @@
-// Offhand's button: one small round button in the corner of the screen. Its emoji says what Offhand is doing, one line beside
-// it appears only when there is something to read, and a click opens a slim field to type into.
+// Offhand's button: one small round button in the corner of the screen, with Offhand's hand on it. The hand never changes. A bubble beside it says what
+// is going on and offers the next step, and a click on the hand opens a field to type into. The look: docs/interface.md.
 //   button RUN_DIR LAUNCHER_PID                    the button; ends when Offhand does
-//   button --render FILE.png RUN_DIR [dark] [open] [TEXT]     only draws it into a file: nothing appears on the screen
-//   button --do stop|listen|deaf|send [WORDS] RUN_DIR     what a click does, for tests
+//   button --render FILE.png RUN_DIR [dark] [contrast] [open] [TEXT]     only draws it into a file: nothing appears on the screen
+//   button --do stop|listen|deaf|send|done|offer [WORDS] RUN_DIR     what a click does, for tests
+//   button --board FILE.png RUN_DIR×6 [dark]       six states like on the approved picture (only in the build for tests)
 // Tests compile it with -D RENDER_ONLY. The code that shows it isn't even in that program.
 //
 // It has no power and no state of its own: it reads the small files in RUN_DIR that the launcher, the listener and the printer
 // write, and a click writes the same files as the shortcuts do. If it crashes, everything else goes on.
 //   reads   busy, STOP, phase (thinking, working, typing, asking), sign (the listener's line), said (Offhand's words, one
-//           piece after another, from bubble.js), hold, mark (a circle or an arrow to show you), question ("Can I ...?", see lib/asking.zsh)
+//           piece after another, from bubble.js), hold, mark (a circle or an arrow to show you), question ("Can I ...?", see lib/asking.zsh),
+//           hands-free (starting, on or stopping: from lib/listen.js, and only about that mode), resume and retry (what lib/asking.zsh offers)
 //   writes  voice-task (a task), halted and STOP (stop), listen.request (hands-free), button (its process and place), marked (where you clicked), ../listening
 import AppKit
 import SwiftUI
@@ -40,11 +42,28 @@ struct Files {
   }
   /// When everything was stopped last, by whatever: the button, the corner of the screen, Esc or your voice.
   var halted: Date { Date(timeIntervalSince1970: (text("halted").split(separator: " ").first.flatMap { Double($0) } ?? 0) / 1000) }
-  /// What was waiting before that must not start after it.
-  func stillWanted(_ waiting: [Waiting]) -> [Waiting] { let h = halted; return waiting.filter { $0.at > h } }
+  /// What was waiting before that must not start after it. And an offer that is over must not be taken any more: it would interrupt what came after it.
+  func stillWanted(_ waiting: [Waiting]) -> [Waiting] { let h = halted; return waiting.filter { $0.at > h && ($0.offer == nil || Offer.read(self, $0.offer!.kind)?.id == $0.offer!.id) } }
+  /// "Done": you have done what the AI is showing you. Only for the mark that is there right now, and it is no click: the AI then looks for itself.
+  func done(_ id: String) -> Bool {
+    guard let m = Mark.read(self), m.wait, m.id == id else { return false }
+    write("marked", text("marked") + "\n\(id) done \(Int(Date().timeIntervalSince1970 * 1000))\n"); return true
+  }
 }
 
-struct Waiting { let words: String, at: Date }     // typed into the button, and not yet handed over
+struct Waiting { let words: String, at: Date; var offer: Offer? = nil }     // typed or clicked here, and not yet handed over
+
+/// Something that the launcher would do now if you want it: go on after a pause, or try again when nothing had begun. It is good for one click: the
+/// number in the file is a new one each time, and the launcher takes no other (see offers in lib/asking.zsh).
+struct Offer: Equatable {
+  enum Kind: String { case resume, retry }
+  var kind: Kind, id: String, title = "", detail = ""
+  static func read(_ files: Files, _ kind: Kind) -> Offer? {
+    let parts = files.text(kind.rawValue).split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+    guard let id = parts.first, !id.isEmpty, id.allSatisfy(\.isNumber) else { return nil }
+    return Offer(kind: kind, id: id, title: parts.count > 1 ? parts[1] : "", detail: parts.count > 2 ? parts[2] : "")
+  }
+}
 
 enum Mood: String {
   case idle = "👋", listening = "👂", thinking = "🤔", working = "🛠️", typing = "✍️", showing = "👉", asking = "❓", paused = "⏸️", stopping = "🛑", trouble = "⚠️"
@@ -74,38 +93,80 @@ struct Question: Equatable {
   }
 }
 
+/// What the one button in the bubble does.
+enum Act: Equatable {
+  case stop, done(String), turnOff, take(Offer)
+  var label: String {
+    switch self {
+    case .stop: "Stop"
+    case .done: "Done"
+    case .turnOff: "Turn Off"
+    case .take(let o): o.kind == .resume ? "Resume" : "Retry"
+    }
+  }
+}
+
 struct Status: Equatable {
   var mood = Mood.idle, line = "", spoken = false, busy = false, listening = false, model = ""
   var question: Question?
+  var stopping = false                               // it has been told to stop, and hasn't yet
+  var stopped = false, problem = ""                  // the last task was stopped; something went wrong
+  var handsFree = false                              // that mode is on for certain, and not just some dictation
+  var offer: Offer?, mark: Mark?
+  var given: Act?                                    // you have just clicked this, and it hasn't been taken yet
   init() {}
   init(_ files: Files) {
     let sign = files.text("sign"), stop = files.text("STOP"), phase = files.text("phase")
     busy = files.has("busy")
     listening = !sign.isEmpty && !["🔇", "⚠️", "■"].contains { sign.hasPrefix($0) }
+    handsFree = files.text("hands-free") == "on"
     var said = files.text("said")
-    if said.hasPrefix("👋 On it…") { model = said.dropFirst(8).trimmingCharacters(in: .whitespaces); said = "" }   // the emoji says it already
+    if said.hasPrefix("👋 On it…") { model = said.dropFirst(8).trimmingCharacters(in: .whitespaces); said = "" }   // the bubble says it already
     for mark in ["✅ ", "👋 "] { said = said.replacingOccurrences(of: mark, with: "") }
+    if !busy { offer = Offer.read(files, .retry) ?? Offer.read(files, .resume) }
 
     if busy {
-      if !stop.isEmpty && !["the user said", "getting a fresh start", "paused"].contains(where: { stop.hasPrefix($0) }) { mood = .stopping }
-      else { mood = ["working": .working, "typing": .typing, "showing": .showing, "asking": .asking][phase] ?? .thinking }
-    } else if stop.hasPrefix("paused") { mood = .paused }
+      stopping = !stop.isEmpty && !["the user said", "getting a fresh start", "paused"].contains(where: { stop.hasPrefix($0) })
+      mood = stopping ? .stopping : ["working": .working, "typing": .typing, "showing": .showing, "asking": .asking][phase] ?? .thinking
+    } else if stop.hasPrefix("paused") || offer?.kind == .resume { mood = .paused }
     else if !said.isEmpty && !said.hasPrefix("■") { mood = .typing }   // its answer is still running
     else if listening { mood = .listening }
-    if let mark = ["⚠️", "■", "🔇"].first(where: { sign.hasPrefix($0) }) { if mark == "⚠️" { mood = .trouble } }
 
-    // The line: your words while you speak, and what you need to know. Never what the emoji says already.
-    if let from = sign.firstIndex(of: "“"), !sign.contains("say “stop”"), !sign.contains("begin with “") {
+    // The line: your words while you speak, and what you need to know. Never what the symbol says already.
+    if let from = sign.firstIndex(of: "“"), !sign.hasPrefix("⚠️"), !sign.contains("say “stop”"), !sign.contains("begin with “") {
       line = (sign.contains("next: “") ? "Next: " : "") + String(sign[from...]).trimmingCharacters(in: CharacterSet(charactersIn: "“”"))
       spoken = true
       if !busy { mood = .listening }
     } else if sign.contains("begin with “") { line = "Sound is playing. Begin with “Offhand”." }
     else if sign.hasPrefix("🎤 Listening") || sign.hasPrefix("💭") || sign.hasPrefix("🖱") { line = "" }
+    else if sign.hasPrefix("⚠️") { problem = String(sign.dropFirst()).trimmingCharacters(in: .whitespaces) }
+    else if sign.hasPrefix("■ Stopped.") { stopped = true; line = String(sign.dropFirst(10)).trimmingCharacters(in: .whitespaces) }   // "The microphone is off too."
     else if let space = sign.firstIndex(of: " ") { line = String(sign[space...]).trimmingCharacters(in: .whitespaces) }
-    if busy && mood != .stopping, let q = Question(files.text("question")) { question = q; mood = .asking; line = q.text; spoken = false }
+
+    if busy && !stopping, let q = Question(files.text("question")) { question = q; mood = .asking; line = q.text; spoken = false; problem = "" }
+    else if !problem.isEmpty { mood = .trouble; line = "" }          // also during a stop: it may be about the microphone
+    else if stopping { line = ""; spoken = false }
     else if mood == .asking { line = "Please answer the question." }
     else if busy && files.has("hold") { mood = .paused; line = "Go ahead, I’ll wait." }     // you are using the mouse or the keyboard
-    else if line.isEmpty { line = said }             // your own words come first
+    else if line.isEmpty && !stopped {                               // your own words come first
+      if let o = offer, o.kind == .retry { mood = .trouble; problem = o.title + ". " + o.detail }
+      else if let x = ["✖ ", "⚠️ "].first(where: { said.hasPrefix($0) }) { mood = .trouble; problem = String(said.dropFirst(x.count)) }
+      else if !busy && said.hasPrefix("■ Stopped") { stopped = true; line = String(said.dropFirst(9)).trimmingCharacters(in: CharacterSet(charactersIn: ":. ")) }
+      else { line = said }
+    }
+    if mood == .showing && !spoken, let m = Mark.read(files), m.wait { mark = m; if !m.text.isEmpty { line = m.text } }
+  }
+  var presents: Bool { mood != .idle || !line.isEmpty || stopped }
+
+  /// The one thing to click in the bubble. Never two, and only what is possible right now.
+  var act: Act? {
+    if given != nil || question != nil { return nil }
+    if spoken && !busy { return nil }
+    if busy { return stopping ? nil : mark.map { .done($0.id) } ?? .stop }
+    if mood == .trouble { if let o = offer, o.kind == .retry, problem.hasPrefix(o.title) { return .take(o) }; return nil }
+    if stopped { return handsFree ? .turnOff : nil }
+    if mood == .paused, let o = offer { return .take(o) }
+    return nil
   }
 }
 
@@ -128,127 +189,384 @@ struct Mark: Codable, Equatable {
   @Published var right = false                       // the button is near the left edge: the text goes to its right
   @Published var top = false                         // and near the top edge: the text grows downwards
   var beside = CGSize.zero                           // not published: nothing is drawn because of it
-  var press: () -> Void = {}, submit: () -> Void = {}, stop: () -> Void = {}, answer: (String) -> Void = { _ in }
+  var press: () -> Void = {}, submit: () -> Void = {}, stop: () -> Void = {}, answer: (String) -> Void = { _ in }, act: (Act) -> Void = { _ in }
 }
 
-enum Look {
-  static let size = 44.0, field = 248.0, longest = 300.0
-  static let surface = Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.19, alpha: 0.97) : NSColor(white: 1, alpha: 0.97) })
-  static let edge = Color.primary.opacity(0.10)
-  static let room = 14.0                            // around it all, for the shadow
-  static let stage = CGSize(width: longest + 8 + size + 2 * room, height: 220)   // the window. It never changes its size: see Corner.
-}
-
-struct Surface<S: Shape>: ViewModifier {
-  let shape: S
-  func body(content: Content) -> some View {
-    content.background(Look.surface, in: shape).overlay(shape.stroke(Look.edge, lineWidth: 0.5))
-      .shadow(color: .black.opacity(0.16), radius: 7, y: 2)
+/// Offhand's mark. It is always the same: no other face for another mood, no movement, and no sign for the microphone.
+struct OffhandHand: Shape {
+  func path(in rect: CGRect) -> Path {
+    let scale = min(rect.width, rect.height) / 64
+    var p = Path()
+    p.move(to: CGPoint(x: 10.8, y: 38))
+    p.addCurve(to: CGPoint(x: 15.4, y: 42.2), control1: CGPoint(x: 13.2, y: 38), control2: CGPoint(x: 15.1, y: 39.7))
+    p.addCurve(to: CGPoint(x: 25.5, y: 51.9), control1: CGPoint(x: 15.9, y: 48), control2: CGPoint(x: 20.2, y: 51.9))
+    p.addCurve(to: CGPoint(x: 36.2, y: 41.5), control1: CGPoint(x: 31.4, y: 51.9), control2: CGPoint(x: 36.2, y: 47.4))
+    p.addCurve(to: CGPoint(x: 25.5, y: 31.2), control1: CGPoint(x: 36.2, y: 35.5), control2: CGPoint(x: 31.3, y: 31.2))
+    p.addCurve(to: CGPoint(x: 17.1, y: 35.1), control1: CGPoint(x: 21.7, y: 31.2), control2: CGPoint(x: 18.8, y: 32.8))
+    p.addCurve(to: CGPoint(x: 11, y: 36.1), control1: CGPoint(x: 15.3, y: 37.5), control2: CGPoint(x: 12.8, y: 37.6))
+    p.addCurve(to: CGPoint(x: 10.9, y: 30.1), control1: CGPoint(x: 9.2, y: 34.6), control2: CGPoint(x: 9.3, y: 32.1))
+    p.addCurve(to: CGPoint(x: 29.7, y: 23.2), control1: CGPoint(x: 15, y: 24.8), control2: CGPoint(x: 21.6, y: 22.1))
+    p.addLine(to: CGPoint(x: 24.5, y: 8.3))
+    p.addCurve(to: CGPoint(x: 32.2, y: 5.3), control1: CGPoint(x: 22.5, y: 2.6), control2: CGPoint(x: 30.4, y: 0.1))
+    p.addLine(to: CGPoint(x: 38.4, y: 23))
+    p.addLine(to: CGPoint(x: 39.4, y: 6.9))
+    p.addCurve(to: CGPoint(x: 47.4, y: 7.6), control1: CGPoint(x: 39.7, y: 1.3), control2: CGPoint(x: 47.9, y: 1.9))
+    p.addLine(to: CGPoint(x: 45.8, y: 27.2))
+    p.addLine(to: CGPoint(x: 50.6, y: 16.3))
+    p.addCurve(to: CGPoint(x: 57.8, y: 19.7), control1: CGPoint(x: 52.7, y: 11.4), control2: CGPoint(x: 60.2, y: 14.1))
+    p.addLine(to: CGPoint(x: 45.9, y: 47.1))
+    p.addCurve(to: CGPoint(x: 25.6, y: 61.4), control1: CGPoint(x: 41.9, y: 56.4), control2: CGPoint(x: 35.4, y: 61.4))
+    p.addCurve(to: CGPoint(x: 6.5, y: 42.7), control1: CGPoint(x: 14.9, y: 61.4), control2: CGPoint(x: 6.5, y: 52.5))
+    p.addCurve(to: CGPoint(x: 10.8, y: 38), control1: CGPoint(x: 6.5, y: 40.1), control2: CGPoint(x: 8.3, y: 38))
+    p.closeSubpath()
+    return p.applying(CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: rect.midX - 32 * scale, ty: rect.midY - 32 * scale))
   }
 }
 
-struct Beside: PreferenceKey {                       // how large the text or the field beside the button is
+enum Look {
+  static let size = 44.0, field = 248.0, longest = 300.0, shortest = 188.0
+  static let gap = 8.0                              // between the hand and the bubble
+  static let room = 18.0                            // around it all, for the shadow
+  static let stage = CGSize(width: longest + gap + size + 2 * room, height: 248)   // the window. It never changes its size: see Corner.
+  /// How far the bubble's edge is from the button's: up to two lines are level with the middle of the hand, more lines grow away from the edge of the screen.
+  static func inset(_ h: CGFloat) -> CGFloat { max(-4.5, (size - h) / 2) }
+  static func tint(_ dark: Bool) -> Color { dark ? Color(red: 0.145, green: 0.145, blue: 0.155) : Color(white: 0.985) }
+  static func ink(_ dark: Bool) -> Color { dark ? .white : Color(white: 0.08) }
+  static func voice(_ dark: Bool) -> Color { dark ? Color(red: 1, green: 0.58, blue: 0.03) : Color(red: 0.63, green: 0.27, blue: 0) }
+}
+
+/// The tinted surface behind a text, and behind the hand where there is no real glass.
+struct Surface<S: Shape>: ViewModifier {
+  let shape: S
+  var round = false
+  @Environment(\.colorScheme) var scheme
+  @Environment(\.colorSchemeContrast) var contrast
+  @Environment(\.accessibilityReduceTransparency) var solid
+  func body(content: Content) -> some View {
+    let dark = scheme == .dark, strong = contrast == .increased
+    let rim = LinearGradient(colors: [Color.primary.opacity(strong ? 0.78 : round ? 0.5 : 0.37), .primary.opacity(strong ? 0.65 : 0.14), .primary.opacity(strong ? 0.7 : 0.24)], startPoint: .top, endPoint: .bottom)
+    content.background {
+      shape.fill(Look.tint(dark).opacity(solid || strong ? 1 : 0.97))
+        .overlay {
+          if round && !solid && !strong {              // the light comes from above, and is gone before the hand begins
+            shape.fill(LinearGradient(stops: [.init(color: .white.opacity(0.14), location: 0), .init(color: .white.opacity(0.06), location: 0.13), .init(color: .white.opacity(0.02), location: 0.28),
+              .init(color: .clear, location: 0.45), .init(color: .clear, location: 0.86), .init(color: .white.opacity(0.05), location: 1)], startPoint: .top, endPoint: .bottom))
+          }
+        }
+        .overlay(shape.stroke(rim, lineWidth: strong ? 1 : 0.6))
+        .shadow(color: .black.opacity(dark ? 0.32 : 0.14), radius: 6, y: 3)
+    }
+  }
+}
+
+/// Real glass behind the hand, from macOS 26 on. Only behind the hand: a text needs a quiet background. A thin layer in the
+/// bubble's colour lies on it, so that both belong together: without that, it is grey over a white window while the bubble is dark. (Its own tint does the opposite.)
+struct HandSurface: ViewModifier {
+  @Environment(\.colorScheme) var scheme
+  @Environment(\.accessibilityReduceTransparency) var solid
+  @Environment(\.colorSchemeContrast) var contrast
+  @ViewBuilder func body(content: Content) -> some View {
+    #if compiler(>=6.2) && !RENDER_ONLY
+    if #available(macOS 26.0, *), !solid, contrast != .increased { content.background(Circle().fill(Look.tint(scheme == .dark).opacity(0.72))).glassEffect(.regular, in: Circle()) }
+    else { content.modifier(Surface(shape: Circle(), round: true)) }
+    #else
+    content.modifier(Surface(shape: Circle(), round: true))
+    #endif
+  }
+}
+
+/// The bubble. With a tail, it points to the hand: then something is wrong.
+struct Bubble: Shape {
+  var tail = false, right = false, top = false       // right: the bubble is to the right of the hand. top: it grows downwards
+  func path(in r: CGRect) -> Path {
+    let box = Path(roundedRect: r, cornerRadius: 13, style: .continuous)
+    guard tail else { return box }
+    let level = Look.size / 2 - Look.inset(r.height), y = top ? r.minY + level : r.maxY - level     // level with the middle of the hand
+    let x = right ? r.minX : r.maxX, out = right ? -1.0 : 1.0
+    var tip = Path()
+    tip.move(to: CGPoint(x: x - out * 2, y: y - 8.2)); tip.addLine(to: CGPoint(x: x, y: y - 6.5))
+    tip.addLine(to: CGPoint(x: x + out * 5.6, y: y - 0.7)); tip.addQuadCurve(to: CGPoint(x: x + out * 5.6, y: y + 0.7), control: CGPoint(x: x + out * 6.4, y: y))
+    tip.addLine(to: CGPoint(x: x, y: y + 6.5)); tip.addLine(to: CGPoint(x: x - out * 2, y: y + 8.2)); tip.closeSubpath()
+    return box.union(tip)
+  }
+}
+
+struct Beside: PreferenceKey {                       // how large the bubble or the field beside the button is
   static let defaultValue = CGSize.zero
   static func reduce(value: inout CGSize, nextValue: () -> CGSize) { let n = nextValue(); if n != .zero { value = n } }
 }
 
-/// The button and the text beside it, in a corner of a window that always stays the same. Only the text changes, and the button
-/// can't move with it: they are laid out one over the other, and not in one row.
+struct HandControl: View {
+  @Environment(\.colorScheme) var scheme
+  let hover: Bool
+  var body: some View {
+    OffhandHand().fill(scheme == .dark ? Color.white : Color.black).frame(width: 25, height: 25)
+      .offset(x: 0.75, y: -0.5)                        // the middle, for the eye
+      .frame(width: Look.size, height: Look.size)
+      .modifier(HandSurface())
+      .overlay(Circle().fill(Color.primary.opacity(hover ? 0.08 : 0)))
+      .contentShape(Circle())
+  }
+}
+
+struct ActionStyle: ButtonStyle {
+  @Environment(\.colorSchemeContrast) var contrast
+  @Environment(\.colorScheme) var scheme
+  func makeBody(configuration: Configuration) -> some View {
+    let ink = Look.ink(scheme == .dark), rest = scheme == .dark ? 0.175 : 0.12
+    configuration.label.font(.system(size: 11)).foregroundStyle(ink).fixedSize()
+      .padding(.horizontal, 8.5).frame(minWidth: 40, minHeight: 22)
+      .background(ink.opacity(configuration.isPressed ? rest + 0.12 : rest), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(ink.opacity(contrast == .increased ? 0.65 : 0), lineWidth: 1))
+      .frame(minHeight: 28).contentShape(Rectangle())
+  }
+}
+
+/// Eight short lines in a circle. The bright one goes round once a second, in steps. macOS turns it, not this program: with SwiftUI's own clock
+/// (TimelineView), these few lines kept a whole processor core busy as long as the AI was thinking.
+struct Activity: View {
+  @Environment(\.accessibilityReduceMotion) var still
+  @Environment(\.colorScheme) var scheme
+  static func light(_ i: Int) -> Double { 1 - Double((8 - i) % 8) * 0.075 }      // of the line that is i steps clockwise from the top
+  var body: some View {
+    #if RENDER_ONLY
+    Canvas { c, size in
+      for i in 0..<8 {
+        var line = Path(); line.move(to: CGPoint(x: 0, y: -7.1)); line.addLine(to: CGPoint(x: 0, y: -4.7))
+        c.drawLayer { l in
+          l.translateBy(x: size.width / 2, y: size.height / 2); l.rotate(by: .degrees(Double(i) * 45))
+          l.stroke(line, with: .style(.foreground.opacity(Activity.light(i))), style: StrokeStyle(lineWidth: 1.55, lineCap: .round))
+        }
+      }
+    }
+    #else
+    Wheel(turns: !still, dark: scheme == .dark)
+    #endif
+  }
+}
+
+#if !RENDER_ONLY
+struct Wheel: NSViewRepresentable {
+  let turns: Bool, dark: Bool
+  func makeNSView(context: Context) -> WheelView { WheelView() }
+  func updateNSView(_ view: WheelView, context: Context) { view.show(turns, NSColor(Look.ink(dark)).cgColor) }
+}
+final class WheelView: NSView {
+  let wheel = CALayer()
+  var turns = true
+  override init(frame: NSRect) {
+    super.init(frame: frame); wantsLayer = true
+    for i in 0..<8 {
+      let line = CALayer(), turn = -Double(i) * .pi / 4                // clockwise: here, y counts upwards
+      line.bounds = CGRect(x: 0, y: 0, width: 1.55, height: 3.95); line.cornerRadius = 0.775; line.opacity = Float(Activity.light(i))
+      line.position = CGPoint(x: -5.9 * sin(turn), y: 5.9 * cos(turn)); line.transform = CATransform3DMakeRotation(turn, 0, 0, 1)
+      wheel.addSublayer(line)
+    }
+    layer?.addSublayer(wheel)
+  }
+  required init?(coder: NSCoder) { nil }
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  override func layout() { super.layout(); CATransaction.begin(); CATransaction.setDisableActions(true); wheel.position = CGPoint(x: bounds.midX, y: bounds.midY); CATransaction.commit() }
+  override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); go() }
+  override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); wheel.sublayers?.forEach { $0.contentsScale = window?.backingScaleFactor ?? 2 } }
+  func show(_ turns: Bool, _ ink: CGColor) { self.turns = turns; CATransaction.begin(); CATransaction.setDisableActions(true); wheel.sublayers?.forEach { $0.backgroundColor = ink }; CATransaction.commit(); go() }
+  func go() {
+    if !turns { wheel.removeAllAnimations(); return }
+    guard window != nil, wheel.animation(forKey: "turn") == nil else { return }
+    let a = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+    a.values = (0...7).map { -Double($0) * .pi / 4 }; a.calculationMode = .discrete; a.duration = 1; a.repeatCount = .infinity; a.isRemovedOnCompletion = false
+    wheel.add(a, forKey: "turn")
+  }
+}
+#endif
+
+/// The pointer, as an outline: "do this yourself, there".
+struct Pointer: Shape {
+  func path(in r: CGRect) -> Path {
+    let points = [(-5.0, -7.4), (-5.0, 5.7), (-2.05, 2.9), (0.8, 7.7), (3.0, 6.6), (1.05, 1.6), (5.3, 1.45)].map { CGPoint(x: r.midX + $0.0, y: r.midY + $0.1) }
+    var p = Path(); p.addLines(points); p.closeSubpath(); return p
+  }
+}
+
+/// What the bubble shows: one line, or a heading with a line below it.
+struct Note: Equatable {
+  var title = "", detail = "", icon = ""
+  var voice = false                                  // about the microphone: orange
+  var spoken = false, tail = false
+}
+
+extension Status {
+  var note: Note {
+    var n = Note(title: line, voice: spoken || mood == .listening, spoken: spoken)
+    switch given {                                     // you have clicked: that is seen at once
+    case .done: return Note(title: "Checking…", icon: "progress")
+    case .take(let o): return Note(title: o.kind == .resume ? "Going on…" : "Trying again…", icon: "progress")
+    default: break
+    }
+    if mood == .trouble {                              // the first sentence is the heading, if there is another one
+      let cut = problem.range(of: "[.!?] +(?=\\S)", options: .regularExpression)
+      if let cut, problem.distance(from: problem.startIndex, to: cut.lowerBound) <= 70 { return Note(title: String(problem[..<cut.lowerBound]), detail: String(problem[cut.upperBound...]), tail: true) }
+      return Note(title: "Needs attention", detail: problem, tail: true)
+    }
+    if stopped && !spoken {                            // after a stop by voice, hands-free mode is still on, and you should see that
+      let on = handsFree && !line.lowercased().contains("microphone")
+      return Note(title: line.isEmpty && !on ? "Stopped" : "Task stopped", detail: on ? "Hands-free on" : line.prefix(1).uppercased() + line.dropFirst(), voice: on)
+    }
+    switch mood {
+    case .idle, .trouble: break
+    case .listening: n.icon = "mic.fill"; if line.isEmpty { n.title = "Listening" }
+    case .thinking: n.icon = "progress"; if line.isEmpty { n.title = "Thinking…" }
+    case .working: n.icon = "progress"; if line.isEmpty { n.title = "Working…" }
+    case .typing: if line.isEmpty { n.title = "Answering…"; n.icon = "text.cursor" }
+    case .showing: n.icon = "pointer"; if line.isEmpty { n.title = "Follow the pointer" }
+    case .asking: n.icon = "questionmark.circle"
+    case .paused: n.icon = "pause.fill"; if line.isEmpty { n.title = "Paused" } else if line.hasPrefix("⏸ ") { n.title = String(line.dropFirst(2)) }
+    case .stopping: n.icon = "progress"; n.title = "Stopping task…"
+    }
+    if spoken { n.icon = "mic.fill" }
+    return n
+  }
+}
+struct Symbol: View {
+  @Environment(\.colorScheme) var scheme
+  let name: String, voice: Bool
+  var body: some View {
+    Group {
+      if name == "progress" { Activity() }
+      else if name == "pointer" { Pointer().stroke(style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round)) }
+      else { Image(systemName: name).font(.system(size: 15, weight: .medium)).foregroundStyle(voice ? Look.voice(scheme == .dark) : Look.ink(scheme == .dark)) }
+    }.frame(width: 18, height: 18).accessibilityHidden(true)
+  }
+}
+
+struct Callout: View {
+  let note: Note, act: Act?
+  var right = false, top = false
+  var perform: (Act) -> Void = { _ in }
+  @Environment(\.colorScheme) var scheme
+  @Environment(\.colorSchemeContrast) var contrast
+  var two: Bool { !note.detail.isEmpty }
+
+  var body: some View {
+    let ink = Look.ink(scheme == .dark)
+    HStack(spacing: 8) {
+      if !note.icon.isEmpty { Symbol(name: note.icon, voice: note.voice) }
+      VStack(alignment: .leading, spacing: 4) {
+        // Your own words: the end of them is what matters. A message is always shown whole.
+        Text(verbatim: note.title).font(.system(size: 13, weight: two ? .semibold : .regular))
+          .lineLimit(note.spoken ? 1 : two ? 2 : 10).truncationMode(note.spoken ? .head : .tail).fixedSize(horizontal: false, vertical: true)
+        if two {
+          HStack(spacing: 6) {
+            if note.voice { Image(systemName: "mic.fill").font(.system(size: 13)).foregroundStyle(Look.voice(scheme == .dark)).accessibilityHidden(true) }
+            Text(verbatim: note.detail).font(.system(size: 12)).lineLimit(9).fixedSize(horizontal: false, vertical: true)
+              .foregroundStyle(ink.opacity(note.voice || contrast == .increased ? 1 : 0.77))
+          }
+        }
+      }
+      .help(two ? note.title + "\n" + note.detail : note.title)
+      .accessibilityElement(children: .combine)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.vertical, two ? 4 : 5)
+      if let act { Button(act.label) { perform(act) }.buttonStyle(ActionStyle()) }
+    }
+    .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 5)
+    .frame(width: width, alignment: .leading).frame(minHeight: 38)
+    .foregroundStyle(ink)
+    .modifier(Surface(shape: Bubble(tail: note.tail, right: right, top: top)))
+  }
+  var width: CGFloat {
+    func wide(_ s: String, _ size: CGFloat, _ weight: NSFont.Weight) -> CGFloat { ceil((s as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: weight)]).width) + 1 }
+    let words = max(wide(note.title, 13, two ? .semibold : .regular), two ? wide(note.detail, 12, .regular) + (note.voice ? 20 : 0) : 0)
+    return min(Look.longest, max(Look.shortest, words + (note.icon.isEmpty ? 0 : 26) + (act.map { 8 + max(40, wide($0.label, 11, .regular) + 17) } ?? 0) + 22))
+  }
+}
+
+/// The hand and the bubble beside it, in a corner of a window that always stays the same. Only the bubble changes, and the hand can't move with it: both
+/// are laid over the same empty area, each by itself.
 struct Corner: View {
   @ObservedObject var model: Model
+  @Environment(\.colorScheme) var scheme
   var corner: Alignment { Alignment(horizontal: model.right ? .leading : .trailing, vertical: model.top ? .top : .bottom) }
   var status: Status { model.status }
 
   var body: some View {
-    ZStack(alignment: corner) {
-      text.padding(model.right ? .leading : .trailing, Look.size + 8)
-      button
-    }
-    .padding(Look.room)
-    .frame(width: Look.stage.width, height: Look.stage.height, alignment: corner)
-    .onPreferenceChange(Beside.self) { size in MainActor.assumeIsolated { model.beside = size } }
+    Color.clear
+      .overlay(alignment: corner) { beside.alignmentGuide(.bottom) { d in d[.bottom] + Look.inset(d.height) }.alignmentGuide(.top) { d in d[.top] - Look.inset(d.height) } }
+      .overlay(alignment: corner) { button }
+      .padding(Look.room)
+      .frame(width: Look.stage.width, height: Look.stage.height)
+      .onPreferenceChange(Beside.self) { size in MainActor.assumeIsolated { model.beside = size } }
   }
 
-  /// One line is level with the middle of the button; more lines grow away from the edge of the screen.
-  @ViewBuilder var text: some View {
-    if let q = status.question { asking(q).padding(model.top ? .top : .bottom, 5).transition(.opacity) }
-    else if model.open { field.padding(model.top ? .top : .bottom, 5).transition(.opacity) }
-    else if !status.line.isEmpty { line.padding(model.top ? .top : .bottom, 6).transition(.opacity) }
+  @ViewBuilder var beside: some View {
+    if model.open || status.presents {
+      Group {
+        if let q = status.question { asking(q) }
+        else if model.open { field }
+        else { Callout(note: status.note, act: status.act, right: model.right, top: model.top, perform: model.act) }
+      }
+      .background(GeometryReader { g in Color.clear.preference(key: Beside.self, value: g.size) })
+      .padding(model.right ? .leading : .trailing, Look.size + Look.gap)
+      .transaction { if model.open || !status.line.isEmpty { $0.animation = nil } }     // new words are simply there: a text that slides or stretches can't be read
+      .transition(.opacity)
+    }
   }
 
   var button: some View {
-    Text(status.mood.rawValue).font(.system(size: 21))
-      .id(status.mood).transition(.opacity)
-      .frame(width: Look.size, height: Look.size)
-      .modifier(Surface(shape: Circle()))
-      .overlay { if status.mood == .listening { Circle().stroke(Color.accentColor.opacity(0.6), lineWidth: 2) } }
-      .scaleEffect(model.over ? 1.05 : 1)
-      .contentShape(Circle())
+    HandControl(hover: model.over)
       #if JITTER
       .background(GeometryReader { g -> Color in Spot.button = g.frame(in: .global); return Color.clear })
       #endif
       .onHover { model.over = $0 }
       .help(status.mood.name + (status.model.isEmpty ? "" : " · " + status.model))
       .accessibilityElement().accessibilityLabel("Offhand: \(status.mood.name)").accessibilityAddTraits(.isButton)
+      .accessibilityHint(model.open ? "Closes the field" : "Opens a field to type into")
       .accessibilityAction { model.press() }
-  }
-
-  var line: some View {
-    // Your own words: the end of them is what matters. A message is always shown whole, on two lines if need be.
-    Text(status.line).font(.system(size: 13)).foregroundStyle(.primary)
-      .lineLimit(status.spoken ? 1 : 7).truncationMode(status.spoken ? .head : .tail)
-      .fixedSize(horizontal: false, vertical: true)
-      .frame(width: min(Look.longest - 26, ceil((status.line as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width) + 2), alignment: .leading)
-      .padding(.horizontal, 13).padding(.vertical, 8)
-      .modifier(Surface(shape: RoundedRectangle(cornerRadius: 16)))
-      .background(GeometryReader { g in Color.clear.preference(key: Beside.self, value: g.size) })
-      .transaction { $0.animation = nil }              // new words are simply there: a text that slides or stretches can't be read
   }
 
   /// "Can I ...?", and the answers to click. Anything else is typed into the field, or said.
   func asking(_ q: Question) -> some View {
-    VStack(alignment: .leading, spacing: 9) {
-      Text(q.text).font(.system(size: 13)).foregroundStyle(.primary).lineLimit(6).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
-      if model.open { typing("What should I do?") }
-      else {
-        HStack(spacing: 6) {
-          chip(q.always.isEmpty ? "Yes" : "Just this time", true) { model.answer("yes") }
-          if !q.always.isEmpty { chip("Always", false) { model.answer("always") }.help("Never asks again about \(q.always)") }
-          chip("Other…", false, model.press)
+    HStack(alignment: .top, spacing: 8) {
+      Symbol(name: "questionmark.circle", voice: false)
+      VStack(alignment: .leading, spacing: 7) {
+        Text(verbatim: q.text).font(.system(size: 13)).lineLimit(6).truncationMode(.middle).fixedSize(horizontal: false, vertical: true).padding(.top, 1)
+        if model.open { typing("What should I do?") }
+        else {
+          HStack(spacing: 6) {
+            Button(q.always.isEmpty ? "Yes" : "Just this time") { model.answer("yes") }
+            if !q.always.isEmpty { Button("Always") { model.answer("always") }.help("Never asks again about \(q.always)") }
+            Button("Other…", action: model.press)
+          }.buttonStyle(ActionStyle())
         }
-      }
+      }.frame(maxWidth: .infinity, alignment: .leading)
     }
-    .frame(width: Look.longest - 26, alignment: .leading)
-    .padding(.horizontal, 13).padding(.vertical, 10)
-    .modifier(Surface(shape: RoundedRectangle(cornerRadius: 16)))
-    .background(GeometryReader { g in Color.clear.preference(key: Beside.self, value: g.size) })
-    .transaction { $0.animation = nil }
-  }
-  func chip(_ name: String, _ first: Bool, _ action: @escaping () -> Void) -> some View {
-    Text(name).font(.system(size: 12, weight: .medium)).foregroundStyle(first ? Color.white : .primary)
-      .padding(.horizontal, 11).padding(.vertical, 5).background(first ? Color.accentColor : Color.primary.opacity(0.09), in: Capsule()).contentShape(Capsule())
-      .onTapGesture(perform: action).accessibilityElement().accessibilityLabel(name).accessibilityAddTraits(.isButton).accessibilityAction(.default, action)
+    .foregroundStyle(Look.ink(scheme == .dark))
+    .padding(.leading, 12).padding(.trailing, 10).padding(.top, 10).padding(.bottom, 7)
+    .frame(width: Look.longest, alignment: .leading)
+    .modifier(Surface(shape: Bubble()))
   }
 
   var field: some View {
-    typing(status.busy ? "Say something new" : "Ask Offhand")
-    .padding(.leading, 14).padding(.trailing, 5).frame(width: Look.field, height: 34)
-    .modifier(Surface(shape: Capsule()))
-    .background(GeometryReader { g in Color.clear.preference(key: Beside.self, value: g.size) })
-  }
-  func typing(_ hint: String) -> some View {
     HStack(spacing: 6) {
-      TextField(hint, text: $model.draft)
-        .textFieldStyle(.plain).font(.system(size: 13)).onSubmit(model.submit)
-      if status.busy && model.draft.isEmpty { round("stop.fill", "Stop", .red, model.stop) }
-      else { round("arrow.up", "Send", model.draft.allSatisfy(\.isWhitespace) ? .gray.opacity(0.35) : .accentColor, model.submit) }
+      if status.listening { Image(systemName: "mic.fill").foregroundStyle(Look.voice(scheme == .dark)).accessibilityLabel("Offhand is listening, too") }
+      typing(status.busy ? "Say something new" : "Ask Offhand")
     }
+    .foregroundStyle(Look.ink(scheme == .dark))
+    .padding(.leading, 12).padding(.trailing, 6).frame(width: Look.field, height: 38)
+    .modifier(Surface(shape: Bubble()))
   }
-
-  func round(_ symbol: String, _ name: String, _ color: Color, _ action: @escaping () -> Void) -> some View {
-    Image(systemName: symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
-      .frame(width: 24, height: 24).background(color, in: Circle()).contentShape(Circle())
-      .onTapGesture(perform: action).help(name).accessibilityLabel(name).accessibilityAddTraits(.isButton)
+  @ViewBuilder func typing(_ hint: String) -> some View {
+    let empty = model.draft.allSatisfy(\.isWhitespace), ink = Look.ink(scheme == .dark)
+    HStack(spacing: 6) {
+      TextField(hint, text: $model.draft).textFieldStyle(.plain).font(.system(size: 13)).onSubmit(model.submit)
+      if status.busy && !status.stopping && empty { Button("Stop", action: model.stop).buttonStyle(ActionStyle()) }
+      else {
+        Button(action: model.submit) {
+          Image(systemName: "arrow.up").font(.system(size: 13, weight: .semibold)).foregroundStyle(ink.opacity(empty ? 0.4 : 1))
+            .frame(width: 28, height: 28).background(ink.opacity(empty ? 0.08 : 0.175), in: Circle()).contentShape(Circle())
+        }.buttonStyle(.plain).help("Send").accessibilityLabel("Send").disabled(empty)
+      }
+    }
   }
 }
 
@@ -423,7 +741,8 @@ final class Stage: NSHostingView<Corner> {
   let files: Files, launcher: pid_t, model = Model(), panel: Panel, stage: Stage, guide: Guide
   var anchor = NSPoint.zero                          // the bottom right corner of the round button
   var waiting: [Waiting] = [], since = Date.distantPast, asideUntil = Date.distantPast, told = "", ticks = 0, focus = false
-  let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+  var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+  var given: Act?, givenAt = Date.distantPast        // the action that you clicked last
 
   init(_ files: Files, _ launcher: pid_t) {
     self.files = files; self.launcher = launcher; guide = Guide(files)
@@ -440,6 +759,7 @@ final class Stage: NSHostingView<Corner> {
     model.submit = { [unowned self] in submit() }
     model.stop = { [unowned self] in stop() }
     model.answer = { [unowned self] words in waiting.append(Waiting(words: words, at: Date())); close() }
+    model.act = { [unowned self] act in perform(act) }
     anchor = place(savedPlace())
     fit(); look()
     NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { _ in MainActor.assumeIsolated { self.fit() } }   // so that a quick click arrives
@@ -459,23 +779,25 @@ final class Stage: NSHostingView<Corner> {
   func move(by d: NSSize) { anchor = place(NSPoint(x: screen.maxX - anchor.x - d.width, y: anchor.y + d.height - screen.minY)); fit() }
   func keepPlace() { files.write("../button-place", "\(Int(screen.maxX - anchor.x)) \(Int(anchor.y - screen.minY))\n") }
   func fit() {
-    let right = anchor.x - Look.size - 8 - Look.longest < screen.minX, top = anchor.y + Look.stage.height > screen.maxY
+    let right = anchor.x - Look.size - Look.gap - Look.longest < screen.minX, top = anchor.y + Look.stage.height > screen.maxY
     if model.right != right { model.right = right }
     if model.top != top { model.top = top }
     let frame = NSRect(x: right ? anchor.x - Look.size - Look.room : anchor.x + Look.room - Look.stage.width,
                        y: top ? anchor.y + Look.size + Look.room - Look.stage.height : anchor.y - Look.room, width: Look.stage.width, height: Look.stage.height)
     if panel.frame != frame { panel.setFrame(frame, display: true) }
-    let empty = !filled.contains { $0.contains(NSEvent.mouseLocation) }
+    let empty = !(passive ? [filled[0]] : filled).contains { $0.contains(NSEvent.mouseLocation) }
     if panel.ignoresMouseEvents != empty && from == nil { panel.ignoresMouseEvents = empty }   // the rest of the window is only air: clicks go through
     tellPlace()
   }
   /// What can be seen of the window: the button, and the text or field beside it. On the screen, from the bottom left corner.
   var filled: [NSRect] {
     let button = NSRect(x: anchor.x - Look.size, y: anchor.y, width: Look.size, height: Look.size), b = model.beside
-    guard b != .zero, model.open || !model.status.line.isEmpty else { return [button] }
-    let y = model.top ? button.maxY - 5 - b.height : button.minY + 5
-    return [button, NSRect(x: model.right ? button.maxX + 8 : button.minX - 8 - b.width, y: y, width: b.width, height: b.height)]
+    guard b != .zero, model.open || model.status.presents else { return [button] }
+    let inset = Look.inset(b.height), y = model.top ? button.maxY - inset - b.height : button.minY + inset
+    return [button, NSRect(x: model.right ? button.maxX + Look.gap : button.minX - Look.gap - b.width, y: y, width: b.width, height: b.height)]
   }
+  /// While Offhand only listens, the bubble is there all the time and has nothing to click. What is under it can still be clicked.
+  var passive: Bool { !model.open && model.status.mood == .listening && model.status.act == nil }
   var from: NSPoint? { stage.from }
   /// The AI's tools read this, so that a click there goes to what is underneath: x y width height, from the top left corner.
   func tellPlace() {
@@ -493,16 +815,16 @@ final class Stage: NSHostingView<Corner> {
     else if !panel.isVisible && Date() > asideUntil { panel.orderFrontRegardless(); tellPlace() }
     if !waiting.isEmpty { waiting = files.stillWanted(waiting) }
     if let next = waiting.first, files.send(next.words, at: next.at) { waiting.removeFirst() }
-    // No flicker: thinking, working and answering take turns quickly, so each emoji stays for a moment. The text is never late.
+    // No flicker: thinking, working and answering take turns quickly, so each phase stays for a moment. The text is never late.
     var next = Status(files)
+    if let act = given { if next.act == act && Date().timeIntervalSince(givenAt) < 3 { next.given = act } else { given = nil } }   // not taken after 3 seconds: you may try again
     let calm = [Mood.thinking, .working, .typing], old = model.status
     if next.mood != old.mood && calm.contains(next.mood) && calm.contains(old.mood) && Date().timeIntervalSince(since) < 0.8 { next.mood = old.mood }
     if next != old {
-      let appears = next.mood != old.mood || next.line.isEmpty != old.line.isEmpty
+      let appears = next.presents != old.presents
       if next.mood != old.mood { since = Date() }
       if appears && !still { withAnimation(.easeInOut(duration: 0.15)) { model.status = next } } else { model.status = next }
     }
-    // The ring while it listens stands still. It used to breathe, and that kept a whole processor core busy, all the time that hands-free mode is on.
     fit()
   }
 
@@ -538,6 +860,17 @@ final class Stage: NSHostingView<Corner> {
     model.draft = ""; waiting.append(Waiting(words: words, at: Date())); close()
   }
   func stop() { waiting = []; files.stop(); close() }
+  /// A click on the action in the bubble. Each one counts once.
+  func perform(_ act: Act) {
+    guard given != act, Status(files).act == act else { return }     // the bubble may be a moment old
+    switch act {
+    case .stop: stop(); return
+    case .done(let id): guard files.done(id) else { return }
+    case .turnOff: files.listen(false)                 // only ever off, however often
+    case .take(let o): waiting.append(Waiting(words: "/\(o.kind.rawValue) \(o.id)", at: Date(), offer: o))
+    }
+    given = act; givenAt = Date(); look()
+  }
   func windowDidResignKey(_ notification: Notification) { close() }     // you clicked somewhere else; what you typed is kept
 
   func menu() -> NSMenu {
@@ -571,12 +904,20 @@ final class Stage: NSHostingView<Corner> {
       case "stop": files.stop()
       case "listen": files.listen(true)
       case "deaf": files.listen(false)
+      case "done": print(files.done(arguments[2]) ? "done" : "nothing to do")
+      case "act": print(Status(files).act?.label ?? "none")
+      case "offer":                                    // is a click on this offer still wanted?
+        let words = arguments[2].split(separator: " ").map(String.init), offer = Offer(kind: .init(rawValue: words[0])!, id: words[1])
+        print(files.stillWanted([Waiting(words: "", at: Date(), offer: offer)]).isEmpty ? "over" : "wanted")
       case "wanted":                                   // seconds ago: what of this is still wanted?
         print(files.stillWanted(arguments[2].split(separator: " ").map { Waiting(words: String($0), at: Date().addingTimeInterval(-(Double($0) ?? 0))) }).map(\.words).joined(separator: " "))
       default: print(files.send(arguments[2]) ? "sent" : "waits")
       }
       return
     }
+    #if RENDER_ONLY
+    if arguments.first == "--board" { app.setActivationPolicy(.prohibited); board(arguments); return }
+    #endif
     if arguments.first == "--render" { app.setActivationPolicy(.prohibited); render(arguments); return }
     if arguments.first == "--sketch" { app.setActivationPolicy(.prohibited); sketch(arguments); return }
     #if RENDER_ONLY
@@ -585,6 +926,9 @@ final class Stage: NSHostingView<Corner> {
     if !(ProcessInfo.processInfo.environment["OFFHAND_LISTEN_TEST"] ?? "").isEmpty { print("REFUSED: a test wanted to show the button"); exit(3) }
     guard arguments.count == 2, let launcher = pid_t(arguments[1]) else { print("usage: button RUN_DIR LAUNCHER_PID"); exit(2) }
     app.setActivationPolicy(.accessory)               // no icon in the Dock
+    #if DEMO                                          // only in a test build: light or dark, whatever the Mac is set to
+    if let look = ProcessInfo.processInfo.environment["OFFHAND_LOOK"] { app.appearance = NSAppearance(named: look == "dark" ? .darkAqua : .aqua) }
+    #endif
     let menu = NSMenu(), edit = NSMenuItem(), items = NSMenu()      // so that Cmd+V and the like work in the field
     for (title, action, key) in [("Cut", #selector(NSText.cut(_:)), "x"), ("Copy", #selector(NSText.copy(_:)), "c"), ("Paste", #selector(NSText.paste(_:)), "v"), ("Select All", #selector(NSText.selectAll(_:)), "a")] { items.addItem(withTitle: title, action: action, keyEquivalent: key) }
     edit.submenu = items; menu.addItem(edit); app.mainMenu = menu
@@ -623,6 +967,35 @@ final class Stage: NSHostingView<Corner> {
     after(1.6) { keeper.submit() }
     after(2.1) { print("sent: \(keeper.files.text("voice-task")), closed: \(!keeper.model.open), keyboard back: \(!keeper.panel.isKeyWindow), tools go on: \(!keeper.files.has("../listening")), front stays: \(front() == before)"); exit(0) }
     #endif
+    #if CLICKS                                        // only in a test build: clicks on each action, made up inside this program. Your mouse and keyboard aren't used
+    let r = keeper.files
+    var row: [() -> Void] = [], keys = false, front = false
+    func click(_ fromHand: Double, _ up: Double, twice: Bool = false) {      // so far to the left of the bubble's edge, and above the middle of the hand
+      let at = NSPoint(x: keeper.panel.frame.width - Look.room - Look.size - Look.gap - fromHand, y: Look.room + Look.size / 2 + up)
+      for _ in 0..<(twice ? 2 : 1) { for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        app.postEvent(NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: keeper.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
+      } }
+    }
+    func clean() { for f in (try? FileManager.default.contentsOfDirectory(atPath: r.dir)) ?? [] where f != "button" { r.remove(f) } }
+    func step(_ name: String, _ files: [String: String], _ press: @escaping () -> Void, _ said: @escaping () -> String) {
+      row.append { clean(); for (f, s) in files { r.write(f, s) } }
+      row.append { press() }
+      row.append { print("\(name): \(said().replacingOccurrences(of: "\n", with: " | "))") }
+    }
+    step("Stop", ["busy": "1", "phase": "thinking"], { click(30, 0) }) { r.text("STOP") }
+    step("Done", ["busy": "1", "phase": "showing", "mark": #"{"id":"7-1","shape":"circle","x":300,"y":300,"w":60,"h":26,"text":"Select the ticket","wait":true}"#], { click(30, 0) }) { r.text("marked").split(separator: " ").prefix(2).joined(separator: " ") + ", then: " + keeper.model.status.note.title }
+    step("Resume", ["STOP": "paused after 40 steps", "resume": "71"], { click(36, 0, twice: true) }) { r.text("voice-task") + ", waiting: \(keeper.waiting.count)" }
+    step("Turn Off", ["said": "■ Stopped: you said \"stop\"", "sign": "🎤 Listening", "hands-free": "on"], { click(36, 0, twice: true) }) { r.text("listen.request") }
+    step("Retry", ["retry": "72\tNo connection to Claude\tCheck the internet."], { click(30, 0) }) { r.text("voice-task") }
+    step("Just this time", ["busy": "1", "phase": "working", "question": "check\tnormal commands\nCan I run “ls” in Terminal?"], { click(230, -3) }) { r.text("voice-task") }
+    step("Always", ["busy": "1", "phase": "working", "question": "check\tnormal commands\nCan I run “ls” in Terminal?"], { click(140, -3) }) { r.text("voice-task") }
+    step("beside the button", ["busy": "1", "phase": "thinking"], { click(120, 0) }) { "STOP is there: \(r.has("STOP"))" }
+    Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in MainActor.assumeIsolated { if keeper.panel.isKeyWindow { keys = true }; if app.isActive || NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() { front = true } } }
+    Timer.scheduledTimer(withTimeInterval: 0.35, repeats: true) { _ in MainActor.assumeIsolated {
+      if row.isEmpty { print("took the keyboard: \(keys), came to the front: \(front)"); exit(0) }
+      row.removeFirst()()
+    } }
+    #endif
     // Not app.run(): that would put this in front of the app you're in. The listening box does it the same way.
     while true {
       if let event = app.nextEvent(matching: .any, until: Date().addingTimeInterval(0.1), inMode: .default, dequeue: true) { app.sendEvent(event) }
@@ -643,8 +1016,8 @@ final class Stage: NSHostingView<Corner> {
     }.frame(width: 600, height: 420)
     picture(scene, dark, to: arguments[1])
   }
-  @MainActor static func picture<V: View>(_ scene: V, _ dark: Bool, to file: String) {
-    let view = NSHostingView(rootView: scene)
+  @MainActor static func picture<V: View>(_ scene: V, _ dark: Bool, contrast: Bool = false, to file: String) {
+    let view = NSHostingView(rootView: scene.environment(\._colorSchemeContrast, contrast ? .increased : .standard))
     let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize), styleMask: [.borderless], backing: .buffered, defer: true)   // never shown
     window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     window.contentView = view; view.layoutSubtreeIfNeeded()
@@ -658,9 +1031,30 @@ final class Stage: NSHostingView<Corner> {
   @MainActor static func render(_ arguments: [String]) {
     let model = Model(), dark = arguments.contains("dark")
     model.status = Status(Files(dir: arguments[2])); model.open = arguments.contains("open"); model.right = arguments.contains("right"); model.top = arguments.contains("top")
-    if arguments.count > 3, let words = arguments.dropFirst(3).last, !["dark", "open", "right", "top"].contains(words) { model.draft = words }
-    let scene = Corner(model: model).frame(width: 400, height: 132, alignment: Alignment(horizontal: model.right ? .leading : .trailing, vertical: model.top ? .top : .bottom))
-      .background(LinearGradient(colors: dark ? [Color(red: 0.16, green: 0.18, blue: 0.27), Color(red: 0.09, green: 0.10, blue: 0.15)] : [Color(red: 0.80, green: 0.86, blue: 0.94), Color(red: 0.90, green: 0.89, blue: 0.95)], startPoint: .topLeading, endPoint: .bottomTrailing))
-    picture(scene, dark, to: arguments[1])
+    if arguments.count > 3, let words = arguments.dropFirst(3).last, !["dark", "open", "right", "top", "contrast"].contains(words) { model.draft = words }
+    let scene = Corner(model: model).frame(width: 400, height: 240, alignment: Alignment(horizontal: model.right ? .leading : .trailing, vertical: model.top ? .top : .bottom))
+      .background(dark ? Color(red: 0.075, green: 0.075, blue: 0.082) : Color(white: 0.93))
+    picture(scene, dark, contrast: arguments.contains("contrast"), to: arguments[1])
   }
 }
+
+#if RENDER_ONLY
+// Six states, each from a run folder like a real one, at the same places and in the same size as on the approved picture (1536 × 1024).
+extension Main {
+  @MainActor static func board(_ arguments: [String]) {
+    let dark = arguments.contains("dark"), k = 112 / Look.size, dirs = arguments.dropFirst(2).filter { $0 != "dark" }
+    let middles = [CGPoint(x: 648.5, y: 212.5), CGPoint(x: 1383, y: 212.5), CGPoint(x: 648.5, y: 492.5), CGPoint(x: 1384.5, y: 492.5), CGPoint(x: 648.5, y: 792), CGPoint(x: 1385, y: 792)]
+    let scene = ZStack(alignment: .topLeading) {
+      dark ? Color(red: 0.071, green: 0.071, blue: 0.078) : Color(white: 0.93)
+      ForEach(Array(zip(dirs, middles).enumerated()), id: \.offset) { _, one in
+        let model = { () -> Model in let m = Model(); m.status = Status(Files(dir: one.0)); return m }()
+        Corner(model: model).frame(width: Look.stage.width, height: Look.stage.height)
+          .offset(x: one.1.x / k + Look.size / 2 + Look.room - Look.stage.width, y: one.1.y / k + Look.size / 2 + Look.room - Look.stage.height)
+      }
+    }.frame(width: 1536 / k, height: 1024 / k)
+    let renderer = ImageRenderer(content: scene.environment(\.colorScheme, dark ? .dark : .light)); renderer.scale = k
+    guard let image = renderer.cgImage, let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { exit(1) }
+    try? data.write(to: URL(fileURLWithPath: arguments[1]))
+  }
+}
+#endif

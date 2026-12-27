@@ -66,7 +66,7 @@ if [[ $task == "(This is from Offhand, not from the user."* ]]; then   # it is a
 fi
 [[ $now == *slowly* ]] && still                   # hasn't read the task yet
 [[ $now == *silent* ]] && exit 3                 # ends without having read it, as without internet
-print -r -- "$hello"
+print -r -- "$hello"; [[ -e $D/no-net ]] && now=offline
 case $now in
   *wait*) go_on ;;
   ask*) print -r -- "2026-01-01T00:00:00Z ASK Delete \"report.pdf\"?"$'\n'"It can't be undone." >> "$D"/state/run.*/actions.log; go_on ;;
@@ -101,9 +101,12 @@ case $now in
       print -r -- '{"type":"user","message":{"content":[{"type":"tool_result","content":[{"type":"text","text":"ok"},{"type":"image","data":""}]}]}}'
       sleep 0.02
     done ;;
-  *offline*)
-    for i in {1..5}; do print -r -- '{"type":"system","subtype":"api_retry","attempt":'$i',"max_retries":10,"error_status":null,"error":"unknown"}'; done; sleep 0.5
+  *"cut off"*)
+    print -r -- '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__mac__click","input":{"x":1,"y":2}}]}}'; print -r -- "2026-01-01T00:00:00Z DO  click \"Send\"" >> "$D"/state/run.*/actions.log; sleep 0.2
     print -r -- '{"type":"result","subtype":"success","is_error":true,"result":"API Error: Connection error."}'; exit 1 ;;
+  *offline*) [[ -e $D/online ]] || {
+    for i in {1..5}; do print -r -- '{"type":"system","subtype":"api_retry","attempt":'$i',"max_retries":10,"error_status":null,"error":"unknown"}'; done; sleep 0.5
+    print -r -- '{"type":"result","subtype":"success","is_error":true,"result":"API Error: Connection error."}'; exit 1; } ;;
   *big*)                                          # a conversation that has got long, with a question answered in a dialog
     print -r -- "2026-01-01T00:00:00Z ASK Send \"Hi\" to Ann?"$'\n'"She is waiting."$'\n'"2026-01-01T00:00:01Z ANSWER Yes" >> "$D"/state/run.*/actions.log
     print -r -- '{"type":"assistant","message":{"usage":{"input_tokens":10,"cache_read_input_tokens":50000},"content":[]}}' ;;
@@ -315,7 +318,7 @@ listens_part() (   # hands-free mode is on from the start, unless you don't want
   says "remember this"; within 6 '(( $(tasks) == 1 )) && free'; first=$RUN w1=$WINDOW d1=$D; D2=$T/listens2; mkdir "$D2"; : > "$D2/tasks"; : > "$D2/bubble"; mkfifo "$D2/in"
   D=$D2 BUBBLE_LOG=$D2/bubble "${command[@]}" < "$D2/in" > "$D2/out" 2>&1 & second=$!; exec 4> "$D2/in"; check "a second window doesn't listen as well, and says so" 10 'grep -q "Another Offhand window is already listening" "$D2/out" && (( $(grep -c "^on" "$d1/ears-log") == 1 )) && [[ ! -s $D2/ears-log ]]'
   exec 4>&-; within 8 '! kill -0 $second 2>/dev/null'
-  types "/hands-free at start off"; check "it can be switched off for good" 3 'shows "starts without listening" && [[ -e $D/state/starts-quiet ]]'; print press > "$RUN/listen.request"; within 20 'heard "microphone is off" && [[ ! -e $RUN/ears ]]'; types "/restart"; within 20 'shows "Our conversation goes on"'; sleep 1.5
+  types "/hands-free at start off"; check "it can be switched off for good" 3 'shows "starts without listening" && [[ -e $D/state/starts-quiet ]]'; print "talk off" > "$RUN/listen.request"; within 20 'heard "microphone is off" && [[ ! -e $RUN/ears ]]'; types "/restart"; within 20 'shows "Our conversation goes on"'; sleep 1.5
   check "/restart leaves it off if you had switched it off" 1 '(( $(grep -c "^on" "$D/ears-log") == 1 ))'; within 8 '(( $(grep -c ready "$D/state/listen.log") >= 3 ))'; types "/quit"; within 6 'gone $WINDOW'
   "${command[@]}" < /dev/null > "$D/out" 2>&1; check "then the next start is quiet" 1 '(( $(grep -c "^on" "$D/ears-log") == 1 )) && shows "press Cmd+Comma and talk"'
   mkfifo "$D/in2"; "${command[@]}" < "$D/in2" > "$D/out" 2>&1 & WINDOW=$!; exec 3> "$D/in2"; within 10 'shows /quit'; types "/hands-free at start on"; check "and on again" 3 'shows "listens as soon as it starts" && [[ ! -e $D/state/starts-quiet ]]'; types "/quit"; within 6 'gone $WINDOW'
@@ -518,6 +521,7 @@ hands_free_part() (   # talking without holding a key
   export OFFHAND_EARS=$T/ears
   open_window hands_free --hands-free
   check "--hands-free listens right away" 5 'heard "hands-free: listening"'
+  check "the round button can see for certain that it is on" 2 '[[ "$(<"$RUN/hands-free")" == on ]]'
   hears prompt "Open the news."; check "what you said reaches the AI when you pause" 5 '[[ $(last_task) == "Open the news." ]] && shows "🎤 Open the news."'
   within 6 'free'; hears prompt "wait for me"; within 6 '[[ $(last_task) == "wait for me" ]] && grep -q "live Working" "$D/bubble"'
   hears prompt "Now the weather."; sleep 1; check "what you say during a task doesn't interrupt it" 1 '[[ $(last_task) == "wait for me" ]] && ! free'
@@ -527,7 +531,9 @@ hands_free_part() (   # talking without holding a key
   types "/pause 3"; types "/hands-free"; check "/hands-free switches it on again, with the new /pause" 6 'grep -qx -- "start --pause 3 --level 5" "$D/told"'
   within 6 'heard "ready" && (( $(grep -c "hands-free: listening" "$D/state/listen.log") >= 2 ))'; types "/limit 5 50"; hears prompt "All the steps."
   check "a pause to save AI usage leaves the microphone on" 6 'shows "Paused to save your AI usage" && free && sleep 0.5 && (( $(grep -c "the microphone is off" "$D/state/listen.log") == 1 ))'
+  check "so the button still says that it is on, and offers to go on" 1 '[[ "$(<"$RUN/hands-free")" == on && "$(<"$RUN/resume")" == <->* ]]'
   hears prompt "Continue."; check "so you can just say \"continue\"" 6 '[[ $(last_task) == *"Go on with the task now."*"Continue." ]] && free'
+  print "talk off" > "$RUN/listen.request"; check "\"Turn Off\" beside \"Hands-free on\": the button sees that it is off once the microphone is" 5 '[[ ! -e $RUN/hands-free && ! -e $RUN/ears ]]'
   types "/quit"; check "closing Offhand switches the microphone off" 6 'gone $WINDOW && ! pgrep -f "${T#/private}/ears" > /dev/null'
 )
 
@@ -573,7 +579,7 @@ early_part() (   # the AI's program starts when you begin to speak, and waits fo
   types ""; says "stop"; within 6 free; speak; within 3 waiting; types "/quit"; check "closing Offhand ends one that is still waiting" 5 'gone $WINDOW && ! waiting && ! pgrep -f "$D/state" > /dev/null'
 )
 
-parts=(early thinking spoken talking stopping just_before button_stop asking listens restart limits afresh questions quick hands_free listening ends typed piped one_task two_windows leaving) expected=170
+parts=(early thinking spoken talking stopping just_before button_stop asking listens restart limits afresh questions quick hands_free listening ends typed piped one_task two_windows leaving) expected=173
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   slot; [[ $part == leaving ]] && wait   # that part starts up to 3 windows by itself

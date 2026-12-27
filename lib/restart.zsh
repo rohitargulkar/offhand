@@ -9,7 +9,7 @@ CAME_BACK=0 WHY_BACK=""           # was this window just restarted? why?
 VERSION="" VERSION_LOG="" VERSION_SEEN=0 VERSION_AT=0 QUIET_SINCE=0
 GIT=/Library/Developer/CommandLineTools/usr/bin/git   # never /usr/bin/git: without Apple's tools, that opens a window that offers to install them
 KEPT=(brain SESSION_ID SESSION_BRAIN SESSION_MODEL NOW_MODEL NOW_EFFORT MODEL_BY EFFORT_BY SET_MODEL SET_EFFORT SIZE TALK NOTE QUICK AFRESH NOTES NOTES_OF BEFORE BEFORE_AT
-  TASKS STEPS PICTURES SINCE LAST PAUSED LONG LAST_LOCK HALF)
+  TASKS STEPS PICTURES SINCE LAST PAUSED PAUSE_OVER RETRY_LINE RETRY_SPOKEN RETRY_AT OFFER_SINCE LONG LAST_LOCK HALF)
 
 which_version() {   # what is installed now; empty if nobody can tell
   if [[ -n ${OFFHAND_VERSION_FILE:-} ]]; then cat "$OFFHAND_VERSION_FILE" 2>/dev/null   # for tests

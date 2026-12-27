@@ -443,9 +443,12 @@ bubble() {   # bubble MODE TEXT: show TEXT there; MODE is live (stays up), end (
 HALT_SEEN=""
 hush() {   # hush [now]: ends it, and shows that the stop was heard. Without "now": only if there has been a stop since the last look
   local at="" shown=""
-  if [[ ${1:-} != now ]]; then
+  if [[ ${1:-} == now ]]; then forget_offers
+  else
     [[ -s $RUN/halted ]] && at=$(<"$RUN/halted"); [[ $at == "$HALT_SEEN" ]] && return 0
     HALT_SEEN=$at
+    [[ $at == *"you switched hands-free mode off" ]] && { bubble hide; return 0; }   # quiet at once, but it was no stop: a paused task can still go on
+    [[ ${at%% *} == <-> ]] && (( ${at%% *} > OFFER_SINCE * 1000 )) && forget_offers
     [[ -s $RUN/bubble ]] && shown=$(<"$RUN/bubble"); [[ $shown == *$'\n'"■"* ]] && return 0   # it says so already
   fi
   bubble end "■ Stopped."
@@ -484,7 +487,7 @@ check_listener() {   # start it again if it has crashed: without it, the keys an
   [[ -n $LISTENER ]] && ! kill -0 $LISTENER 2>/dev/null || return 0
   LISTENER=""
   local listened=0; [[ -e $RUN/ears ]] && listened=1   # this file is there as long as hands-free mode is on
-  rm -f "$RUN/ears" "$RUN/sign"                        # what the old one said is no longer true; its microphone goes off when it is gone
+  rm -f "$RUN/ears" "$RUN/sign" "$RUN/hands-free"      # what the old one said is no longer true; its microphone goes off when it is gone
   (( SECONDS - LISTENER_SINCE > 60 )) && LISTENER_CRASHES=0
   if (( ++LISTENER_CRASHES <= 3 )); then start_listener; (( listened )) && print "talk on" > "$RUN/listen.request"   # but not over and over
   else say "${c_yellow}Listening stopped working in this window.${c_off} You can still type. Restarting Offhand may help; the log is $STATE/listen.log"
@@ -711,6 +714,7 @@ next_task() {   # waits for a typed line or a spoken task; sets REPLY and SPOKEN
     [[ -n $SAID || -s $RUN/voice-task ]] && print -r -- $$ > "$RUN/busy"
     if [[ -n $SAID ]] || take_spoken; then
       REPLY=$SAID SPOKEN=1 SAID=""
+      [[ $REPLY == /(resume|retry)\ <-> ]] && return 0   # a click in the bubble, see take_offer
       [[ -t 1 ]] && { print -n $'\r\e[K'; print_prompt; }   # over a half-typed line, which comes back at the next prompt
       print -r -- "🎤 $REPLY"
       return 0
@@ -721,7 +725,7 @@ next_task() {   # waits for a typed line or a spoken task; sets REPLY and SPOKEN
     release_work
     zselect -t 5 -r 0           # wait up to 0.05 s for a typed line (a half-typed one stays in the terminal)
     if (( $? == 1 )); then   # nothing yet
-      check_listener; open_ahead; think_ahead; hush
+      check_listener; open_ahead; think_ahead; hush; old_offer
       if time_to_update; then REPLY=/restart WHY_BACK=new PICKED=$EPOCHREALTIME BY_FILE=0; return 0; fi
       if you_are_speaking; then warm_up; WARM_AT=$SECONDS; elif [[ -n $WARM_PID ]] && (( SECONDS - WARM_AT > 45 )); then cool_down; fi
       continue
@@ -812,7 +816,8 @@ run_task() {
   while kill -0 $BRAIN_PID 2>/dev/null; do
     if answer_here; then :   # it has asked you something, and waits
     elif [[ ! -e $RUN/STOP && -s $RUN/voice-task ]]; then   # you said something during the task
-      if means_stop "$(<"$RUN/voice-task")"; then
+      if old_click; then rm -f "$RUN/voice-task"
+      elif means_stop "$(<"$RUN/voice-task")"; then
         print -r -- "you said \"$(<"$RUN/voice-task")\"" > "$RUN/STOP"   # from here on like the emergency stop
         rm -f "$RUN/voice-task"
       else
@@ -861,7 +866,7 @@ run_task() {
   fi
   if freshening; then return 132; fi   # see work
   if paused; then
-    NOTE="(You were paused, only to save the user's AI usage. This is my next message.$missed) " PAUSED=1
+    NOTE="(You were paused, only to save the user's AI usage. This is my next message.$missed) " PAUSED=1 PAUSE_OVER=0 OFFER_SINCE=$EPOCHREALTIME
     step_limits
     local why="This task has taken $(( LAST + CARRIED )) steps."
     (( LAST + CARRIED == 0 )) && why="What comes next would have been more steps than the limit allows."
@@ -1259,7 +1264,7 @@ switch_brain() {
   [[ $1 == $brain && ${2:-} != fresh ]] && { say "Brain: $(brain_label) · $ACCOUNT"; show_choice; return 0; }   # nothing changes
   brain=$1
   if check_brain; then
-    SESSION_ID="" NOTE="" SIZE=0 QUICK="" NOTES=""
+    SESSION_ID="" NOTE="" SIZE=0 QUICK="" NOTES="" RETRY_LINE=""
     [[ ${2:-} == fresh ]] && TALK="" AFRESH=0
     if [[ -n $TALK && $brain != $old ]]; then
       AFRESH=1 FRESH_WHY="The user has switched to you from another AI ($([[ $old == gpt ]] && print ChatGPT || print Claude)) in the middle of a conversation."
@@ -1318,16 +1323,21 @@ repl() {
     say "${c_dim}♻️  $([[ $WHY_BACK == new ]] && print 'This is the new version of Offhand.' || print 'Offhand has restarted.') Our conversation goes on.${c_off}"
     bubble end "♻️ $([[ $WHY_BACK == new ]] && print 'Updated' || print 'Restarted'). I still know what we were doing."; CAME_BACK=0 WHY_BACK=""
   else banner; load_memory; fi
-  local line word first note ended heard rules took_from same
+  local line word first note ended heard rules took_from same alone
   (( hands_free )) && listen_now
   while true; do
     think_again   # if Offhand has done it by itself
+    offers
     print_prompt
     [[ -t 0 ]] && stty pendin 2>/dev/null   # the terminal shows a half-typed line again
     next_task || { print; break; }
     line=$REPLY
     word=${(L)${line//[[:space:]]/}} first=${line%%[[:space:]]*}
     [[ ${(L)first} == /help ]] && word=/help
+    if [[ $line == /(resume|retry)\ <-> ]]; then
+      take_offer "$first" "${line#* }" || continue
+      line=$REPLY word=${(L)${REPLY//[[:space:]]/}} first=${REPLY%%[[:space:]]*}
+    fi
     if (( SPOKEN )); then
       word=$(bare_word "$line")   # Dictation may write "Quit."
       means_stop "$line" && { say "${c_dim}Nothing is running.${c_off}"; hush now; continue; }
@@ -1351,7 +1361,7 @@ repl() {
       /effort*) (( SPOKEN )) || set_effort "${line#*[eE]ffort}"; continue ;;
       /limit*) (( SPOKEN )) || set_limit "${line#*limit}"; continue ;;
       /long*) (( SPOKEN )) || set_long "${line#*long}"; continue ;;
-      /new|/reset) SESSION_ID="" NOTE="" NOTES="" TALK="" SIZE=0 PAUSED=0 AFRESH=0 QUICK="" SESSION_MODEL="" BEFORE="" FRESH_WHY=""; rm -f "$STATE/memory"
+      /new|/reset) SESSION_ID="" NOTE="" NOTES="" TALK="" SIZE=0 PAUSED=0 RETRY_LINE="" AFRESH=0 QUICK="" SESSION_MODEL="" BEFORE="" FRESH_WHY=""; rm -f "$STATE/memory"
         say "${c_dim}Fresh conversation.$( (( $#RULES )) && print " Your rules still count (/memory shows them).")${c_off}"; continue ;;
       /memory|/forget) (( SPOKEN )) || { memory_words "$word" && do_memory "$line"; }; continue ;;
       /voice|/talk) open_listener; continue ;;
@@ -1384,6 +1394,7 @@ repl() {
       [[ $NOTE == "(This is my spoken answer"* ]] && NOTE=$TOOK_BACK
     fi
     claim_work || { others_work; SAID="" GOES_ON=""; continue; }
+    RETRY_LINE="" alone=${GOES_ON:+no}; no_offer   # from here on, something else is going on
     # The order matters: whoever stops writes "halted" first and then looks for "busy". So one of the two always sees the other.
     rm -f "$RUN/STOP"
     print -r -- $$ > "$RUN/busy"   # tells the listening box that a task is running
@@ -1433,6 +1444,7 @@ repl() {
       start_afresh; FRESH_WHY="" note=$NOTE NOTE=""
       work "$line" "$note"; ended=$?
     fi
+    [[ -z $alone && -z $GOES_ON && -z $SAID && $line == "$heard" ]] && (( ended && ended != 130 && ended != 131 && LAST == 0 )) && may_retry "$line" $same
     (( ended == 130 || ended == 131 )) && drop_typed   # also after a pause: a "continue" from before it, perhaps typed by the AI, doesn't count
     if [[ -z $GOES_ON ]]; then LONG=0    # what you say during a long job belongs to it, and shares its steps
     elif (( LONG )); then LONG=$(( LONG > LAST ? LONG - LAST : 1 )); fi

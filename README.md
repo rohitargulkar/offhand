@@ -62,26 +62,32 @@ Keep the Terminal window small and to one side, because the AI sees everything o
 
 ### The button
 
-A small round button sits in the bottom right corner of the screen. Its emoji says what Offhand is doing:
+A small round button with a hand sits in the bottom right corner of the screen. The hand never changes. A bubble beside it says what Offhand is doing, and has at most one button, for what you may want to do next:
 
-| | |
-| --- | --- |
-| 👋 | ready |
-| 👂 | listening; your words appear beside it as you speak |
-| 🤔 | thinking |
-| 🛠️ | working on your Mac |
-| ✍️ | answering you |
-| 👉 | showing you something |
-| ⏸️ | waiting, because you are using the mouse or keyboard |
-| ❓ | it has a question for you |
+| The bubble says | What it means | Button |
+| --- | --- | --- |
+| *(nothing)* | ready | |
+| 🎤 Listening | hands-free listening is on; your words appear here as you speak | |
+| Thinking…, Working…, or what it is doing | it is working on your task | **Stop** |
+| Select the ticket *(or another step)* | it shows you what to do, and waits | **Done**: you have done it, and Offhand looks for itself |
+| Go ahead, I'll wait. | you are using the mouse or keyboard, so it holds still | **Stop** |
+| Can I …? | it needs your permission | **Just this time**, **Always**, **Other…** |
+| Paused | it has paused to save your AI usage | **Resume**: the same as saying "continue" |
+| Task stopped | and, if you have only said "stop": 🎤 Hands-free on | **Turn Off**: the microphone |
+| No connection to Claude | nothing had been done yet | **Retry**: gives the same task again |
+| something else, with a small arrow to the hand | a problem that you should know about | |
 
-**Click it** to type a task, and press Return. While Offhand works, the same field has a red Stop button. **Drag it** to another place, and it stays there. **Right-click** for hands-free listening, a new conversation, and Quit.
+Each of these buttons counts once, and only for what is there at that moment. An old click never starts, answers or repeats anything. "Retry" only appears if Offhand hadn't done or asked anything yet, and it is gone after two minutes.
+
+**Click the hand** to type a task, and press Return. While Offhand works, the same field has a Stop button. **Drag it** to another place, and it stays there. **Right-click** for hands-free listening, a new conversation, Restart and Quit.
+
+While Offhand only listens, you can click through the bubble, to whatever is under it. How all of it looks is written down in [docs/interface.md](docs/interface.md).
 
 The AI can't see the button. If it has to click right there, the button steps aside for a moment. `--no-button` starts Offhand without it; a small sign at the top of the screen then shows when it is listening.
 
 ### Let it show you
 
-Ask "Where do I turn on dark mode?", and Offhand draws a circle or an arrow on your screen instead of doing it for you. Ask "Teach me how to make a chart", and it shows one step at a time: it points, waits until you have done it, and then shows the next one. Your clicks go through the drawing. Say "do it for me" at any time.
+Ask "Where do I turn on dark mode?", and Offhand draws a circle or an arrow on your screen instead of doing it for you. Ask "Teach me how to make a chart", and it shows one step at a time: it points, waits until you have done it, and then shows the next one. Your clicks go through the drawing. If a step is something else than a click, press **Done** in the bubble. Say "do it for me" at any time.
 
 This needs the round button, whose program draws it. The AI can't see the drawings in its own pictures.
 
