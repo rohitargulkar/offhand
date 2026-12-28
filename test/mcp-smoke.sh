@@ -940,6 +940,11 @@ function wordChecks() {
     mac.pass(9); mac.words = 'Start page'; mac.look = 'start'; var t = mac.now; shows(mac, t + 1.5, 'page', 'Another page'); r = mac.call('type_text', LOST); mac.want(/didn't appear within [678]s/.test(r) && mac.now - t > 6 && mac.now - t < 9.5, 'another page has come: ' + r + ' after ' + (mac.now - t));
     mac.pass(9); mac.words = 'Start page'; mac.look = 'start'; t = mac.now; for (var i = 0; i < 200; i++) shows(mac, t + 1 + i / 10, 'spinner' + i, 'Loading'); r = mac.call('type_text', LOST); mac.want(/didn't appear within 1[56]s/.test(r), 'still loading: ' + r);
   });
+  words('an app that is in front and holds still, but without the words: it doesn\'t wait for 15 seconds', function (mac) {
+    var r = mac.call('open_app', { name: 'Safari', wait_for: 'Your library' }); mac.want(/didn't appear within [56]s/.test(r) && mac.now < 7, r + ' at ' + mac.now);
+    mac.pass(9); var on = 'Terminal', t = mac.now; mac.isOff = true; mac.inside.frontWindow = function () { return { app: on, pid: on === 'Notes' ? 7 : FRONT_APP, title: '' }; };
+    mac.at(t + 8, function () { on = 'Notes'; mac.keysIn = 'Notes'; mac.look = 'notes'; }); shows(mac, t + 9, 'all of it', 'Your library'); r = mac.call('open_app', { name: 'Notes', wait_for: 'Your library' }); mac.want(/is there, after/.test(r) && mac.now - t > 9 && mac.now - t < 11, 'one that takes long to start still gets its time: ' + r + ' after ' + (mac.now - t));
+  });
   words('opening a page from another app: words in that app\'s window don\'t count', function (mac) {
     inApp(mac, 'Terminal'); mac.words = 'open wikipedia'; mac.at(2.5, function () { inApp(mac, 'Safari'); mac.look = 'page'; mac.words = 'Wikipedia'; }); var r = mac.call('open_url', { url: 'wikipedia.org', wait_for: 'Wikipedia' });
     mac.want(/^Done: open https:\/\/wikipedia\.org/.test(r) && /is there, after/.test(r) && mac.now > 2.5, r + ' at ' + mac.now); r = mac.call('open_url', { url: 'file:///etc/hosts' }); mac.want(/^ERROR open_url only opens/.test(r), 'no other kind of address: ' + r);
