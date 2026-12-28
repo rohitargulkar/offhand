@@ -25,9 +25,9 @@ feed_brain() {   # feed_brain FOLDER: the input of Claude's program
 # with opening something. It also goes along when talk in the room is taken for a task. OFFHAND_FIRST_LOOK=0 switches it off.
 # The tools know the picture, too (firstLook in mac-mcp.js), so a click still needs the place to look as it does in there.
 LOOK=""   # the file with the picture for this task, or nothing
-# Taking the picture and making it smaller needs about 0.3 seconds, and the AI would wait for that. So while you are still speaking it is taken again and again, and
-# when you pause, the newest one is there. The tools notice if the screen has changed since (takeFirstLook in lib/mac-mcp.js).
-LOOKS_AT=0 LOOKS_PID=""
+# Taking the picture and making it smaller needs about 0.3 seconds, and the AI would wait for that. So while you are still speaking it is taken again with each new
+# words, and when you pause, the newest one is there. The tools notice if the screen has changed since (takeFirstLook in lib/mac-mcp.js).
+LOOKS_AT=0 LOOKS_PID="" LOOKS_ON=""   # LOOKS_ON: what you had said until then
 take_look() {   # take_look FILE: the screen as the AI gets it. Nothing is there if it didn't work: not half a picture, and none that is too large
   local new=$1.new.$$
   rm -f "$1" "$new"
@@ -37,21 +37,22 @@ take_look() {   # take_look FILE: the screen as the AI gets it. Nothing is there
   rm -f "$new"; return 1
 }
 may_look() { (( ${OFFHAND_FIRST_LOOK:-1} )) && [[ -n ${OFFHAND_LOOK_FROM:-} || $dry_run != 1 ]] && [[ ! -e $RUN/in-background ]]; }
+no_look_needed() { [[ ${(L)1##*\) } =~ '^((okay|ok|so|and|um|uh|please|can you|could you|now|hey),? )*((open|play|search|google|quit|turn|find me) |go to (the )?[a-z.]+[.!]?$)' ]]; }   # it begins with opening something
 look_ahead() {   # called all the time while nothing runs
   local now=""
   [[ -s $RUN/speaking ]] && (( EPOCHREALTIME - LOOKS_AT > 0.6 )) && read -r now < "$RUN/speaking" 2>/dev/null
-  [[ $now == free\ * ]] && may_look || return 0       # with the box open, that would be in the picture
+  [[ $now == free\ * && $now != "$LOOKS_ON" ]] && may_look && ! no_look_needed "${now#free }" || return 0   # only for new words. With the box open, that would be in the picture
   [[ -n $LOOKS_PID ]] && kill -0 $LOOKS_PID 2>/dev/null && return 0
-  LOOKS_AT=$EPOCHREALTIME
+  LOOKS_AT=$EPOCHREALTIME LOOKS_ON=$now
   ( trap '' INT; take_look "$RUN/look-ahead.jpg" ) < /dev/null > /dev/null 2>&1 &
   LOOKS_PID=$!
 }
 first_look() {   # first_look TASK
   emulate -L zsh
-  local s=${(L)1##*\) } file=$RUN/first-look.jpg
+  local file=$RUN/first-look.jpg
   LOOK=""; rm -f "$file" "$file".new*(N)
   may_look || return 0
-  [[ $s =~ '^((okay|ok|so|and|um|uh|please|can you|could you|now|hey),? )*((open|play|search|google|quit|turn|find me) |go to (the )?[a-z.]+[.!]?$)' ]] && return 0
+  no_look_needed "$1" && return 0
   if (( EPOCHREALTIME - LOOKS_AT < 1.5 )); then        # the one from while you were speaking; it may be just about to be ready
     local i; for i in {1..15}; do [[ -n $LOOKS_PID ]] && kill -0 $LOOKS_PID 2>/dev/null || break; zselect -t 2; done
     [[ -s $RUN/look-ahead.jpg ]] && mv -f "$RUN/look-ahead.jpg" "$file" && { LOOK=$file; LOOKS_AT=0; return 0; }

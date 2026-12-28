@@ -19,6 +19,8 @@ print old > "$RUN/first-look.jpg.new"; print old > "$RUN/first-look.jpg"; OFFHAN
 # While you speak, the picture is taken already, and what is there when you pause is used: that saves 0.3 seconds
 zmodload zsh/datetime zsh/zselect; OFFHAND_LOOK_FROM=$RUN/screen; now() { print -r -- "$1" > "$RUN/screen"; }; ok() { if eval "$2"; then print "ok    $1"; else print "FAIL  $1"; bad=1; fi; }
 now early; print "free what does" > "$RUN/speaking"; look_ahead; wait; now later; first_look "what does this say"; ok "the picture from while you were speaking is used" '[[ $(<"$LOOK") == early && ! -e $RUN/look-ahead.jpg ]]'
-first_look "what does this say"; ok "but only once" '[[ $(<"$LOOK") == later ]]'; LOOKS_AT=0; now old; look_ahead; wait; LOOKS_AT=$(( LOOKS_AT - 2 )); now new; first_look "what does this say"; ok "and not if it is older than 1.5 seconds" '[[ $(<"$LOOK") == new ]]'
+first_look "what does this say"; ok "but only once" '[[ $(<"$LOOK") == later ]]'; LOOKS_AT=0; now old; print "free what does this" > "$RUN/speaking"; look_ahead; wait; LOOKS_AT=$(( LOOKS_AT - 2 )); now new; first_look "what does this say"; ok "and not if it is older than 1.5 seconds" '[[ $(<"$LOOK") == new ]]'
 rm -f "$RUN/look-ahead.jpg"; LOOKS_AT=0; print "box what does" > "$RUN/speaking"; look_ahead; wait; ok "none while the box is open: it would be in the picture" '[[ ! -e $RUN/look-ahead.jpg ]]'; rm "$RUN/speaking"; look_ahead; wait; ok "and none while nobody speaks" '[[ ! -e $RUN/look-ahead.jpg ]]'
+again() { rm -f "$RUN/look-ahead.jpg"; LOOKS_AT=0; print "free $1" > "$RUN/speaking"; look_ahead; wait; [[ -e $RUN/look-ahead.jpg ]]; }
+ok "it is taken for new words" 'again "click the"'; ok "but not again while there are no new ones, such as in a pause" '! again "click the"'; ok "nor if you begin with opening something: that needs none" '! again "open notes and"'; ok "with the next words, it is" 'again "click the blue"'
 (( bad )) && { print FAIL; exit 1; }; print PASS

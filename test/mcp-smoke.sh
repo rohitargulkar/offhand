@@ -157,7 +157,7 @@ function makeMac() {
 }
 
 // Loads the file into this Mac. The result reaches inside it: these names can be read, and replaced.
-var INSIDE = ['quickLook', 'whatChanged', 'canRead', 'snap', 'waitForWords', 'windowBehind', 'appendText', 'windowById', 'topWindow', 'watchOn', 'watchOnce', 'inDownloads', 'diskNames', 'diskDates', 'onlyATest', 'HOME', 'watchSpot', 'tick', 'feeding', 'saidSomething', 'userIsBusy', 'frontPid', 'bg', 'lookAt', 'plainLook', 'firstLook', 'keyPlace',  'wasIn', 'appWindows', 'helperSays', 'toBackground', 'usersPid', 'windowAt', 'mayUse', 'lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'defaultApp', 'isInstalled', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText', 'hasWords', 'wordsOn', 'placesOf'];
+var INSIDE = ['feed', 'feedLook', 'quickLook', 'whatChanged', 'canRead', 'snap', 'waitForWords', 'windowBehind', 'appendText', 'windowById', 'topWindow', 'watchOn', 'watchOnce', 'inDownloads', 'diskNames', 'diskDates', 'onlyATest', 'HOME', 'watchSpot', 'tick', 'feeding', 'saidSomething', 'userIsBusy', 'frontPid', 'bg', 'lookAt', 'plainLook', 'firstLook', 'keyPlace',  'wasIn', 'appWindows', 'helperSays', 'toBackground', 'usersPid', 'windowAt', 'mayUse', 'lend', 'activePid', 'early', 'finish', 'laps', 'launch', 'soon', 'dropEarly', 'changes', 'CFG', 'TOOLS', 'callTool', 'capture', 'exec', 'frontWindow', 'glance', 'keyRisk', 'lastLook', 'log', 'defaultApp', 'isInstalled', 'readText', 'refused', 'seen', 'sentAt', 'shown', 'restoreClipboard', 'run', 'screen', 'snapshotClipboard', 'writeText', 'hasWords', 'wordsOn', 'placesOf'];
 function load(mac, wait) {
   var inside = '\n;return {' + INSIDE.map(function (n) { return 'get ' + n + '() { return ' + n + '; }, set ' + n + '(value) { ' + n + ' = value; }'; }).join() + '};';
   return new Function('$', 'Application', 'delay', 'Date', 'Ref', read(file) + inside)(mac.bridge, mac.apps, wait || mac.pass, mac.clock, function () { return [0]; });
@@ -1820,6 +1820,13 @@ function settleChecks() {
   waits('and longer while it is still changing', [[0, shows(A)], [0.3, spins], [3.5, shows(B)]], 'open_url', { url: 'https://example.com' }, 3.5, 4.2);
   waits('if it can\'t look, the fixed time counts', [[0, shows(null)]], 'click', click, 0.6, 1);
   waits('nor without an earlier picture', [[0, shows(B)]], 'click', click, 0.6, 1, function (mac) { mac.inside.lastLook = null; });
+  function live(looks) { return function (mac) { // with the feed of the screen
+    function fed(l) { l = l.slice(); l.feed = true; l.at = { x: 5, y: 5 }; return l; }
+    function now() { return fed(looks.filter(function (l) { return l[0] <= mac.now; }).pop()[1]); }
+    mac.inside.feed = 'here'; mac.inside.feeding = function () { return true; }; mac.inside.feedLook = now; mac.inside.glance = function () { mac.pass(0.01); return now(); }; mac.inside.lastLook = fed(A);
+  }; }
+  waits('after several steps, only what the last one changes counts, not what has changed since the last picture', [], 'click', click, 0.6, 1.1, live([[0, B], [0.5, C]]));
+  waits('and that is seen as soon as before', [], 'click', click, 0.2, 0.6, live([[0, B], [0.1, C]]));
   tools('waiting: a stop ends it', function (mac) {
     mac.inside.lastLook = A; mac.inside.glance = function () { mac.pass(0.12); return spins(mac.now); }; stopAt(mac, 0.5);
     var r = mac.call('open_url', { url: 'https://example.com' }); mac.want(STOPPED.test(r) && mac.now < 0.8, 'after ' + mac.now.toFixed(2) + ' s: ' + r.slice(0, 60));
