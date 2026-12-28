@@ -63,7 +63,7 @@ words brother "Send a message to [[slnc 1900]] my brother."; words stop "Stop.";
 words namestop "Offhand, stop."; words never "Never mind."; words bus "Open the page about bus stops."; words dont "Don't stop the music."
 words instead "Stop, open Safari instead."; words music "Stop the music."; words undo "Undo that."; words louder "Louder."; words um "Um."
 words scroll "Scroll down a bit."; words song2 "Next song."; words down "Offhand, turn it down."; words clock "What time is it?"; words zoomin "Zoom in."; words canwe "Can we [[slnc 2300]] open the news."; words opens "Open Safari."; words downand "Scroll down and [[slnc 1000]] open the first link."
-words named "Offhand, open the calendar."; words hey "Hey Offhand, scroll down."
+words named "Offhand, open the calendar."; words hey "Hey Offhand, scroll down."; words offend "Offend, scroll up."   # the recogniser has written the name like that
 sound short.wav yes.wav silence:4 undo.wav silence:4 louder.wav silence:4 um.wav silence:4
 sound stops.wav okstop.wav silence:4 nono.wav silence:4 namestop.wav silence:4 never.wav silence:4
 sound normal.wav bus.wav silence:4 dont.wav silence:4
@@ -71,7 +71,7 @@ sound noise1.wav hiss:5:0.3 silence:2 typing:6:0.8 silence:2 bangs:5:0.9 silence
 sound noise2.wav hum:6:0.5 silence:2 tone:4:0.3 silence:2 music:8:0.4 silence:3
 words friday "Open the calendar. What do I have on Friday afternoon?"; sound loud2.wav friday.wav silence:4 +music:0.05
 sound loud.wav music:1:0.05 weather.wav music:4:0.05 silence:1
-sound other.wav open.wav silence:4 named.wav silence:4 hey.wav silence:4 stop.wav silence:3
+sound other.wav open.wav silence:4 named.wav silence:4 hey.wav silence:4 offend.wav silence:4 stop.wav silence:3
 sound mute.wav open.wav silence:0.5 undo.wav silence:1.5 yes.wav silence:3
 words book "Who wrote this book? And when was it published for the first time?"; words night "Open the settings. Is the night mode switched on at the moment?"
 words table "Look at this table. Which of these numbers is the largest?"; sound whole.wav book.wav silence:5 night.wav silence:7 table.wav silence:4
@@ -91,7 +91,7 @@ check "two starts at once both compile, and both work" '[[ $(events first)$(even
 
 # --- what they hear
 hour() { { sleep 13; } | OFFHAND_EARS_SPEED=400 /usr/bin/time -l "$ears" --file hour.wav --file yes.wav > hour.out 2> hour.time; }
-other() { local -x OFFHAND_EARS_SOUND=$T/plays; : > plays; hear other 4 5.5 'print working on' other; }
+other() { local -x OFFHAND_EARS_SOUND=$T/plays; : > plays; hear other 4 7.5 'print working on' other; }
 job hour       # an hour of a quiet room at 400 times the speed, then a word
 job hear wide 4 6.5 '' wide gap stereo gap low gap
 job other
@@ -151,8 +151,8 @@ want='prompt:Stop./'; is "without a task, \"stop\" is a prompt like any other" i
 want=''; is "hiss, typing and bangs send nothing" noise1; is "hum, a tone and music send nothing" noise2
 want='prompt:Open Safari and search for the weather in Boston./'; is "words over music are heard, and the prompt still ends" loud
 want='prompt:Open the calendar*hat do I have on Friday afternoon[.?]/'; is "so are two sentences" loud2
-want='sound:on/dropped:another app*/prompt:Open the calendar./prompt:Scroll down./stop:Stop./'; is "while another app plays, only the name or \"stop\" counts" other
-check "it tells how loud you were, and whether you began with the name" '(( $(grep -cE " how	[0-9]+ named$" other.out) >= 2 ))' 'grep " how" other.out'
+want='sound:on/dropped:another app*/prompt:Open the calendar./prompt:Scroll down./prompt:Scroll up./stop:Stop./'; is "while another app plays, only the name or \"stop\" counts" other
+check "it tells how loud you were, and whether you began with the name" '(( $(grep -cE " how	[0-9]+ named$" other.out) >= 3 ))' 'grep " how" other.out'
 want='dropped:too quiet*/prompt:Undo that./dropped:too quiet*/'; is "a voice in the next room is ignored, yours isn't" family
 want='prompt:Open Safari*Boston./prompt:Undo that./prompt:Open Safari*cats./'; is "without the filter, all of it counts" all
 want='dropped:too quiet*/'; is "loud knocks don't make a far voice count" spikes

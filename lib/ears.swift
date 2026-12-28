@@ -35,8 +35,8 @@ let LONGEST = 300.0             // seconds of talk without a pause (a radio, per
 
 // MARK: - Words
 
-// The recogniser writes the name as "off hand", "offand" or "of hand", and "Hey Offhand" often as "Pay off hand".
-let NAME = "(?:off?[ -]?hands?|offand)"
+// The recogniser writes the name as "off hand", "offand", "of hand" or "offend", and "Hey Offhand" often as "Pay off hand".
+let NAME = "(?:off?[ -]?hands?|offand|off[ -]?end)"
 let STOP = "(?:stop|cancel|never ?mind)"
 let BEFORE_STOP = "(?:(?:okay|ok|no|nope|hey|oh|ah|wait|please|just|now|well|alright|all right|right|uh|um|hmm|so|and|but|yeah|yes|god|sorry|actually|i said|can you|could you|(?:pay )?\(NAME))[\\s,.!-]+)*"
 let AFTER_STOP = "(?:[\\s,]+(?:\(STOP)|it|that|this|now|right now|right there|please|everything|working|the task|at once|immediately|\(NAME)))*"

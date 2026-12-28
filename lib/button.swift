@@ -137,7 +137,8 @@ struct Status: Equatable {
     else if listening { mood = .listening }
 
     // The line: your words while you speak, and what you need to know. Never what the symbol says already.
-    if let from = sign.firstIndex(of: "“"), !sign.hasPrefix("⚠️"), !sign.contains("say “stop”"), !sign.contains("begin with “") {
+    // What you said stands at the end, in quotation marks. (`Not for me? Say “Offhand” first.` isn't something you said: only its last two words were left of it.)
+    if let from = sign.firstIndex(of: "“"), sign.hasSuffix("”"), !sign.hasPrefix("⚠️"), !sign.contains("say “stop”"), !sign.contains("begin with “") {
       line = (sign.contains("next: “") ? "Next: " : "") + String(sign[from...]).trimmingCharacters(in: CharacterSet(charactersIn: "“”"))
       spoken = true
       if !busy { mood = .listening }

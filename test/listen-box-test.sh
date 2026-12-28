@@ -244,13 +244,19 @@ voice_part() (   # it says its answers, and never takes its own voice for yours
   within 2 'pgrep -f "${T#/private}/speaker" > /dev/null' || print "FAIL  there is no voice to end"; pkill -f "${T#/private}/speaker"; sleep 0.4; check "if the voice ends by itself, everything else goes on" '(( $(seen "voice: ended by itself") == 1 ))'; hears how 9 0.05; hears prompt "Open the mail." 0.3; check "and it still listens" '[[ "$(<"$R/voice-task")" == "Open the mail." ]]'; rm -f "$R/voice-task"
   aloud read "Once more."; sleep 1.5; aloud read "Once more."; within 3 '(( $(times_ "say Once more.") == 1 ))' || print "FAIL  it didn't come back"; leave voice; check "its voice leaves with it" '! pgrep -f "${T#/private}/speaker" > /dev/null'
 )
+new_window_part() (   # Offhand restarts by itself. On 27 December 2026, the first two sentences after that weren't for it, it thought
+  ears=$T/ears; export OFFHAND_CONVERSATION=8; box new_window; print 4 > "$D/noise"; says_() { hears how "$1" 0.05; hears prompt "$2" 0.25; }; sent() { [[ -s $R/voice-task && "$(<"$R/voice-task")" == "$1" ]]; }
+  on press; says_ 8 "The first one."; rm -f "$R/voice-task"; leave new_window
+  box new_window; on "talk on"; says_ 8 "And the second one."; check "a new window goes on with the conversation" 'sent "And the second one."'; rm -f "$R/voice-task"; leave new_window
+  sleep 8; box new_window; on "talk on"; says_ 8 "And the third one."; check "but not when it is long over" '[[ ! -e $R/voice-task ]]'; leave new_window
+)
 meant_part() (   # 26 December 2026: 96 of 237 sentences were the TV or somebody else in the room, and all of them went to the AI
   ears=$T/ears; export OFFHAND_CONVERSATION=3; box meant; print 4 > "$D/noise"
   says_() { hears how "$1" 0.05; hears prompt "$2" 0.25; }; sent() { [[ -s $R/voice-task && "$(<"$R/voice-task")" == "$1" ]]; }; took() { rm -f "$R/voice-task"; }
-  on press; says_ 3 "And then he said it was cold."; check "in a conversation, quiet talk in the room is left out" '[[ ! -e $R/voice-task ]] && (( $(seen "sign: .*Not for me") == 0 ))'
+  on press; says_ 3 "And then he said it was cold."; check "in a conversation, quiet talk in the room is left out" '[[ ! -e $R/voice-task ]] && (( $(seen "sign: .*Was that for me") == 0 ))'
   says_ 8 "The other one, not that."; check "but what you say yourself counts, whatever it is" 'sent "The other one, not that."'; took
   sleep 3.2; hears how 8; hears words "and then we went home" 0.2; check "after the conversation, talk doesn't even show up" '(( $(seen "sign: .*went home") == 0 )) && [[ ! -e $R/speaking ]]'
-  says_ 8 "And then we went home."; check "it is left out, and if it was as loud as you, the sign says how to be heard" '[[ ! -e $R/voice-task ]] && (( $(seen "sign: .*Not for me. Say “Offhand” first") == 1 ))'
+  says_ 8 "And then we went home."; check "it is left out, and if it was as loud as you, the sign says how to be heard" '[[ ! -e $R/voice-task ]] && (( $(seen "sign: .*Was that for me. Say it again") == 1 ))'
   says_ 8 "And then we went home."; check "said again, it counts" 'sent "And then we went home."'; took
   sleep 3.2; hears how 8; hears words "open the news" 0.2; check "a request shows at once" '(( $(seen "sign: .*open the news") == 1 ))'
   says_ 8 "Open the news."; check "and counts" 'sent "Open the news."'; took
@@ -259,7 +265,9 @@ meant_part() (   # 26 December 2026: 96 of 237 sentences were the TV or somebody
   sleep 3.2; says_ 8 "Ask him why he didn't come."; check "\"ask him\" is for somebody else" '[[ ! -e $R/voice-task ]]'
   says_ 4 "Hello?"; check "\"Hello?\" is answered at once, without the AI" '[[ ! -e $R/voice-task ]] && (( $(seen "sign: .*I’m listening") == 1 ))'
   says_ 8 "So, the second one."; check "and begins a conversation" 'sent "So, the second one."'; took
-  print $launcher > "$R/busy"; sleep 0.3; : > "$R/not-for-me"; rm -f "$R/busy"; sleep 0.3; says_ 8 "And so on."; check "if the AI says that it wasn't for it, the conversation is over" '[[ ! -e $R/voice-task && ! -e $R/not-for-me ]]'
+  refuses() { print $launcher > "$R/busy"; sleep 0.3; : > "$R/not-for-me"; rm -f "$R/busy"; sleep 0.3; }
+  refuses; says_ 8 "And so on."; check "if the AI says that it wasn't for it, it may be wrong: you can go on" 'sent "And so on." && [[ ! -e $R/not-for-me ]]'; took
+  refuses; says_ 8 "And so forth."; check "the second time in a row, the conversation is over" '[[ ! -e $R/voice-task && ! -e $R/not-for-me ]]'
   print $launcher > "$R/busy"; print -r -- $'check\tthis'$'\n'"Can I?" > "$R/question"; sleep 0.3; says_ 3 "Bagel."; check "a word from the room is no answer to a question" '[[ ! -e $R/voice-task ]]'
   says_ 3 "Yes, do it."; check "nor is a quiet yes: it could be the TV. The sign asks whether that was you" '[[ ! -e $R/voice-task ]] && (( $(seen "sign: .*Was that you. Say it again, or click") == 1 ))'
   says_ 3 "Yes."; check "said again, it counts" 'sent "Yes."'; took; says_ 8 "Yes, do it."; check "and at once if it is about as loud as you" 'sent "Yes, do it."'; took
@@ -272,6 +280,10 @@ meant_part() (   # 26 December 2026: 96 of 237 sentences were the TV or somebody
   print name > "$D/listens"; says_ 12 "Open the news."; check "/listen name: only with the name" '[[ ! -e $R/voice-task ]]'; says_ "5 named" "Open the news."; check "and then it does" 'sent "Open the news."'; took; rm -f "$D/listens"
   print "12 12 11 12 13 12 12 11 12" > "$D/loudness"; sleep 3.2; says_ 7 "Open the mail."; check "it knows how loud you usually are" '[[ ! -e $R/voice-task ]]'; says_ 10 "Open the calendar."; check "so you still get through" 'sent "Open the calendar."'; took
   print $launcher > "$R/busy"; sleep 0.3; rm -f "$R/busy"; check "and learns it from what was for it" '[[ $(<"$D/loudness") == *" 12 10" ]]'
+  print "9 9 9 9 9 9 9 9 9" > "$D/loudness"; sleep 6.2; says_ 7 "And the third one."; check "a short sentence that is about as loud as you counts, also after the conversation" 'sent "And the third one."'; took
+  refuses; refuses; says_ 9 "He was there all day."; check "but not while people are talking: then the AI has just said no twice" '[[ ! -e $R/voice-task ]]'
+  sleep 2.2; says_ 6 "He came home."; check "nor if it is less loud than you" '[[ ! -e $R/voice-task ]]'; says_ 9 "$(printf 'and then he said %.0s' {1..8})"; check "nor a long talk" '[[ ! -e $R/voice-task ]]'
+  says_ 9 "Is it cold there?"; check "a question that is about as loud as you counts" 'sent "Is it cold there?"'; took; rm -f "$D/loudness"
   leave meant
 )
 ears_gone_part() (   # 27 December 2026: whenever the MacBook was closed, the listener died without a word, because it wrote to ears that had just ended
@@ -450,7 +462,7 @@ in_use_part() (   # another app, such as a call, uses the microphone when hands-
   leave in_use
 )
 
-parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free voice meant lid ears_gone hands_free_off question stop_listening hands_free_stop press task two_windows unclear in_use fresh beside) expected=230
+parts=(hold mic dictation_hold dictation_press dictation_slow dictation_focus hands_free voice meant new_window lid ears_gone hands_free_off question stop_listening hands_free_stop press task two_windows unclear in_use fresh beside) expected=241
 slow_parts=(late_0 late_2 late_5 late_10 no_answer stuck)   # one after the other, these would take minutes
 for part in $wanted; do (( ${parts[(Ie)$part]} || ${slow_parts[(Ie)$part]} )) || { print -u2 "listen-box-test: there is no part $part. There are: $parts $slow_parts"; exit 2; }; done
 (( $#wanted )) && { parts=(${parts:*wanted}) slow_parts=(${slow_parts:*wanted}) expected=0; }

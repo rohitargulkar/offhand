@@ -37,6 +37,7 @@ state 05-working; phase working; draw 05-working
 state 06-typing; phase typing; draw 06-typing
 state 07-question; phase asking; draw 07-question
 state 08-too-quiet; print -r -- '🎤 Too quiet, so ignored (3 of 15, needs 6)' > "$R/sign"; draw 08-too-quiet
+state 29-not-for-me; print -r -- '🎤 Not for me? Say “Offhand” first.' > "$R/sign"; draw 29-not-for-me; print -r -- '🎤 “Offhand” first.”' > "$R/sign"; draw 30-its-end; check "a message with a quotation mark in it is shown whole, not only its end" '! cmp -s "$images/29-not-for-me-light.png" "$images/30-its-end-light.png"'; rm -f "$images"/30-*
 state 09-field; draw 09-field open; draw 10-text open "Open YouTube and play jazz"
 state 11-stop; phase working; draw 11-stop open
 state 12-next; phase thinking; print -r -- '💭 Thinking  ·  next: “Then read the news.”' > "$R/sign"; draw 12-next
@@ -47,7 +48,7 @@ state 18-long; print -rn -- '(2/4) In 1783, Louis-Sébastien Lenormand demonstra
 state 19-note; phase working; print -rn -- 'Opening Safari' > "$R/said"; draw 19-note
 state 20-left; print -rn -- 'The button is near the left edge, so the text goes to the right.' > "$R/said"; draw 20-left right
 state 21-top; print -rn -- '(1/2) Near the top edge, a longer answer grows downwards, so that it always stays whole on the screen, wherever the button is.' > "$R/said"; draw 21-top top
-check "the images of different states differ, only thinking, working and the start of an answer are all just the wheel" '(( $(cksum "$images"/*-light.png | awk "{print \$1}" | sort -u | wc -l) == 17 )) && cmp -s "$images/04-thinking-light.png" "$images/05-working-light.png" && cmp -s "$images/04-thinking-light.png" "$images/06-typing-light.png"'
+check "the images of different states differ, only thinking, working and the start of an answer are all just the wheel" '(( $(cksum "$images"/*-light.png | awk "{print \$1}" | sort -u | wc -l) == 18 )) && cmp -s "$images/04-thinking-light.png" "$images/05-working-light.png" && cmp -s "$images/04-thinking-light.png" "$images/06-typing-light.png"'
 
 state again; print -r -- '🎤 Listening  ·  ⌘, turns it off' > "$R/sign"; draw 15-same; check "a state looks the same every time" 'cmp -s "$images/15-same-light.png" "$images/02-listening-light.png"'
 print 1 > "$R/busy"; print 'the user said something new' > "$R/STOP"; draw 16-goes-on; check "what you say during a task doesn't look like a stop" 'cmp -s "$images/16-goes-on-light.png" "$images/04-thinking-light.png"'
@@ -127,4 +128,4 @@ check "and leaves nothing behind that would stop the next one" '[[ ! -e $R/STOP 
 print 1 > "$R/busy"; "$T/button" --do stop "$R"; check "Stop stops a running task" '[[ "$(<"$R/STOP")" == "you clicked Stop" ]]'
 "$T/button" "$R" $$ > "$T/said"; code=$?; check "this build refuses to show the button" '(( code == 3 ))'
 
-if (( failed == 0 && passed == 120 )); then print "PASS: $passed checks"; else print "FAIL: $passed ok, $failed failed, 120 expected"; exit 1; fi
+if (( failed == 0 && passed == 123 )); then print "PASS: $passed checks"; else print "FAIL: $passed ok, $failed failed, 123 expected"; exit 1; fi
