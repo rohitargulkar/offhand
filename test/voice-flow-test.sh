@@ -119,6 +119,7 @@ case $now in
     print -r -- "2026-01-01T00:00:00Z ASK Send \"Hi\" to Ann?"$'\n'"She is waiting."$'\n'"2026-01-01T00:00:01Z ANSWER Yes" >> "$D"/state/run.*/actions.log
     print -r -- '{"type":"assistant","message":{"usage":{"input_tokens":10,"cache_read_input_tokens":50000},"content":[]}}' ;;
   *trail*) words "The end is missing."; exit 0 ;;
+  *"room talk"*) words "That wasn't for me, I think."; print -r -- "$bye"; leave ;;
   *fail*) exit 3 ;;
 esac
 sleep 0.3; words "All done."; print -r -- "$bye"; leave
@@ -556,7 +557,46 @@ commands_part() (   # Offhand's own commands, spoken in plain words
   hears prompt "Set noise to six."; check "in the middle of a task it counts at once, and the task goes on" 3 '[[ "$(<"$D/state/noise")" == 6 && $(last_task) == "wait for me" && ! -e $RUN/STOP ]] && ! free'
   hears stop "Stop."; within 5 free; hears prompt "Start a fresh conversation."; check "so does a fresh conversation" 4 'shows "Fresh conversation"'
   hears prompt "Search for noise 4."; check "but a task that only mentions it is still a task" 6 '[[ $(last_task) == *"Search for noise 4." && "$(<"$D/state/noise")" == 6 ]]'
-  within 6 free; types "/quit"; within 6 'gone $WINDOW'
+  within 6 free; hears prompt "Only listen to your name."; check "\"only listen to your name\"" 4 '[[ "$(<"$D/state/listens")" == name ]] && grep -q "only react when you begin with" "$D/bubble"'
+  rm -f "$D/state/listens"; within 6 free; n=$(wc -l < "$D/bubble"); hears prompt "This is room talk."; check "what the AI says isn't for it leaves no answer in the bubble" 6 'free && shows "(not for Offhand)" && tail -n +$(( n + 1 )) "$D/bubble" | grep -q "^hide" && ! grep -q "wasn" "$D/bubble"'
+  types "/quit"; within 6 'gone $WINDOW'
+)
+aloud_part() (   # Offhand says its answers, but only to what you have spoken (a stand-in for lib/voice writes them down)
+  export OFFHAND_EARS=$T/ears OFFHAND_SPEAKER=$T/speaker; ears_here
+  print -r -- $'#!/bin/zsh\nprint "ready\tTest"; while read -r l; do print -r -- "$l" >> "$TEST_VOICED"; [[ $l == say* ]] && print "begins\nends"; done' > "$T/speaker"; chmod +x "$T/speaker"; export TEST_VOICED=$T/voiced; : > "$TEST_VOICED"
+  open_window aloud --hands-free; within 5 'heard "hands-free: listening"'; voiced() { grep -qxF -- "$1" "$TEST_VOICED"; }; lines() { local n=$(grep -c '^say' "$TEST_VOICED"); print $(( n )); }
+  hears prompt "Tell me something."; check "the answer to what you have spoken is said" 6 'voiced "say All done."'; within 5 free
+  n=$(lines); types "typed this time"; within 6 '[[ $(last_task) == *"typed this time" ]] && free'; sleep 0.6; check "what you have typed is answered in writing" 1 '(( $(lines) == n ))'
+  hears prompt "This is room talk."; within 6 '[[ $(last_task) == *"room talk." ]] && free'; sleep 0.6; check "\"that wasn't for me\" is never said" 1 '(( $(lines) == n ))'
+  hears prompt "Ask and wait."; within 6 '[[ -e $RUN/takes-words ]] && grep -q "live Working" "$D/bubble"'; hears prompt "No, never mind that."; check "what you ask in the middle of a task is answered at once" 4 'voiced "say All right."'; within 6 free
+  hears prompt "Stop talking to me."; check "\"stop talking to me\"" 4 '[[ "$(<"$D/state/speaks")" == off ]]'; n=$(lines); hears prompt "Tell me more."; within 6 '[[ $(last_task) == *"Tell me more." ]] && free'; sleep 0.6; check "then it only shows its answers" 1 '(( $(lines) == n ))'
+  hears prompt "Talk to me."; check "\"talk to me\" brings the voice back, and it says so" 4 'voiced "say I say my answers now." && [[ ! -e $D/state/speaks ]]'
+  types "/quit"; within 6 'gone $WINDOW'
+)
+later_part() (   # "tell me when ...": the AI gives an order, its task is over, and a small process looks (here a stand-in: the test writes the orders and what happens)
+  export OFFHAND_EARS=$T/ears OFFHAND_SPEAKER=$T/speaker2 OFFHAND_WATCHER=$T/looks; ears_here
+  print -r -- $'#!/bin/zsh\nprint "ready\tTest"; while read -r l; do print -r -- "$l" >> "$TEST_VOICED"; [[ $l == say* ]] && print "begins\nends"; done' > "$T/speaker2"; chmod +x "$T/speaker2"; export TEST_VOICED=$T/voiced2; : > "$TEST_VOICED"
+  print -r -- $'#!/bin/zsh\nprint $$ >> "$D/looking"; while [[ -s $1 ]] && kill -0 $2 2>/dev/null; do sleep 0.1; done' > "$T/looks"; chmod +x "$T/looks"
+  open_window later --hands-free; within 5 'heard "hands-free: listening"'; voiced() { grep -qxF -- "$1" "$TEST_VOICED"; }
+  order() { print -r -- "$1"$'\t'"$2"$'\t'"$3"$'\t'"$4"$'\t'"$5"$'\t{"id":"'"$1"'"}' >> "$RUN/watch.new"; }; happened() { print -r -- "$1"$'\t'"$2"$'\t'"$3" >> "$RUN/watched"; }
+  looks() { [[ -s $D/looking ]] && kill -0 $(tail -1 "$D/looking") 2>/dev/null; }; waits() { [[ -s $RUN/watching && "$(<"$RUN/watching")" == "$1" ]] && looks; }; nothing() { [[ ! -e $RUN/watching && ! -e $RUN/watches ]] && ! looks; }
+  hears prompt "Tell me when the download is done."; within 6 '(( $(tasks) == 1 )) && free'; order 11 tell 0 "Waiting for the download" "The download is done."
+  check "after the task, something else goes on looking, and the bubble says what for" 4 'waits "Waiting for the download" && shows "Waiting for the download. \"Stop\" ends it." && free'
+  happened 11 hit "The download is done: x.pdf."; check "when it has happened, it rings and says so, and then it is over" 4 'voiced bell && voiced "say The download is done: x.pdf." && shows "🔔 The download is done: x.pdf." && grep -q "^live 🔔 The download is done" "$D/bubble" && nothing'
+  sleep 0.5; check "it stays in the bubble until you are back" 1 '! grep -q "^end 🔔" "$D/bubble"'; happened 0 seen ""; check "and then it goes" 3 'grep -q "^end 🔔 The download is done" "$D/bubble"'
+  hears prompt "When Claude is finished, read me the answer."; within 6 '(( $(tasks) == 2 )) && free'; order 12 go_on 0 "Waiting for Claude to finish" "Claude is finished."; within 4 'waits "Waiting for Claude to finish"'; n=$(grep -cx "say All done." "$TEST_VOICED"); happened 12 hit "Claude is finished."
+  check "the AI goes on with your own words, and hears that it has happened" 6 '[[ $(last_task) == "(You were watching for something for me, and it has happened just now: Claude is finished. Do now what was to come after that in my words below, and only that. If it turns out to be something else, watch for it again. Otherwise don'"'"'t.) When Claude is finished, read me the answer." ]] && nothing'
+  check "those words decide what it may do, and it answers aloud as before" 4 '[[ "$(<"$RUN/asked")" == "When Claude is finished, read me the answer." ]] && (( $(grep -cx "say All done." "$TEST_VOICED") > n )) && free'
+  order 13 tell 0 "Waiting for Claude to finish" x; within 4 'waits "Waiting for Claude to finish"'; types "wait for it"; within 6 '! free && [[ $(last_task) == *"wait for it" ]]'; says "stop"; within 6 free; sleep 0.6; check "\"stop\" during a task is about the task" 1 'waits "Waiting for Claude to finish"'
+  halts 'you said "stop" to its voice'; sleep 0.6; check "\"stop\" while it speaks is about its voice" 1 'waits "Waiting for Claude to finish"'
+  says "Stop."; check "\"stop\" while nothing runs ends it, and the bubble says so" 4 'nothing && grep -q "^end ■ Stopped: waiting for Claude to finish." "$D/bubble"'
+  order 14 tell 0 "Waiting for news in Mail" x; within 4 'waits "Waiting for news in Mail"'; halts "Esc held down"; check "Esc ends it" 4 nothing
+  order 15 tell 0 "At 5:30 PM" x; order 16 tell 0 "Waiting for “Done”" x; check "two at once" 4 'waits "At 5:30 PM, and 1 more"'; says "/watch stop"; check "a click on Stop in the bubble ends both" 4 'nothing && ! shows "🎤 /watch"'
+  types "wait for it"; within 6 '! free'; order 17 tell 0 "Waiting for the download" x; sleep 0.4; check "an order only counts once the task is over" 1 nothing; says "stop"; within 6 free; sleep 0.8; check "a task that you stop leaves nothing behind that looks" 1 nothing
+  order 18 click 1 "Clicking “Skip” each time" x; within 4 'waits "Clicking “Skip” each time"'; happened 18 did "“Skip”"; happened 18 did "“Skip”"; check "each click is counted, without a bell" 4 'waits "Clicking “Skip” each time · 2" && (( $(grep -cx bell "$TEST_VOICED") == 1 ))'
+  first=$RUN; types "/restart"; within 12 'RUN=($D/state/run.*(N)) && [[ $#RUN == 1 && $RUN[1] != $first ]]'; RUN=$RUN[1]; check "a restart takes it along" 8 'waits "Clicking “Skip” each time"'
+  hears prompt "What are you waiting for?"; check "it says what it is waiting for, without the AI" 4 'grep -q "^end Clicking “Skip” each time." "$D/bubble"'; hears prompt "Stop waiting."; check "\"stop waiting\" ends it at any time" 4 nothing
+  order 19 tell 0 "Waiting for the download" x; within 4 'waits "Waiting for the download"'; types "/quit"; check "with the window, it ends as well" 6 'gone $WINDOW && ! looks && ! left_over'
 )
 streaming_part() (   # what you say while a task runs goes to it between two steps (Rohit, 26 December 2026)
   export OFFHAND_EARS=$T/ears; ears_here
@@ -620,7 +660,7 @@ early_part() (   # the AI's program starts when you begin to speak, and waits fo
   types ""; says "stop"; within 6 free; speak; within 3 waiting; types "/quit"; check "closing Offhand ends one that is still waiting" 5 'gone $WINDOW && ! waiting && ! left_over'
 )
 
-parts=(early thinking spoken talking stopping just_before button_stop asking listens restart limits afresh questions quick hands_free commands streaming listening ends typed piped one_task two_windows leaving) expected=190
+parts=(early thinking spoken talking stopping just_before button_stop asking listens restart limits afresh questions quick hands_free commands aloud later streaming listening ends typed piped one_task two_windows leaving) expected=218
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   slot; [[ $part == leaving ]] && wait   # that part starts up to 3 windows by itself

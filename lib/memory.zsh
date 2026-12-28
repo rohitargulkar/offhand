@@ -54,6 +54,7 @@ keep_file() {   # keep_file NAME: what it reads becomes that file, readable only
 
 # ---------------------------------------------------------------- your rules
 
+RULE_VERBS='(use|open|send|delete|remove|click|press|type|write|draft|e-?mail|text|message|post|publish|share|buy|spend|order|book|pay|ask|tell|show|say|speak|talk|answer|reply|read|look|search|close|quit|touch|play|pause|start|stop|install|download|change|move|rename|save|call|go|do|make|run|let|put|turn|keep|wait|check|be|give|allow|log|sign|remember|include|skip|scroll|switch|take|circle|sort|add|record|trust|assume|mention|begin|end|try|set|create|draw|explain|finish)'
 find_rules() {   # find_rules LINE: the sentences in it that are meant to count from now on, one per line
   emulate -L zsh; setopt extended_glob
   local s=${1//$'\n'/ } part low
@@ -64,6 +65,11 @@ find_rules() {   # find_rules LINE: the sentences in it that are meant to count 
     [[ $low =~ '^(and |also,? |but |ok,? |okay,? |please )?(rule ?:|new rule|never |always |from now on|don'\''t ever |do not ever |remember ?(:|that |to |, )|whenever |every time |in (the )?future)' ]] || continue
     [[ $low =~ '^never mind|^remember.*(password|passcode|(^| )pin( |$)|code)' ]] && continue
     [[ $part == *\? ]] && continue
+    # "Every time Skip is there, click it" is something to watch for (lib/watching.zsh), and no rule. With "I" or "you" it is one: "every time I open Notes, ..."
+    [[ $low =~ '(whenever|every time) ' && ! $low =~ "(whenever|every time) (i|we|you)( |')" && $low != *(don\'t| never| not )* && $low =~ '[ ,](click|press|tell me|let me know|notify me|remind me|warn me|ring)( |,|\.|$)' ]] && continue
+    # Said in the room, "Never getting stuff." and "Always worth nothing." became rules (26 December 2026). Spoken, it takes something that Offhand could do.
+    (( ${SPOKEN:-0} )) && [[ $low == *(never|always)\ * && ! $low =~ "(never|always) (ever )?${RULE_VERBS}( |,|\\.|\$)" ]] && continue
+    (( ${SPOKEN:-0} )) && [[ $low =~ '(never|always) (ever )?[a-z]+ (him|her|them|us|you|your)( |,|\.|$)' ]] && continue
     print -r -- "$part"
   done
 }

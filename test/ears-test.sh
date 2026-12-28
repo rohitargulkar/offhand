@@ -41,7 +41,7 @@ hear() {
   for f; do files+=(--file $f.wav); done
   { eval "$commands"; sleep $seconds; } | OFFHAND_EARS_SPEED=$speed "$ears" $files 2> $name.err | /usr/bin/perl stamp.pl > $name.out
 }
-events() { grep -vE '^[0-9.]+ (preparing|ready|words|early|loud|closed)' $1.out | cut -d' ' -f2- | tr '\t\n' ':/'; }      # like "stop:Stop./prompt:Yes./"
+events() { grep -vE '^[0-9.]+ (preparing|ready|words|early|loud|how|closed)' $1.out | cut -d' ' -f2- | tr '\t\n' ':/'; }      # like "stop:Stop./prompt:Yes./"
 at() { grep -m1 "^[0-9.]* $2" $1.out | cut -d' ' -f1; }                                                      # when an event came
 check() { if eval "$2"; then print -r -- "ok    $1"; else print -r -- "FAIL  $1   ${3:+[$(eval "$3")]}"; fail=1; fi; }
 is() { local got=$(events $2); check "$1" '[[ $got == ${~want} ]]' 'print -r -- "$got"'; }
@@ -62,7 +62,7 @@ words open "Open Safari."; words weather "Open Safari and search for the weather
 words brother "Send a message to [[slnc 1900]] my brother."; words stop "Stop."; words okstop "Okay, stop."; words nono "No no, stop!"
 words namestop "Offhand, stop."; words never "Never mind."; words bus "Open the page about bus stops."; words dont "Don't stop the music."
 words instead "Stop, open Safari instead."; words music "Stop the music."; words undo "Undo that."; words louder "Louder."; words um "Um."
-words scroll "Scroll down a bit."; words song2 "Next song."; words down "Offhand, turn it down."; words opens "Open Safari."; words downand "Scroll down and [[slnc 1000]] open the first link."
+words scroll "Scroll down a bit."; words song2 "Next song."; words down "Offhand, turn it down."; words clock "What time is it?"; words zoomin "Zoom in."; words canwe "Can we [[slnc 2300]] open the news."; words opens "Open Safari."; words downand "Scroll down and [[slnc 1000]] open the first link."
 words named "Offhand, open the calendar."; words hey "Hey Offhand, scroll down."
 sound short.wav yes.wav silence:4 undo.wav silence:4 louder.wav silence:4 um.wav silence:4
 sound stops.wav okstop.wav silence:4 nono.wav silence:4 namestop.wav silence:4 never.wav silence:4
@@ -104,10 +104,11 @@ job hear normal 4 3.5 'print working on' normal
 job hear brother 1 7.6 '' brother
 job hear think 1 6 '' think
 job hear pause 1 5 '' weather
-job hear fast1 1 3 '' scroll; job hear fast2 1 3 '' song2; job hear fast3 1 3 '' down
+job hear fast1 1 3 '' scroll; job hear fast2 1 3 '' song2; job hear fast3 1 3 '' down; job hear fast4 1 3 '' clock; job hear fast5 1 3 '' zoomin; job hear canwe 1 8 '' canwe
 job hear slow1 1 3.5 '' opens; job hear slow2 1 6 '' downand
 job hear quick 1 4 'print pause 1' weather
 job hear stop 1 1.5 'print working on' stop
+job hear hush 1 2.5 'print speaking on' stop
 job hear instead 1 4.7 'print working on' instead
 job hear loud2 4 3.5 '' loud2
 job hear loud 4 3.5 '' loud
@@ -129,17 +130,19 @@ took=$(( $(at pause prompt) - end )); check "it is sent 1.5 seconds after the la
 took=$(( $(at pause early) - end )); check "the AI may think about it well before that (measured: ${took[1,4]})" '(( took > 0.5 && took < 1.1 )) && [[ "$(grep -m1 " early" pause.out | cut -f2)" == "$(grep -m1 " prompt" pause.out | cut -f2)" ]]'
 check "but not about a sentence that sounds unfinished" '[[ $(grep " early" brother.out | cut -f2) == "Send a message to "[Mm]"y brother." ]]' 'grep " early" brother.out'
 took=$(( $(at quick prompt) - end )); check "\"pause 1\" makes that 1 second (measured: ${took[1,4]})" '(( took > 0.8 && took < 1.3 ))'
-for f in "fast1 scroll" "fast2 song2" "fast3 down"; do set -- ${=f}; end=$(/usr/bin/perl end.pl $2.wav); took=$(( $(at $1 prompt) - end )); check "a short command that is whole is sent sooner: $2 (measured: ${took[1,4]})" '(( took > 0.5 && took < 1.2 ))' "events $1"; done
+for f in "fast1 scroll" "fast2 song2" "fast3 down" "fast4 clock" "fast5 zoomin"; do set -- ${=f}; end=$(/usr/bin/perl end.pl $2.wav); took=$(( $(at $1 prompt) - end )); check "a short command that is whole is sent sooner: $2 (measured: ${took[1,4]})" '(( took > 0.5 && took < 1.2 ))' "events $1"; done
 end=$(/usr/bin/perl end.pl opens.wav); took=$(( $(at slow1 prompt) - end )); check "\"open Safari\" still gets the whole pause, because it often goes on (measured: ${took[1,4]})" '(( took > 1.3 && took < 1.8 ))'
 want='prompt:Scroll down*pen the*link./'; is "and so does \"scroll down and ...\"" slow2
 want='prompt:Open Safari*earch for cats./'; is "a short thinking pause doesn't end the prompt" think
 want='prompt:Send a message to [Mm]y brother./'; is "after an unfinished sentence it waits longer" brother
+want='prompt:Can we*pen the news[.?]/'; is "also after \"can we\", for up to three seconds" canwe
 want='prompt:Open Safari and search for the weather in Boston./prompt:Undo that./'; is "two prompts in a row lose and repeat nothing" two
 want='prompt:Who wrote*published for the*time[.?]/prompt:Open*switched on at the moment[.?]/prompt:Look*is the largest[.?]/'; is "two sentences in one prompt stay whole" whole
 want='prompt:Yes./prompt:Undo that./prompt:Louder./dropped:only a filler word/'; is "short prompts get through, and \"um\" doesn't" short
 want='stop:Stop./'; is "while working, \"stop\" is reported, and isn't a prompt" stop
 end=$(/usr/bin/perl end.pl stop.wav)
 took=$(( $(at stop stop) - end )); check "it is reported within 0.7 seconds (measured: ${took[1,4]})" '(( took > 0 && took < 0.7 ))'
+want='stop:Stop./'; is "while Offhand itself is speaking, \"stop\" counts as well" hush
 want='stop:*top./stop:*top*/stop:*top./stop:Never mind./'; is "so are \"okay stop\", \"no no stop\", \"Offhand, stop\" and \"never mind\"" stops
 want='prompt:Open the page about bus stops./prompt:Don*t stop the music./'; is "\"bus stops\" and \"don't stop\" are normal words" normal
 want='stop:Stop*/prompt:Open Safari instead./'; is "what follows \"stop\" is the next prompt" instead
@@ -149,6 +152,7 @@ want=''; is "hiss, typing and bangs send nothing" noise1; is "hum, a tone and mu
 want='prompt:Open Safari and search for the weather in Boston./'; is "words over music are heard, and the prompt still ends" loud
 want='prompt:Open the calendar*hat do I have on Friday afternoon[.?]/'; is "so are two sentences" loud2
 want='sound:on/dropped:another app*/prompt:Open the calendar./prompt:Scroll down./stop:Stop./'; is "while another app plays, only the name or \"stop\" counts" other
+check "it tells how loud you were, and whether you began with the name" '(( $(grep -cE " how	[0-9]+ named$" other.out) >= 2 ))' 'grep " how" other.out'
 want='dropped:too quiet*/prompt:Undo that./dropped:too quiet*/'; is "a voice in the next room is ignored, yours isn't" family
 want='prompt:Open Safari*Boston./prompt:Undo that./prompt:Open Safari*cats./'; is "without the filter, all of it counts" all
 want='dropped:too quiet*/'; is "loud knocks don't make a far voice count" spikes

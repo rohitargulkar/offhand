@@ -16,7 +16,7 @@ trap 'rm -rf "$T"' EXIT
 source "$F/test/refuse.zsh" && (( $+functions[refuse] )) || exit 2
 
 A="$T/a copy"
-mkdir -p "$A/lib" && cp -p "$F/offhand" "$A/" && cp -p "$F"/lib/{mac-mcp.js,printer.js,watcher.js,prompt.md,choice.zsh,{memory,apps,setups,asking,restart,words,commands}.zsh} "$A/lib/" || exit 1
+mkdir -p "$A/lib" && cp -p "$F/offhand" "$A/" && cp -p "$F"/lib/{mac-mcp.js,printer.js,watcher.js,prompt.md,choice.zsh,{memory,apps,setups,asking,restart,words,commands,watching}.zsh} "$A/lib/" || exit 1
 from="$F/test/voice-flow-test.sh"
 piece() { local s=$(sed -n "$1" "$from"); [[ -n $s ]] || refuse "voice-flow-test.sh has changed: $1"; print -r -- "$s"; }
 piece '/bubble.js" <<.EOF.$/,/^EOF$/p' | sed '1d;$d' > "$A/lib/bubble.js"
@@ -74,8 +74,12 @@ instant_part() (   # simple commands without the AI. The tools are in dry-run mo
   check "and the AI hears what was done without it" 1 '[[ $(last_task) == *"I also said \"Scroll down\" \"again\" \"Open Notes.\" \"open YouTube\" \"Search YouTube for black holes.\" \"Look up café & 50% \"x\" on Wikipedia\" \"Open YouTube and search for sea otters\" \"Next tab.\" \"Turn it down a bit.\" \"Again.\", and Offhand did that at once"* ]]'
   # Quitting needs the list of open apps, which these tests don't have. So this only checks what is understood; mcp-smoke.sh checks the rest.
   mkdir -p "$T/apps/Safari.app"
-  means() { ( eval "$(sed -n '/^find_app()/,/^}/p; /^volume_words()/,/^}/p; /^media_words()/,/^}/p; /^instant()/,/^}/p; /^json_str()/,/^}/p; /^url_words()/,/^}/p' "$F/offhand")"; typeset -A SITES; SPOKEN=0; instant "$1" && print -r -- "$TOOL $ARGS $DONE" || print no ) }
+  means() { ( eval "$(sed -n '/^find_app()/,/^}/p; /^volume_words()/,/^}/p; /^media_words()/,/^}/p; /^fact_words()/,/^}/p; /^without_fillers()/,/^}/p; /^search_words()/,/^}/p; /^instant()/,/^}/p; /^json_str()/,/^}/p; /^url_words()/,/^}/p' "$F/offhand")"; typeset -A SITES=(youtube www.youtube.com) SEARCHES=(youtube 'yt/%s' wikipedia 'wiki/%s' google 'g/%s') SITE_NAMES=(youtube YouTube wikipedia Wikipedia google Google); SPOKEN=0; instant "$1" && print -r -- "$TOOL $ARGS $DONE" || print no ) }
   loud() { local w=$1 x bad=""; shift; for x; do [[ "$(means "$x")" == "$w"* ]] || bad+="$x: $(means "$x"); "; done; [[ -z $bad ]] || { print -r -- "$bad"; return 1; }; }
+  check "what people say to begin doesn't matter" 1 'loud "open_url {\"url\":\"https://wiki/otters\"}" "Okay, go to Wikipedia and search for otters." "I want you to open Wikipedia and I want you to search for otters." "Um, so go on Wikipedia and look up otters" "open wikipedia on com and search for otters" && loud "open_url {\"url\":\"https://www.youtube.com\"}" "Okay, open YouTube" "Can you open YouTube please"'
+  check "a video on something: the results on YouTube" 1 'loud "open_url {\"url\":\"https://yt/ai\"}" "Find me a video on AI." "Okay, open YouTube and find me a video on AI" "search for videos about AI on YouTube"'
+  check "anything more particular is for the AI" 1 'loud no "Go on Wikipedia and look for giraffes and what they eat" "find me a video that explains AI" "find me a video on it" "find me a video on otters and play it" "yeah it is open" "so open the door"'
+  check "\"go to\" a website just opens it" 1 'loud "open_url {\"url\":\"https://www.youtube.com\"}" "go to youtube" "Okay, now go back to YouTube."'
   check "ways to say louder" 1 'loud "volume + 12" "turn it up" "Turn up the music." "louder" "turn the volume up" "volume up" && loud "volume + 6" "a bit louder" "turn it up a little bit" && loud "volume + 25" "turn it up a lot" "way louder"'
   check "and quieter" 1 'loud "volume - 12" "turn it down please" "Offhand, turn down the volume" "quieter" "make it quieter" "lower the volume" && loud "volume - 25" "turn it way down"'
   check "a number, half, all the way, off and on" 1 'loud "volume = 30 " "volume 30" "set the volume to 30%" "turn the volume down to 30 percent" && loud "volume = 50 " "volume to half" && loud "volume = 100 " "full volume" && loud "volume mute" "mute" "mute it" "turn the sound off" && loud "volume unmute" "unmute" "turn the sound back on"'
@@ -92,6 +96,26 @@ instant_part() (   # simple commands without the AI. The tools are in dry-run mo
   n=$(dry | wc -l); halts "Esc held down"; types "scroll up"; check "a stop just before it wins" 4 'shows "Stopped before it began" && free && (( $(dry | wc -l) == n ))'
   sleep 0.5; types "wait here"; within 6 'shows "Working on it."'; n=$(tasks); says "Scroll down."
   check "during a task, it belongs to that task" 6 '(( $(tasks) == n + 1 )) && [[ $(last_task) == *"Scroll down." ]]'
+)
+facts_part() (   # step 6 of 27 December 2026: small things that needed the AI, and don't
+  mkdir -p "$T/apps5/Notes.app" "$T/apps5/Google Chrome.app"; export OFFHAND_APPS=$T/apps5 OFFHAND_TEST_FACT="Now drawing from 'Battery Power' -InternalBattery-0 (id=1) 85%; discharging; 3:45 remaining present: true"; INSTANT=1 open_window facts
+  dry() { grep -o "DRY .*" "$RUN/actions.log" 2>/dev/null; }; count() { local n=$(dry | grep -cx "$1"); print ${n:-0}; }
+  says "Okay, open YouTube."; check "\"okay\" in front doesn't matter" 5 '(( $(count "DRY open https://www.youtube.com") == 1 )) && free'
+  says "Um, so, Offhand, open Notes, please."; check "nor \"um\", the name and \"please\"" 5 '(( $(count "DRY open app Notes") == 1 )) && free'
+  says "Okay, that's the other thing. Open YouTube."; check "talk in front of it doesn't, either" 5 '(( $(count "DRY open https://www.youtube.com") == 2 )) && free'
+  says "Scroll down. Open Notes."; check "two simple ones after each other are both done, in this order" 5 '[[ "$(dry | tail -n 2)" == "DRY scroll down x5"*"DRY open app Notes" ]] && free && shows "⚡ Scrolled down. Opened Notes."'
+  says "Go to Chrome."; check "\"go to\" an app" 5 '(( $(count "DRY open app Google Chrome") == 1 )) && free'
+  check "none of this went to the AI" 1 '(( $(tasks) == 0 ))'
+  says "What's my battery at?"; check "the battery, at once" 5 'shows "⚡ Your battery is at 85 percent. That is enough for about 3 hours." && free && (( $(tasks) == 0 ))'
+  check "and aloud, if you have asked aloud" 2 '[[ "$(<"$RUN/aloud")" == $'"'"'answer\n'"'"'"Your battery is at 85 percent. That is enough for about 3 hours. " ]]'
+  n=0; for words in "Turn it on. Open YouTube." "Open YouTube. And tell me what is new." "It is the note about the party on Friday. Open Notes." "Go to the second page" "Open Notes. Can you?" "Don't open YouTube. Open Notes." "what time is it in Tokyo" "how much storage does Notes use" "what's my battery like compared to yours"; do n=$(( n + 1 )); says "$words"; check "for the AI: $words" 6 '(( $(tasks) == n )) && [[ $(last_task) == *"$words" ]] && free'; done
+  says "What did you say?"; check "\"what did you say?\" repeats it without the AI" 5 '(( $(tasks) == n )) && shows "⚡ All done." && free'
+  answers() { ( eval "$(sed -n '/^tell_fact()/,/^}/p; /^fact_words()/,/^}/p' "$F/offhand")"; local OFFHAND_TEST_FACT=$2; fact_words "$1" && tell_fact "$ARGS" && print -r -- "$DONE" || print no ); }; same_() { local got=$(answers "$1" "$2"); [[ $got == "$3" ]] || { print -r -- "        $1 -> $got" >&2; return 1; }; }
+  check "the battery in every state" 1 'same_ "what'"'"'s my battery" "88%; charging; 0:59 remaining" "Your battery is at 88 percent, and it is charging" && same_ "how much battery do i have left" "100%; charged; 0:00 remaining" "Your battery is full" && same_ "battery" "9%; discharging; 0:25 remaining" "Your battery is at 9 percent. That is enough for about 25 minutes" && same_ "battery level" "50%; discharging; (no estimate)" "Your battery is at 50 percent" && same_ "is my mac charging" "AC Power 80%; AC attached; not charging" "Your battery is at 80 percent, plugged in, but not charging" && same_ battery "no battery here" no'
+  check "the storage, as Finder counts it" 1 'same_ "what'"'"'s my storage" "23456789012 245107195904" "You have 23 of 245 gigabytes free" && same_ "how much space do i have left on this mac" "1500000000 994662584320" "You have 2 of 995 gigabytes free" && same_ "how much storage do i have" "0 0" no && same_ "how much storage do i have" "x y" no'   # always with a made-up answer: the test never asks the disk
+  check "Wi-Fi" 1 'same_ "is my wifi working" "Wi-Fi Power (en0): On 10.0.0.7 Reachable" "Wi-Fi is on, and you are online" && same_ "am i on wi-fi" "Wi-Fi Power (en0): On  Not Reachable" "Wi-Fi is on, but not connected to a network" && same_ "is the wifi on" "Wi-Fi Power (en0): Off  Not Reachable" "Wi-Fi is off" && same_ "is the internet working" "Wi-Fi Power (en0): On 10.0.0.7 Not Reachable" "You are connected to Wi-Fi, but there is no internet"'
+  check "the time and the date" 1 '[[ "$(answers "what time is it" x)" == "It is "<1-12>:[0-5][0-9]" "[AP]M && "$(answers "what day is it today" x)" == "Today is "*"day, "*" "<1-31> ]]'
+  types "/quit"; within 6 'gone $WINDOW'
 )
 spoken_yes_part() (   # a yes that you say to a question in a dialog reaches the next tool server
   open_window spoken_yes
@@ -216,7 +240,7 @@ own_words_part() (   # what you say yourself needs no question. So the tools get
   check "what you say during a task is added" 6 '[[ "$(words)" == "wait for it"$'"'\\n'"'"And delete the old one." ]]'; within 6 free
 )
 ahead_part() (   # "open YouTube and ...": it opens while you are still speaking. Everything is in dry-run mode, and only written down.
-  mkdir -p "$T/apps/Notes.app" "$T/apps/Google Chrome.app"; export OFFHAND_APPS=$T/apps OFFHAND_TEST_APPS=1; INSTANT=1 open_window ahead
+  mkdir -p "$T/apps/Notes.app" "$T/apps/Google Chrome.app" "$T/apps/Tide Tables.app"; export OFFHAND_APPS=$T/apps OFFHAND_TEST_APPS=1; INSTANT=1 open_window ahead
   hear() { print -r -- "$1" > "$RUN/speaking.tmp" && mv "$RUN/speaking.tmp" "$RUN/speaking"; }   # what the listening box writes
   over() { rm -f "$RUN/speaking"; says "$1"; }; early() { local n=$(grep -c "behind the other windows, while" "$RUN/actions.log" 2>/dev/null); print ${n:-0}; }
   front() { local n=$(grep -c "DRY to the front" "$RUN/actions.log" 2>/dev/null); print ${n:-0}; }
@@ -226,13 +250,13 @@ ahead_part() (   # "open YouTube and ...": it opens while you are still speaking
   over "Open YouTube and play something calm."; check "then it comes to the front, and the AI works as usual" 6 '(( $(front) == 1 && $(tasks) == 1 )) && [[ $(last_task) == "Open YouTube and play something calm." ]]'
   within 6 free; says "Now play the second one."; check "the next task hears nothing of it" 6 '[[ $(last_task) == "Now play the second one." ]] && (( $(tasks) == 2 ))'
   within 6 free; hear "free Open Notes and"; within 4 '(( $(early) == 2 ))'; over "Open votes and count them."; check "if it had misheard you, that stays behind, and the AI is told" 6 '(( $(early) == 2 && $(front) == 1 )) && [[ $(last_task) == *"misheard me"*"Open votes and count them." ]]'
-  within 6 free; hear "free Open Notes and"; within 4 '(( $(early) == 3 ))'; rm -f "$RUN/speaking"; sleep 0.3; says "What time is it?"; within 6 '(( $(tasks) == 4 ))'; check "nothing comes to the front if you then say something else" 1 '(( $(front) == 1 ))'
+  within 6 free; hear "free Open Notes and"; within 4 '(( $(early) == 3 ))'; rm -f "$RUN/speaking"; sleep 0.3; says "What is new there?"; within 6 '(( $(tasks) == 4 ))'; check "nothing comes to the front if you then say something else" 1 '(( $(front) == 1 ))'
   within 6 free; for words in "Delete the note and" "Don't open YouTube and" "Tell Anna to open YouTube and" "Open the front door and" "Open YouTube android" "Send it and open Notes and" "Scroll down and"; do hear "free $words"; sleep 0.25; rm -f "$RUN/speaking"; sleep 0.15; done
   sleep 0.6; check "nothing else is ever done early" 1 '(( $(early) == 3 && $(tasks) == 4 ))'
   hear "free Open YouTube and"; within 4 '(( $(early) == 4 ))'; over "Open YouTube and look for cats."; check "a plain search after that needs no AI" 6 'grep -q "DRY open https://www.youtube.com/results?search_query=cats" "$RUN/actions.log" && free && (( $(tasks) == 4 && $(front) == 1 ))'
   print "no site youtube.com" > "$D/state/apps"; hear "free Open YouTube and"; sleep 1.2; over "Open YouTube and wave."; check "a locked website isn't opened, and the AI isn't told that it was" 6 '(( $(early) == 4 && $(front) == 1 )) && [[ $(last_task) == "(Since your last task, I also said \"Open YouTube and look for cats.\", and Offhand did that at once, without you.) Open YouTube and wave." ]]'
   within 6 free; print "ask on" > "$D/state/apps"; hear "free Open Notes and"; sleep 1.2; rm -f "$RUN/speaking"; check "with /apps ask on, it doesn't open anything, and doesn't ask while you speak" 1 '(( $(early) == 4 )) && ! grep -qE "^[^ ]+ +(ASK|WOULD ASK)" "$RUN/actions.log"'
-  : > "$D/state/apps"; sleep 0.2; hear "box Open Notes and"; sleep 1.2; rm -f "$RUN/speaking"; check "with the box open, an app that isn't running has to wait" 1 '(( $(early) == 4 ))'
+  : > "$D/state/apps"; sleep 0.2; hear "box Open Tide Tables and"; sleep 1.2; rm -f "$RUN/speaking"; check "with the box open, an app that isn't running has to wait" 1 '(( $(early) == 4 ))'
   # Finding 18: not right after a stop, and not while another window is working
   sleep 0.2; halts "Esc held down"; hear "free Open YouTube and"; sleep 1.2; rm -f "$RUN/speaking"; check "right after a stop, nothing opens early" 1 '(( $(early) == 4 ))'
   mkdir -p "$D/state/run.other"; sleep 30 & other=$!; print $other > "$D/state/run.other/busy"; sleep 2; hear "free Open YouTube and"; sleep 1.2; rm -f "$RUN/speaking"; check "nor while another window is working" 1 '(( $(early) == 4 ))'
@@ -292,7 +316,7 @@ setups_part() (   # "set up for calc". The tools are in dry-run mode and only wr
   types "wait here"; within 6 'shows "Working on it."'; n=$(tasks); says "Set up for lab"; check "during a task it belongs to that task" 6 '(( $(tasks) == n + 1 )) && [[ $(last_task) == *"Set up for lab" ]]'
 )
 
-parts=(just_before limits afresh review instant spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups offers) expected=176
+parts=(just_before limits afresh review instant facts spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups offers) expected=202
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

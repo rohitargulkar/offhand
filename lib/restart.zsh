@@ -51,19 +51,21 @@ keep_for_restart() {   # keep_for_restart HANDS_FREE WHY: everything that the ne
   local n
   for n in $KEPT; do print -r -- "$n=${(qqqq)${(P)n}}"; done
   print -r -- "EARLIER=(${(j: :)${(@qqqq)EARLIER}})"
+  print -r -- "WATCHES=(${(j: :)${(@qqqq)WATCHES}})"
   print -r -- "hands_free=$1 WHY_BACK=${(qqqq)2} CAME_BACK=1"
 }
 do_restart() {   # do_restart WHY: only comes back if it can't
   local file talk=0 pid i
   sound_version || { say "${c_yellow}The version in Offhand's folder has an error, so this window stays as it is.${c_off}"; return 1; }
   if [[ -z $fake_screen ]]; then   # parts that have to be compiled first: while this window still works
-    for i in elements screen button ears; do [[ -x $LIB/$i ]] && OFFHAND_STATE=$STATE "$LIB/$i" --prepare < /dev/null > /dev/null 2>&1; done
+    for i in elements screen button voice ears; do [[ -x $LIB/$i ]] && OFFHAND_STATE=$STATE "$LIB/$i" --prepare < /dev/null > /dev/null 2>&1; done
   fi
   [[ -e $RUN/ears ]] && talk=1
   file=$(umask 077; mktemp "$STATE/restart.XXXXXX") || return 1
   keep_for_restart $talk "$1" > "$file" || { rm -f "$file"; return 1; }
   say "${c_dim}♻️  Restarting …${c_off}"
   cool_down; stop_brain; stop_tools; release_work
+  [[ -n $WATCHER ]] && kill $WATCHER 2>/dev/null   # the next one starts it again
   [[ -d $RUN ]] && rm -rf "$RUN"; RUN=""
   # The listener and the button end when that folder is gone. The microphone must be off before the next one may switch it on.
   for pid in $LISTENER $BUTTON_PID; do

@@ -6,6 +6,14 @@ hears "Set noise 4." "noise 4"; hears "set noise four" "noise 4"; hears "Offhand
 hears "noise level seven" "noise 7"; hears "noise off" "noise off"; hears "Turn off the noise filter" "noise off"; hears "set noise 40" "noise 40"; hears "set the noise filter to 3" "noise 3"
 hears "what's my noise level" noise; hears "Set pause to 3" "pause 3"; hears "set the pause to two seconds" "pause 2"; hears "set pause to one and a half seconds" "pause 1.5"; hears "set pause 2.5" "pause 2.5"
 hears "pause" no; hears "pause 3" no; hears "Show usage" usage; hears "turn background mode on" "background on"; hears "turn off hands-free" "hands-free off"
+hears "Listen to everything." "listen always"; hears "Only listen to your name." "listen name"; hears "listen as usual" "listen smart"; hears "listen to the new album" no
+hears "Talk to me." "speak on"; hears "stop talking to me" "speak off"; hears "Be quiet." "speak off"; hears "voice off" "speak off"; hears "talk to me about otters" no; hears "talk to Claude" no
+hears "Stop waiting." "watch stop"; hears "stop watching for the download" "watch stop"; hears "Cancel the reminder." "watch stop"; hears "What are you waiting for?" watch; hears "Are you still watching?" watch; hears "stop watching TV and open Notes" no; hears "wait for the download" no; hears "watch the video" no
 hears "start a fresh conversation" /new; hears "switch your brain to ChatGPT" /gpt; hears "use Claude as your brain" /claude
 hears "switch to ChatGPT" no; hears "new chat" no; hears "search for noise 4" no; hears "set noise 4 in Logic" no; hears "set a timer for four minutes" no; hears "set limit 500" no; hears "unlock Robinhood" no; hears "always yes" no
+# The picture of the screen that goes along with a task: not when the task begins by opening something, and never an old one. A file stands for the screen.
+source "$F/lib/words.zsh"; RUN=$(mktemp -d "${TMPDIR:-/tmp}/offhand-look.XXXXXX") || exit 1; trap 'rm -rf -- "${RUN:?}"' EXIT; dry_run=1; print picture > "$RUN/screen"; OFFHAND_LOOK_FROM=$RUN/screen
+looks() { local got=no; first_look "$1"; [[ $LOOK == "$RUN/first-look.jpg" && -s $LOOK ]] && got=yes; [[ $got == $2 && ! -e $RUN/first-look.jpg.new ]] && print "ok    a picture with \"$1\": $2" || { print "FAIL  a picture with \"$1\": $got, not $2"; bad=1; }; }
+looks "what does this say" yes; looks "click the blue button" yes; looks "go to canvas" no; looks "Okay, go to the library." no; looks "go to canvas.example.edu" no; looks "go to the second page and read it" yes; looks "open notes and write hi" no; looks "find me a hotel" no
+print old > "$RUN/first-look.jpg.new"; print old > "$RUN/first-look.jpg"; OFFHAND_LOOK_FROM=$RUN/none; looks "what does this say" no; [[ ! -e $RUN/first-look.jpg ]] && print "ok    if there is no picture this time, the last one isn't taken" || { print "FAIL  the last picture is still there"; bad=1; }
 (( bad )) && { print FAIL; exit 1; }; print PASS

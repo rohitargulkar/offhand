@@ -42,7 +42,7 @@ fresh_part() (
   installs y y y n "" ""       # go on, trusted, the line for the command, don't listen, the two pages
   check "on a new Mac with Claude, it installs in one go" 0 '(( code == 0 )) && shows "Offhand is installed." && [[ -x $(app)/offhand && -s $(app)/LICENSE && -L $HOME/.local/bin/offhand ]]'
   check "the command starts it, and knows its version" 0 '[[ "$("$HOME/.local/bin/offhand" --version)" == "Offhand 1.0 (test)" ]]'
-  check "all five parts are ready" 0 '() { (( $# == 5 )) } "$HOME"/.offhand/(elements|screen|background|button|ears)-<->-<->'
+  check "all six parts are ready" 0 '() { (( $# == 6 )) } "$HOME"/.offhand/(elements|screen|background|button|voice|ears)-<->-<->'
   check "it doesn't listen unless you want that" 0 '[[ -e $HOME/.offhand/starts-quiet ]]'
   check "if you do, its own copy loses the mark, so that macOS lets it run, and the download keeps it" 0 '! xattr -r "$(app)" | grep -q quarantine && xattr "$UNZIPPED/offhand" | grep -q quarantine'
   check "the command is found in a new window" 0 '[[ "$(env -i HOME="$HOME" /bin/zsh -lc "whence -p offhand")" == "$HOME/.local/bin/offhand" ]]'
@@ -69,7 +69,7 @@ accounts_part() (
   new_mac too_old old missing; installs y q; check "a Claude Code that is too old is noticed" 0 'shows "claude update" && nothing_there'
 )
 tools_part() (
-  new_mac apple yes missing; installs y y y n "" ""; check "without Apple's tools, it asks Apple's installer, waits for them, and goes on" 0 '(( code == 0 )) && [[ $(<"$D/asked-apple") == --install ]] && () { (( $# == 5 )) } "$HOME"/.offhand/(elements|screen|background|button|ears)-<->-<->'
+  new_mac apple yes missing; installs y y y n "" ""; check "without Apple's tools, it asks Apple's installer, waits for them, and goes on" 0 '(( code == 0 )) && [[ $(<"$D/asked-apple") == --install ]] && () { (( $# == 6 )) } "$HOME"/.offhand/(elements|screen|background|button|voice|ears)-<->-<->'
   new_mac without yes missing; installs y n y n "" ""; check "if you don't want them, it says what is missing, and still works" 0 '(( code == 0 )) && [[ ! -e $D/asked-apple ]] && shows "no round button" && [[ "$("$(app)/offhand" --version)" == *1.0* ]]'
 )
 careful_part() (

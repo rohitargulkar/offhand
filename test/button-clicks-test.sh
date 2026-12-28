@@ -13,6 +13,7 @@ Done: 7-1 done, then: Checking…
 Resume: /resume 71, waiting: 0
 Turn Off: talk off
 Retry: /retry 72
+Stop waiting: /watch stop, waiting: 0
 Just this time: yes
 Always: always
 beside the button: STOP is there: false

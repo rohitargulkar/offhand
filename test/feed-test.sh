@@ -60,4 +60,27 @@ export OFFHAND_STATE=$T/state
   wait; check "it ends with the program that started it, and leaves nothing" 'within 2 "! kill -0 $(<$T/pid) 2>/dev/null && [[ ! -e \$T/a ]]"'
   "$LIB/screen" "$T/a" "$T/a.in" < /dev/null & p=$!; within 2 '[[ -s $T/a ]]'; kill $p; check "or when it is told to" 'within 2 "! kill -0 $p 2>/dev/null && [[ ! -e \$T/a ]]"'
 } || print "      (the real feed was left out: this app may not see the screen)"
+
+# The instant click: the colours of a page, with the pointer and a word on it, and how long it takes from the picture to the file that says so
+X=/Library/Developer/CommandLineTools; { sed '/^@main struct Main {/,$d' "$LIB/screen.swift"; cat <<'EOS'
+@main struct Try { static func main() {
+  func page(_ r: Int, _ g: Int, _ b: Int) -> CVPixelBuffer {
+    var p: CVPixelBuffer?; CVPixelBufferCreate(nil, 2880, 1800, kCVPixelFormatType_32BGRA, nil, &p); CVPixelBufferLockBaseAddress(p!, [])
+    let a = CVPixelBufferGetBaseAddress(p!)!.assumingMemoryBound(to: UInt8.self), row = CVPixelBufferGetBytesPerRow(p!)
+    for y in 0..<1800 { for x in 0..<2880 { let q = a + y * row + x * 4, word = abs(x - 1440) < 200 && abs(y - 900) < 60 && x / 9 % 3 == 0; q[0] = UInt8(word ? 255 : b); q[1] = UInt8(word ? 255 : g); q[2] = UInt8(word ? 255 : r); q[3] = 255 } }
+    CVPixelBufferUnlockBaseAddress(p!, []); return p!
+  }
+  let dir = CommandLine.arguments[1], red = page(206, 38, 54), green = page(75, 219, 106), blue = page(43, 135, 209), f = Feed(dir + "/try")!
+  func there(_ n: String) -> Bool { access(dir + "/" + n, F_OK) == 0 }
+  func see(_ b: CVPixelBuffer) { f.newest = b; f.check(b) }
+  func say(_ ok: Bool, _ s: String) { print((ok ? "ok    " : "FAIL  ") + s) }
+  see(red); f.watch(["watch", dir + "/w1", "1440", "900", "green"]); see(red); see(blue); say(!there("w1"), "red and blue aren't green")
+  let t = ProcessInfo.processInfo.systemUptime; see(green); let ms = 1000 * (ProcessInfo.processInfo.systemUptime - t); say(there("w1") && ms < 5, String(format: "green is noticed in the first picture (%.2f ms)", ms))
+  see(red); f.watch(["watch", dir + "/w2", "1440", "900", "change"]); see(red); let no = there("w2"); see(green); say(!no && there("w2"), "any change, but not without one")
+  see(red); f.watch(["watch", dir + "/w3", "1440", "900", "green"]); f.watch(["watch"]); see(green); say(!there("w3"), "and nothing after it was called off")
+  let names = [(206, 38, 54, "red"), (75, 219, 106, "green"), (43, 135, 209, "blue"), (255, 255, 255, "white"), (0, 0, 0, "black"), (128, 128, 128, "grey"), (255, 214, 10, "yellow"), (255, 149, 0, "orange"), (52, 199, 89, "green"), (0, 122, 255, "blue"), (175, 82, 222, "purple")].filter { colourName($0.0, $0.1, $0.2) != $0.3 }
+  say(names.isEmpty, "colours have the names that people use \(names)")
+} }
+EOS
+} > "$T/try.swift"; $X/usr/bin/swiftc -sdk $X/SDKs/MacOSX.sdk -parse-as-library -O "$T/try.swift" -o "$T/try" 2> "$T/errors" && "$T/try" "$T" > "$T/out2"; cat "$T/out2"; grep -q '^FAIL' "$T/out2" && fail=1; (( $(grep -c '^ok' "$T/out2") == 5 )) || { tail -5 "$T/errors"; fail=1; }; (( n += 5 ))
 (( fail )) && { print FAIL; exit 1; }; print "PASS: $n checks"

@@ -28,13 +28,13 @@ LOOK=""   # the file with the picture for this task, or nothing
 first_look() {   # first_look TASK
   emulate -L zsh
   local s=${(L)1##*\) } file=$RUN/first-look.jpg
-  LOOK=""; rm -f "$file"
+  LOOK=""; rm -f "$file" "$file.new"
   (( ${OFFHAND_FIRST_LOOK:-1} )) && [[ -n ${OFFHAND_LOOK_FROM:-} || $dry_run != 1 ]] || return 0
   [[ -e $RUN/in-background ]] && return 0
-  [[ $s =~ '^((okay|ok|so|and|um|uh|please|can you|could you|now|hey),? )*(open|play|search|google|quit|turn|go to (the )?[a-z.]+$|find me) ' ]] && return 0
-  if [[ -n ${OFFHAND_LOOK_FROM:-} ]]; then cp "$OFFHAND_LOOK_FROM" "$file.new"
+  [[ $s =~ '^((okay|ok|so|and|um|uh|please|can you|could you|now|hey),? )*((open|play|search|google|quit|turn|find me) |go to (the )?[a-z.]+[.!]?$)' ]] && return 0
+  if [[ -n ${OFFHAND_LOOK_FROM:-} ]]; then cp "$OFFHAND_LOOK_FROM" "$file.new" 2>/dev/null
   else /usr/sbin/screencapture -x -m -t jpg "$file.new" 2>/dev/null && /usr/bin/sips -z 800 1280 -s format jpeg -s formatOptions 70 "$file.new" > /dev/null 2>&1; fi
-  [[ -s $file.new ]] && mv -f "$file.new" "$file" && LOOK=$file || rm -f "$file.new"
+  (( $? == 0 )) && [[ -s $file.new ]] && mv -f "$file.new" "$file" && LOOK=$file || rm -f "$file.new"   # both have worked: not half a picture, and none that is too large
   return 0
 }
 message() {   # message FOLDER NUMBER TEXT [PICTURE]
@@ -52,7 +52,7 @@ say_to_brain() {   # say_to_brain WORDS: to the task that is running
   message "$TALK_DIR" $SENT "(I say this while you are working.) $1"
   print -r -- $SENT > "$RUN/said-now.new" && mv -f "$RUN/said-now.new" "$RUN/said-now"
 }
-for_offhand() { ( means_restart "$1" || setting_words "$1" || memory_words "$1" || lock_words "$1" || [[ -n $(find_rules "$1") ]] ) > /dev/null 2>&1; }   # is it about Offhand itself, or a rule?
+for_offhand() { ( SPOKEN=1; means_restart "$1" || setting_words "$1" || memory_words "$1" || lock_words "$1" || [[ -n $(find_rules "$1") ]] ) > /dev/null 2>&1; }   # is it about Offhand itself, or a rule?
 hear_words() {   # called while a task runs. Fails if the task has to be interrupted for them: then they are in SAID
   local heard=""
   mv -f "$RUN/words" "$RUN/words-taken" 2>/dev/null || return 0

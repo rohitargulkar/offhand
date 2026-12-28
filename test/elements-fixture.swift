@@ -17,9 +17,63 @@ final class Strip: NSView {
     setAccessibilityElement(true); setAccessibilityRole(.tabGroup); setAccessibilityChildren(parts)
   }
 }
+// For reading words: a window like an app with a list on the left and two chats beside it, as a web page describes them, and a second, plain one.
+func reading(_ app: NSApplication) -> Never {
+  func window(_ title: String, _ width: CGFloat, _ height: CGFloat) -> NSWindow {
+    let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.titled], backing: .buffered, defer: false)
+    w.title = title; w.alphaValue = 0; w.ignoresMouseEvents = true; w.setFrameOrigin(NSPoint(x: -3000, y: -3000)); w.orderBack(nil); return w
+  }
+  let other = window("Other", 700, 400), w = window("Chats", 1400, 900), f = w.frame
+  let label = NSTextField(labelWithString: "Only a label"); label.frame = NSRect(x: 20, y: 20, width: 300, height: 24); other.contentView!.addSubview(label)
+  func part(_ role: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, _ inside: [Part] = [], title: String = "", value: Any? = nil, label: String = "", sub: String = "") -> Part {
+    let p = Part(); p.setAccessibilityRole(.init(rawValue: role)); p.setAccessibilityFrame(NSRect(x: f.minX + x, y: f.maxY - y - height, width: width, height: height)); p.setAccessibilityChildren(inside); inside.forEach { $0.setAccessibilityParent(p) }
+    if !title.isEmpty { p.setAccessibilityTitle(title) }; if let value { p.setAccessibilityValue(value) }; if !label.isEmpty { p.setAccessibilityLabel(label) }; if !sub.isEmpty { p.setAccessibilitySubrole(.init(rawValue: sub)) }
+    p.setAccessibilityEnabled(true); return p
+  }
+  func say(_ t: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat = 300) -> Part { part("AXStaticText", x, y, width, 20, value: t) }
+  func block(_ x: CGFloat, _ y: CGFloat, _ inside: [Part], _ role: String = "AXGroup", sub: String = "") -> Part { part(role, x, y, 500, 20, inside, sub: sub) }
+  let list = part("AXGroup", 0, 0, 240, 900, [block(10, 50, [part("AXLink", 10, 50, 200, 20, [say("Old chat", 10, 50, 100)])]), block(10, 80, [part("AXLink", 10, 80, 200, 20, title: "Older chat")])])
+  let bold = block(400, 80, [say("42", 400, 80, 20)], sub: "AXStrongStyleGroup"), link = part("AXLink", 470, 80, 60, 20, [say("always", 470, 80)])
+  func bullet(_ t: String, _ y: CGFloat) -> Part { block(260, y, [part("AXListMarker", 260, y, 10, 20, value: "\u{2022} "), block(275, y, [say(t, 275, y)])]) }
+  func cell(_ x: CGFloat, _ y: CGFloat, _ inside: Part) -> Part { part("AXCell", x, y, 200, 20, [inside]) }
+  let row1 = part("AXRow", 260, 200, 500, 20, [cell(260, 200, block(260, 200, [say("Milk", 260, 200)])), cell(460, 200, say("$3", 460, 200))])
+  let row2 = part("AXRow", 260, 220, 500, 20, [cell(260, 220, say("Bread", 260, 220)), cell(460, 220, say("$4", 460, 220))])
+  var chat = [part("AXHeading", 260, 40, 500, 30, [say("Left chat", 260, 40)])]
+  chat.append(block(260, 80, [say("The answer is ", 260, 80), bold, say(", as ", 420, 80), link, say(".", 530, 80, 5)]))
+  chat.append(block(780, 110, [say("ok", 790, 110, 20)]))                                          // short, on the right edge of the left chat
+  chat += [bullet("milk", 140), bullet("bread", 160)]
+  chat.append(part("AXTable", 260, 200, 500, 60, [row1, row2, part("AXColumn", 260, 200, 200, 60, [say("Milk", 260, 200)])]))
+  chat += [part("AXButton", 260, 300, 100, 24, [say("Allow once", 260, 300)]), part("AXButton", 380, 300, 24, 24, label: "Copy"), block(260, 330, [part("AXCheckBox", 260, 330, 20, 20, title: "Call Kim", value: 1), say(" Call Kim", 285, 330)])]
+  chat.append(part("AXTextField", 260, 360, 200, 24, value: "hunter2", label: "Password", sub: "AXSecureTextField"))
+  chat.append(part("AXTextArea", 260, 840, 520, 40, value: "a draft", label: "Reply to Claude"))
+  chat.append(block(260, 2300, [say("Far below, out of sight.", 260, 2300)]))
+  let allow = chat.first { $0.accessibilityRole() == .button && $0.accessibilityLabel() != "Copy" }!; var pressed = 0; allow.press = { pressed += 1 }
+  let left = part("AXGroup", 240, 0, 580, 2400, chat)
+  var lines = [part("AXHeading", 840, 40, 500, 30, [say("Right chat", 840, 40)])]
+  for i in 1...400 { let y = CGFloat(60 + i * 20); lines.append(block(840, y, [say("Line \(i) of the right one.", 840, y)])) }
+  lines.append(part("AXButton", 1330, 800, 24, 24, label: "Stop response")); lines.append(part("AXTextArea", 840, 830, 520, 50, value: "", label: "Message ChatGPT"))
+  let right = part("AXGroup", 820, 0, 580, 900, lines)
+  let page = part("AXWebArea", 0, 0, 1400, 900, [list, part("AXGroup", 240, 0, 1160, 900, [left, right])])
+  let shelf = w.contentView!; shelf.setAccessibilityElement(true); shelf.setAccessibilityRole(.group); shelf.setAccessibilityChildren([page]); page.setAccessibilityParent(shelf)
+  let me = String(getpid())
+  Thread.detachNewThread {
+    let chats = [f.minX, NSScreen.screens[0].frame.maxY - f.maxY, f.width, f.height].map { String(Double($0)) }, plain = [other.frame.minX, NSScreen.screens[0].frame.maxY - other.frame.maxY, other.frame.width, other.frame.height].map { String(Double($0)) }
+    func ask(_ name: String, _ args: [String]) { started = Date(); print(name + "\t" + json(answer(args))) }   // each question is a program of its own in real life
+    ask("all", ["text", me, "all", "start", "3000"] + chats); ask("left", ["text", me, "left", "start", "9000"] + chats); ask("right", ["text", me, "right", "start", "100"] + chats); ask("end", ["text", me, "right", "end", "100"] + chats)
+    ask("leftend", ["text", me, "left", "end", "9000"] + chats)
+    ask("plain", ["text", me, "all", "start", "900"] + plain); ask("fieldleft", ["field", me, "left"] + chats); ask("fieldright", ["field", me, "right"] + chats); ask("nofield", ["field", me, "left"] + plain); ask("othertext", ["text", "1", "all", "start", "900"])
+    ask("look", ["button", me, "left", "allow once", "look", "0", "0"] + chats); ask("away", ["button", me, "left", "Allow once", "press", "900", "100"] + chats); let before = pressed
+    ask("push", ["button", me, "left", "Allow once", "press", "310", "342"] + chats + ["only"]); print("pushes\t\(before) \(pressed)")
+    ask("nobutton", ["button", me, "right", "Allow once", "look", "0", "0"] + chats); ask("nowindow", ["text", me, "all", "start", "900", "5000", "5000", "300", "300", "only"]); ask("anywindow", ["text", me, "all", "start", "900", "5000", "5000", "300", "300"])
+    print("took\t\(Int(Date().timeIntervalSince(started) * 1000))"); fflush(stdout); exit(0)
+  }
+  DispatchQueue.main.asyncAfter(deadline: .now() + 15) { print("timeout"); exit(3) }
+  app.run(); exit(4)
+}
 @main struct Fixture {
   static func main() {
     let app = NSApplication.shared; app.setActivationPolicy(.prohibited)
+    if CommandLine.arguments.count > 1 { reading(app) }
     let w = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 500, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
     w.title = "Checkout"
     let done = Hits()

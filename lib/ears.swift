@@ -3,7 +3,7 @@
 //   ears --check                               say whether the speech model is here and the microphone is allowed
 //
 // lib/ears compiles and starts this. Hands-free mode talks to it, one command or event per line:
-//   commands  pause SECONDS, level BARS (what is quieter counts as background noise), working on|off (only while a task runs is a stop word special), mute on|off, quit.
+//   commands  ignore PID (that program is Offhand's own voice), speaking on|off (it speaks now, so a stop word is for it), pause SECONDS, level BARS (what is quieter counts as background noise), working on|off (only while a task runs is a stop word special), mute on|off, quit.
 //             The end of the input also means quit, so the microphone never stays on after Offhand is gone.
 //   events    ready, mic, loud, words, early (the prompt, if nothing more comes), prompt, stop, dropped, sound, problem, closed; a tab comes before the text.
 //
@@ -28,7 +28,7 @@ let BLOCK = 800                 // samples in a block (0.05 s): the steps in whi
 let LOOK_BACK = 0.6             // seconds before a sound that the recogniser gets too, so that the first word isn't cut
 let WORD_GAP = 0.2              // a word that may be "stop" counts as complete after this long without a voice
 let PHRASE_GAP = 0.7            // the recogniser is asked for its final words after this long without a voice
-let UNFINISHED = 0.75           // seconds that a sentence which sounds unfinished gets on top of the pause
+let UNFINISHED = 1.5            // seconds that a sentence which sounds unfinished gets on top of the pause
 let AFTER_SOUND = 0.5           // another app's sound may still echo for this long
 let LONGEST = 300.0             // seconds of talk without a pause (a radio, perhaps) after which it's dropped
 
@@ -45,9 +45,9 @@ let stopAlone = pattern("^\(BEFORE_STOP)\(STOP)\(AFTER_STOP)\\s*(?:$|[,.;:!?-]+\
 let stopFirst = pattern("^\(BEFORE_STOP)\(STOP)\\b")
 let name = pattern("^(?:(?:hey|hi|hello|okay|ok|yo|so|and|oh|er|h?[ue]?m+|uh)[\\s,.!]+)*(?:pay )?\(NAME)\\b[\\s,.;:!?-]*")
 // (A trailing "and" is often written "Ann".)
-let unfinished = pattern("(?:,|\\b(?:and|or|but|so|because|if|when|while|then|to|the|a|an|of|with|from|for|at|into|my|your|our|their|his|is|are|ann|um|uh|uhm|er|erm|hmm)[\\s.…]*)$")
+let unfinished = pattern("(?:,|\\b(?:and|or|but|so|because|if|when|while|then|to|the|a|an|of|with|from|for|at|into|my|your|our|their|his|is|are|ann|um|uh|uhm|er|erm|hmm|just|also|very|every|(?:can|could|would|will|should|shall|do|does|did) (?:we|you|i|he|she|they)|i (?:want|need|think|mean)|(?:tell|show|give|let|get) me|let.?s|(?:what|where|who|how|there|here).?s|i.?m|(?:tell|show) me about|think about)[\\s.…]*)$")
 /// These are whole as they are, so nothing more has to be waited for. Not "open ...", "play" or "search": those often go on after a moment ("... and").
-let whole = pattern("^(?:please )?(?:(?:scroll|page) (?:up|down)(?: (?:more|again|a (?:lot|bit|little|little bit|page)))?|(?:turn (?:it|the (?:volume|music|sound)) (?:up|down)|(?:make it )?(?:louder|quieter)|volume (?:up|down)|a (?:bit|little) (?:louder|quieter))(?: a (?:bit|little|little bit|lot))?|(?:un)?mute(?: it)?|pause(?: (?:it|(?:the |my )?(?:music|song|video)))?|(?:next|previous|last) (?:song|track|tab)|skip (?:this|the) (?:song|track))(?: please)?[\\s.!]*$")
+let whole = pattern("^(?:please )?(?:(?:scroll|page) (?:up|down)(?: (?:more|again|a (?:lot|bit|little|little bit|page)))?|(?:turn (?:it|the (?:volume|music|sound)) (?:up|down)|(?:make it )?(?:louder|quieter)|volume (?:up|down)|a (?:bit|little) (?:louder|quieter))(?: a (?:bit|little|little bit|lot))?|(?:un)?mute(?: it)?|pause(?: (?:it|(?:the |my )?(?:music|song|video)))?|(?:next|previous|last) (?:song|track|tab)|skip (?:this|the) (?:song|track)|what time is it|what.s the time|how much battery do i have(?: left)?|what.s my (?:battery|storage)|what did you (?:just )?say|say that again|zoom (?:in|out)|go back|(?:open )?(?:a )?new tab|again|once more|resume)(?: please)?[\\s.!?]*$")
 let filler = pattern("^(?:(?:h?[ue]?m+|uh+|er+|ah+|eh|oh+|mhm|uh-huh|mm-hmm|huh)[\\s,.!?…-]*)*$")
 
 func pattern(_ s: String) -> NSRegularExpression { try! NSRegularExpression(pattern: s, options: .caseInsensitive) }
@@ -148,6 +148,7 @@ struct Background {
   }
 }
 
+var ownVoice: pid_t = -1      // lib/voice, which says Offhand's answers: lib/listen.js knows what it is saying
 /// Is another app playing sound? Asking needs no permission.
 func otherAppPlays() -> Bool {
   if let pretend = ENV["OFFHAND_EARS_SOUND"] { return access(pretend, F_OK) == 0 }
@@ -163,7 +164,7 @@ func otherAppPlays() -> Bool {
   guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &apps) == noErr else { return false }
   return apps.prefix(Int(size) / MemoryLayout<AudioObjectID>.size).contains { app in
     var plays: UInt32 = 0, pid: pid_t = 0
-    return read(app, kAudioProcessPropertyIsRunningOutput, &plays) && plays != 0 && read(app, kAudioProcessPropertyPID, &pid) && pid != getpid()
+    return read(app, kAudioProcessPropertyIsRunningOutput, &plays) && plays != 0 && read(app, kAudioProcessPropertyPID, &pid) && pid != getpid() && pid != ownVoice
   }
 }
 
@@ -438,7 +439,7 @@ final class Recogniser {
 actor Ears {
   private struct Phrase { var text: String, start: Double, end: Double, said: Double, sure: Double, cut: Bool }
 
-  private var pause: Double, level: Double, working = false, muted = false
+  private var pause: Double, level: Double, working = false, muted = false, speaking = false
   private var background = Background()
   private var now = 0.0                           // seconds of sound so far: the clock for everything here
   private var voiceFrom = -9.0, voiceTo = -9.0    // the latest stretch of sound that stands out
@@ -449,7 +450,7 @@ actor Ears {
   private var phrases: [Phrase] = []              // the final words of this prompt,
   private var guess = "", newsAt = 0.0            // and those that may still change; when the last new words came
   private var guessed: [Substring] = []           // the words of the latest guess that aren't final yet
-  private var stops = 0, shown = ""
+  private var stops = 0, shown = "", told = ""
   private var playing = false, played: [(from: Double, to: Double)] = []      // when other apps made sound
 
   private var louds: [(at: Double, bars: Double)] = []        // the sound that stood out lately, and how loud it was
@@ -463,6 +464,9 @@ actor Ears {
     switch (words.first, words.last) {
     case ("pause", let seconds?): if let s = Double(seconds), s.isFinite { pause = min(max(s, 0.5), 10) }
     case ("level", let bars?): if let b = Double(bars), b.isFinite { level = min(max(b, 0), 15) }
+    case ("ignore", let program?): ownVoice = pid_t(program) ?? -1
+    case ("speaking", "on"): speaking = true
+    case ("speaking", "off"): speaking = false
     case ("working", "on"): working = true
     case ("working", "off"): working = false
     case ("mute", "on"): muted = true; await settle(); forget(); early = []
@@ -577,7 +581,7 @@ actor Ears {
       return events.send("dropped", "someone talked for five minutes without a pause")
     }
     if recogniser != nil {
-      if quiet >= PHRASE_GAP { await settle(); if let text = draft() { events.send("early", text) } } else if working && quiet >= WORD_GAP && !peeked && voiceTo - voiceFrom < 3 {
+      if quiet >= PHRASE_GAP { await settle(); if let text = draft() { tellHow(current().text); events.send("early", text) } } else if (working || speaking) && quiet >= WORD_GAP && !peeked && voiceTo - voiceFrom < 3 {
         peeked = true; await peek()
       } else if now - newsAt >= (guess.isEmpty && phrases.isEmpty ? 15 : max(1.2, wait() - 1)) && now - voiceFrom >= 1.2 { return await endInNoise() }
     }
@@ -637,7 +641,7 @@ actor Ears {
       }
       sentences += parts; before = phrase
     }
-    guard working || stops > 0 else { return (sentences.joined(separator: " "), "", 0) }
+    guard working || speaking || stops > 0 else { return (sentences.joined(separator: " "), "", 0) }
     var kept: [String] = [], stop = "", count = 0
     for sentence in sentences {
       if let n = fits(stopAlone, sentence) {
@@ -653,7 +657,7 @@ actor Ears {
   private func lookForStop(_ found: (text: String, stop: String, stops: Int)) {
     guard found.stops > stops else { return }
     stops = found.stops; shown = ""
-    if working { events.send("stop", found.stop.trimmingCharacters(in: CharacterSet(charactersIn: " ,;:-"))) }
+    if working || speaking { events.send("stop", found.stop.trimmingCharacters(in: CharacterSet(charactersIn: " ,;:-"))) }
   }
 
   /// Report what's new in the words so far.
@@ -665,6 +669,7 @@ actor Ears {
     if !all && found.stops < stops { return }
     if text == shown || (!all && shown.hasPrefix(text)) || !isWord(text) || !allowed(text) || !loudEnough() { return }
     shown = text
+    tellHow(text)
     events.send("words", text)
   }
 
@@ -688,6 +693,10 @@ actor Ears {
     return held.count > 1 ? held[1] : 0
   }
 
+  /// For lib/listen.js, which decides whether this is meant for Offhand: how loud it is, and whether it begins with the name.
+  private func how(_ text: String) -> String { "\(Int(loudest()))" + (fits(name, text) != nil ? " named" : "") }
+  private func tellHow(_ text: String) { let now = how(text); if now != told { told = now; events.send("how", now) } }
+
   /// What finish() would send if nothing more came. Offhand's AI may think about that already, but does nothing yet.
   private func draft() -> String? {
     guard !working, !muted, stops == 0, !phrases.isEmpty, wait() == pause, loudEnough() else { return nil }
@@ -700,7 +709,7 @@ actor Ears {
   private func finish() {
     let loud = loudEnough(), bars = Int(loudest())
     let (text, _, stopped) = current()
-    let sure = phrases.map(\.sure).reduce(0, +) / Double(phrases.count), ok = allowed(text)
+    let sure = phrases.map(\.sure).reduce(0, +) / Double(phrases.count), ok = allowed(text), manner = how(text)
     forget()
     if !isWord(text) { return }                   // it was only "stop", which has been reported, however quiet
     if !loud { return events.send("dropped", "too quiet: \(bars) of 15 bars, and \(Int(level.rounded())) are needed") }
@@ -710,11 +719,12 @@ actor Ears {
     if fits(filler, prompt) != nil { return events.send("dropped", "only a filler word") }
     if sure < 0.25 && stopped == 0 { return events.send("dropped", "too unclear") }
     events.send("loud", "\(bars) of 15 bars")
+    events.send("how", manner)
     events.send("prompt", prompt)
   }
 
   private func forget() {
-    phrases = []; guess = ""; shown = ""; stops = 0; louds = louds.filter { $0.at > now - 0.7 }
+    phrases = []; guess = ""; shown = ""; told = ""; stops = 0; louds = louds.filter { $0.at > now - 0.7 }
     if !playing { played = played.filter { $0.to > now } }
   }
 }

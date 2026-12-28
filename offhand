@@ -31,7 +31,7 @@ first_there "${OFFHAND_CODEX:-${commands[codex]}}" {,$HOME}/Applications/ChatGPT
 
 usual_brain() { local b=""; [[ -r $STATE/brain ]] && read -r b < "$STATE/brain"; [[ $b == gpt ]] && print gpt || print claude; }   # see --use
 brain=${OFFHAND_BRAIN:-$(usual_brain)}   # claude | gpt
-source "$LIB/choice.zsh" && source "$LIB/memory.zsh" && source "$LIB/apps.zsh" && source "$LIB/setups.zsh" && source "$LIB/asking.zsh" && source "$LIB/restart.zsh" && source "$LIB/words.zsh" && source "$LIB/commands.zsh" || exit 1
+source "$LIB/choice.zsh" && source "$LIB/memory.zsh" && source "$LIB/apps.zsh" && source "$LIB/setups.zsh" && source "$LIB/asking.zsh" && source "$LIB/restart.zsh" && source "$LIB/words.zsh" && source "$LIB/commands.zsh" && source "$LIB/watching.zsh" || exit 1
 dry_run=0
 fake_screen=""
 case ${(L)${OFFHAND_BUBBLE:-1}} in 0|off|no|false) bubble=0 ;; *) bubble=1 ;; esac
@@ -108,6 +108,10 @@ Offhand remembers what you say, also when the AI changes. Sentences like "Never 
 back. After a restart, "carry on" brings the last conversation back, for 24 hours. By voice or typed: "what do you remember?",
 "forget that rule", "forget everything".
 /gpt and /claude switch brains and take the conversation along (/gpt fresh: without it), /new starts a fresh conversation, /pause 3 sets the pause, /noise 5 the noise filter, /quit exits.
+In hands-free mode, Offhand says its answers. "Stop", "quiet" or Esc silences it; "stop talking to me" or /speak off: it only shows them, "talk to me" or /speak on: it says them again.
+"Tell me when Claude on the left is finished", "when the download is done, open it", "each time Skip is there, click it", "remind me in 20 minutes": Offhand keeps
+watching after the task, without the AI. The bubble shows what for. "Stop" ends it, /watch shows it. It never clicks on what buys, sends, deletes or gives permission.
+Hands-free mode leaves out what doesn't sound as if it were for Offhand. /listen name: only sentences that begin with "Offhand" count; /listen always: all of them; /listen smart: the usual.
 You can also say these: "set noise 5", "set the pause to 3", "show usage", "start a fresh conversation".
 EOF
 }
@@ -235,7 +239,7 @@ mcp_env_pairs() {   # NAME=VALUE lines for the tool server's environment
   print -r -- "OFFHAND_LOG=$RUN/actions.log"
   print -r -- "OFFHAND_ASKED_FILE=$RUN/asked"   # what you have said yourself needs no question, see own_words
   [[ -n $OWN_APP ]] && print -r -- "OFFHAND_OWN_APP=$OWN_APP"   # keys that would end Offhand itself are never pressed there
-  [[ -z $fake_screen ]] && print -r -- "OFFHAND_ELEMENTS=$LIB/elements"   # the names of buttons
+  [[ -z $fake_screen || -n ${OFFHAND_TEST_ELEMENTS:-} ]] && print -r -- "OFFHAND_ELEMENTS=${OFFHAND_TEST_ELEMENTS:-$LIB/elements}"   # the names of buttons, and the words of a window
   [[ -z $fake_screen && ${OFFHAND_FEED:-1} != 0 ]] && print -r -- "OFFHAND_SCREEN=$RUN/feed"   # a feed of the screen, see run_task
   [[ -z $fake_screen || -n ${OFFHAND_TEST_APPS:-} ]] && print -r -- "OFFHAND_APP_RULES=$STATE/apps"   # which apps it may use, see lib/apps.zsh
   print -r -- "OFFHAND_STATE=$STATE"
@@ -246,6 +250,7 @@ mcp_env_pairs() {   # NAME=VALUE lines for the tool server's environment
   [[ -n ${OFFHAND_SHARE:-} ]] && print -r -- "OFFHAND_SHARE=$OFFHAND_SHARE"
   [[ -n ${OFFHAND_WORDS:-} ]] && print -r -- "OFFHAND_WORDS=$OFFHAND_WORDS"
   [[ -n $LISTENER ]] || print -r -- "OFFHAND_NO_VOICE=1"   # a question then doesn't suggest to speak the answer
+  (( interactive )) || print -r -- "OFFHAND_NO_WATCH=1"     # a single task: nobody is there after it, see lib/watching.zsh
   print -r -- "OFFHAND_MAX_W=$1"
   print -r -- "OFFHAND_MAX_H=$2"
   (( dry_run )) && print -r -- "OFFHAND_DRY_RUN=1"
@@ -477,6 +482,9 @@ bubble() {   # bubble MODE TEXT: show TEXT there; MODE is live (stays up), end (
   print -r -- "$1"$'\n'"$2" > "$RUN/bubble.tmp" && mv -f "$RUN/bubble.tmp" "$RUN/bubble"
 }
 
+aloud() {   # aloud TEXT: what you should hear if you have spoken, since you may not be looking. lib/listen.js says it.
+  (( SPOKEN )) && [[ -n $RUN && -d $RUN ]] && print -r -- $'answer\n'"$1" > "$RUN/aloud.tmp" && mv -f "$RUN/aloud.tmp" "$RUN/aloud"; return 0
+}
 # A "stop" while no task runs means the answer that is still being shown, piece by piece. It used to go on, however often you said it (26 December).
 HALT_SEEN=""
 hush() {   # hush [now]: ends it, and shows that the stop was heard. Without "now": only if there has been a stop since the last look
@@ -486,6 +494,9 @@ hush() {   # hush [now]: ends it, and shows that the stop was heard. Without "no
     [[ -s $RUN/halted ]] && at=$(<"$RUN/halted"); [[ $at == "$HALT_SEEN" ]] && return 0
     HALT_SEEN=$at
     [[ $at == *"you switched hands-free mode off" ]] && { bubble hide; return 0; }   # quiet at once, but it was no stop: a paused task can still go on
+    BELL=""
+    # What it watches for ends with a stop while nothing runs. A stop during a task, or for its voice, is about that. Esc and the corner end everything.
+    (( $#WATCHES )) && [[ $at != *"to its voice" && ${at%% *} == <-> ]] && { [[ $at == *(Esc|corner)* ]] || (( ${at%% *} > WORKED_UNTIL * 1000 )) } && { stop_watching; forget_offers; return 0; }
     [[ ${at%% *} == <-> ]] && (( ${at%% *} > OFFER_SINCE * 1000 )) && forget_offers
     [[ -s $RUN/bubble ]] && shown=$(<"$RUN/bubble"); [[ $shown == *$'\n'"■"* ]] && return 0   # it says so already
   fi
@@ -514,21 +525,31 @@ check_button() {   # start it again if it has crashed: everything Offhand says a
 
 start_listener() {   # waits for the shortcut or the 🎤 key and shows the listening box; ends when Offhand does
   (( voice )) || return 0
-  [[ -z $LISTENER_SINCE || $LISTENER_SINCE == 0 ]] && { OFFHAND_STATE=$STATE "$LIB/ears" --prepare < /dev/null > /dev/null 2>&1 &! }   # compiled before you need it
-  ( trap '' INT HUP; exec /usr/bin/osascript -l JavaScript "$LIB/listen.js" "$RUN" $$ "$STATE/listener" ) \
+  [[ -z $LISTENER_SINCE || $LISTENER_SINCE == 0 ]] && [[ -z ${OFFHAND_LISTEN_TEST:-} ]] && { OFFHAND_STATE=$STATE "$LIB/ears" --prepare < /dev/null > /dev/null 2>&1 &! }   # compiled before you need it. A test has a stand-in, or compiles them itself
+  ( trap '' INT HUP PIPE; exec /usr/bin/osascript -l JavaScript "$LIB/listen.js" "$RUN" $$ "$STATE/listener" ) \
     < /dev/null > /dev/null 2>> "$STATE/listen.log" &
-  LISTENER=$! LISTENER_SINCE=$SECONDS
+  LISTENER=$! LISTENER_SINCE=$SECONDS LISTENER_AGAIN=0
 }
 
+LISTENER_AGAIN=0 LISTENED=0   # when to try again after several crashes, and whether hands-free mode was on
 check_listener() {   # start it again if it has crashed: without it, the keys and the emergency stop for hands-free are gone
   check_button
+  if (( LISTENER_AGAIN && SECONDS >= LISTENER_AGAIN )) && [[ -z $LISTENER ]]; then
+    start_listener; (( LISTENED )) && print "talk on" > "$RUN/listen.request"; return 0
+  fi
   [[ -n $LISTENER ]] && ! kill -0 $LISTENER 2>/dev/null || return 0
+  local code; wait $LISTENER 2>/dev/null; code=$?
+  print -r -- "$(/bin/date -u +%Y-%m-%dT%H:%M:%S.000Z) the listener ended by itself, with code $code" >> "$STATE/listen.log"   # more than 128: by the signal code - 128
   LISTENER=""
   local listened=0; [[ -e $RUN/ears ]] && listened=1   # this file is there as long as hands-free mode is on
   rm -f "$RUN/ears" "$RUN/sign" "$RUN/hands-free" "$RUN/speaking" "$RUN/early"      # what the old one said is no longer true; its microphone goes off when it is gone
   (( SECONDS - LISTENER_SINCE > 60 )) && LISTENER_CRASHES=0
   if (( ++LISTENER_CRASHES <= 3 )); then start_listener; (( listened )) && print "talk on" > "$RUN/listen.request"   # but not over and over
-  else say "${c_yellow}Listening stopped working in this window.${c_off} You can still type. Restarting Offhand may help; the log is $STATE/listen.log"
+  else
+    LISTENER_AGAIN=$(( SECONDS + ${OFFHAND_LISTEN_AGAIN:-60} )); (( listened )) && LISTENED=1   # not for good: perhaps the MacBook is only closed
+    (( LISTENER_CRASHES == 4 )) || return 0
+    LISTENED=$listened
+    say "${c_yellow}Listening has stopped working in this window.${c_off} Offhand tries again once a minute. You can still type. The log is $STATE/listen.log"
     [[ -s $STATE/mic ]] && say "${c_yellow}The microphone may still be on.${c_off} If you see the orange dot at the top of the screen, press Esc or the Dictation key."
   fi
 }
@@ -552,6 +573,40 @@ set_pause() {   # hands-free: how long a silence ends what you say. Open windows
 }
 
 noise_level() { local n; [[ -s $STATE/noise ]] && read -r n < "$STATE/noise"; [[ $n == <0-15> ]] && print -r -- $n || print 5; }
+set_listens() {   # /listen [smart|always|name]: which sentences count in hands-free mode, see meant() in lib/listen.js. Open windows notice it by themselves.
+  local now=""
+  mkdir -p "$STATE" || return 1
+  case ${${(L)1}//[[:space:]]/} in
+    always|everything|all) print always > "$STATE/listens" ;;
+    name|offhand|onlyname) print name > "$STATE/listens" ;;
+    smart|normal|usual) rm -f "$STATE/listens" ;;
+    "") ;;
+    *) say "Like this: /listen smart, /listen always or /listen name."; return 2 ;;
+  esac
+  [[ -s $STATE/listens ]] && now=$(<"$STATE/listens")
+  case $now in
+    always) say "Hands-free: every sentence counts, also what is said in the room. /listen smart is the usual." ;;
+    name) say "Hands-free: only sentences that begin with \"Offhand\" count. /listen smart is the usual." ;;
+    *) say "Hands-free: in a conversation, nearly everything counts. After a minute and a half without one, only what sounds like a request, or begins with \"Offhand\"." ;;
+  esac
+}
+set_speaks() {   # /speak [on|off|NAME]: does Offhand say its answers to what you have spoken? See "its voice" in lib/listen.js
+  local now=on what=${${1##[[:space:]]#}%%[[:space:]]#}
+  mkdir -p "$STATE" || return 1
+  case ${(L)what} in
+    off|no) print off > "$STATE/speaks" ;;
+    on|yes) rm -f "$STATE/speaks" ;;
+    "") ;;
+    [[:alpha:]]*) print -r -- "on $what" > "$STATE/speaks" ;;
+    *) say "Like this: /speak on, /speak off, or the name of a voice, such as /speak Samantha."; return 2 ;;
+  esac
+  [[ -s $STATE/speaks ]] && now=$(<"$STATE/speaks")
+  case $now in
+    off) say "Offhand only shows its answers. /speak on: it also says them." ;;
+    *) say "In hands-free mode, Offhand says its answers to what you have spoken${${now#on}:+, with the voice${now#on} from the next start on}. \"Stop\", \"quiet\" or Esc silences it. /speak off: never."
+       say "${c_dim}Better voices are free: System Settings → Accessibility → Spoken Content → System voice → Manage Voices. Offhand takes the best one.${c_off}" ;;
+  esac
+}
 set_noise() {   # hands-free: how loud you must speak, in bars of 15. Open windows notice the new value by themselves.
   local n=${1//[[:space:]]/}
   [[ $n == (off|0) ]] && n=0
@@ -753,7 +808,7 @@ next_task() {   # waits for a typed line or a spoken task; sets REPLY and SPOKEN
     [[ -n $SAID || -s $RUN/voice-task ]] && print -r -- $$ > "$RUN/busy"
     if [[ -n $SAID ]] || take_spoken; then
       REPLY=$SAID SPOKEN=1 SAID=""
-      [[ $REPLY == /(resume|retry)\ <-> ]] && return 0   # a click in the bubble, see take_offer
+      [[ $REPLY == (/(resume|retry)\ <->|/watch\ stop) ]] && return 0   # a click in the bubble, see take_offer
       [[ -t 1 ]] && { print -n $'\r\e[K'; print_prompt; }   # over a half-typed line, which comes back at the next prompt
       print -r -- "🎤 $REPLY"
       return 0
@@ -765,6 +820,7 @@ next_task() {   # waits for a typed line or a spoken task; sets REPLY and SPOKEN
     zselect -t 5 -r 0           # wait up to 0.05 s for a typed line (a half-typed one stays in the terminal)
     if (( $? == 1 )); then   # nothing yet
       check_listener; open_ahead; think_ahead; hush; old_offer
+      if ! you_are_speaking && watch_on; then PICKED=$EPOCHREALTIME BY_FILE=0; return 0; fi
       if time_to_update; then REPLY=/restart WHY_BACK=new PICKED=$EPOCHREALTIME BY_FILE=0; return 0; fi
       if you_are_speaking; then warm_up; WARM_AT=$SECONDS; elif [[ -n $WARM_PID ]] && (( SECONDS - WARM_AT > 45 )); then cool_down; fi
       continue
@@ -842,7 +898,7 @@ run_task() {
   local over="" back="" ; hands_over && over=1 ; gets_help && over=stuck ; (( LONG )) && [[ $EFFORT_BY == AI ]] && (( RAISED )) && back=20
   OFFHAND_REQUEST_FILE=$RUN/request OFFHAND_HANDOVER=$over OFFHAND_BACK_AFTER=$back \
   OFFHAND_FRESH_DURING=$fresh OFFHAND_SIZE=${resume:+$SIZE} \
-  OFFHAND_USAGE_FILE=$RUN/usage OFFHAND_STEPS=$(steps_left) OFFHAND_BUBBLE_FILE=$capfile /usr/bin/osascript -l JavaScript "$LIB/printer.js" "$RUN/session" "$RUN/STOP" $printer_style < "$RUN/events" &
+  OFFHAND_USAGE_FILE=$RUN/usage OFFHAND_STEPS=$(steps_left) OFFHAND_BUBBLE_FILE=$capfile OFFHAND_ALOUD=$SPOKEN /usr/bin/osascript -l JavaScript "$LIB/printer.js" "$RUN/session" "$RUN/STOP" $printer_style < "$RUN/events" &
   printer=$!
   rm -f "$RUN/words" "$RUN/takes-words" "$RUN/talk"
   if [[ $brain == gpt ]]; then
@@ -928,7 +984,7 @@ run_task() {
     say "${c_yellow}⏸ Paused to save your AI usage.${c_off} $why"
     if (( interactive )); then
       say "   Say or type \"continue\" to go on, or give another task. /limit changes when it pauses."
-      bubble end "⏸ Paused to save your AI usage. $why Say “continue” to go on."
+      bubble end "⏸ Paused to save your AI usage. $why Say “continue” to go on."; aloud "I have paused to save your AI usage. Say continue to go on."
     else
       say "   Run offhand without a task to be able to go on after a pause; /limit there changes when it pauses."
       bubble end "⏸ Paused to save your AI usage. $why"
@@ -944,7 +1000,7 @@ run_task() {
   if (( rc != 0 )) && [[ ! -e $RUN/explained ]]; then
     say "${c_red}The $(brain_label) CLI exited with an error (code $rc).${c_off} Last lines of its log:"
     tail -n 12 "$RUN/brain.log" 2>/dev/null | sed 's/^/    /'
-    bubble end "✖ $(brain_label) hit an error. The details are in the Offhand window."
+    bubble end "✖ $(brain_label) hit an error. The details are in the Offhand window."; aloud "$(brain_label) hit an error."
   fi
   # The AI's last words fade by themselves, unless it ended without a result or the printer crashed.
   if (( bubble )) && [[ -s $RUN/bubble ]] && read -r mode < "$RUN/bubble" && [[ $mode == (live|first) ]]; then
@@ -1102,10 +1158,12 @@ url_words() {   # as a part of an address, byte by byte
 }
 search_words() {   # search_words SENTENCE: is it only a search on one of these sites? Then this sets SITE and WORDS.
   emulate -L zsh; setopt extended_glob
-  local s=$1 site='(youtube|google maps|google images|google|wikipedia|amazon|reddit|github)(\.com|\.org)?'
+  local s=$1 site='(youtube|google maps|google images|google|wikipedia|amazon|reddit|github)(\.com|\.org| on com| dot com)?'
   SITE="" WORDS=""
-  if [[ $s =~ "^(search|check) (on )?$site for (.+)\$" ]]; then SITE=$match[3] WORDS=$match[5]
-  elif [[ $s =~ "^(open|go to) $site,? (and|then|and then) (search|look)( it)? (for|up) (.+)\$" ]]; then SITE=$match[2] WORDS=$match[8]
+  # "find me a video on otters", with or without YouTube: its results. Anything more particular is for the AI.
+  if [[ $s =~ '^((open|go to|go on) youtube,? (and |then |and then ))?(find|search for|look for|look up|search)( me)?( a| some)? videos? (on|about|for|of) (.+)$' ]]; then SITE=youtube WORDS=${match[8]% on youtube}
+  elif [[ $s =~ "^(search|check) (on )?$site for (.+)\$" ]]; then SITE=$match[3] WORDS=$match[5]
+  elif [[ $s =~ "^(open|open up|go to|go on|on) $site,? ((and|then|and then) )?(i want you to )?(search|look)( it)? (for|up) (.+)\$" ]]; then SITE=$match[2] WORDS=$match[10]
   elif [[ $s =~ "^(search for|search|look up|look for|find) (.+) (on|in) $site\$" ]]; then SITE=$match[4] WORDS=$match[2]
   elif [[ $s =~ '^google (.+)$' && $s != google\ (maps|images|docs|drive|calendar|chrome|it)* ]]; then SITE=google WORDS=$match[1]
   else return 1; fi
@@ -1189,12 +1247,65 @@ press_media() {   # 1: nothing is playing (or already is), so the AI has to look
   print -r -- "$(date -u +%Y-%m-%dT%H:%M:%SZ) DO  media $1: $said" >> "$RUN/actions.log"
   case $said in *'"done":"press"'*) return 0 ;; *stopped*) return 130 ;; *unsure*) return 2 ;; *) return 1 ;; esac
 }
+# Questions that this Mac can answer by itself. The AI would look for it on the screen: "what's my storage?" took 18 seconds.
+fact_words() {   # fact_words SENTENCE: sets ARGS: battery, storage, wifi, time, date or again
+  emulate -L zsh
+  local my='((my|the|your) )?' mac='(mac|computer|laptop|macbook)'
+  if [[ $1 =~ "^((what'?s|what is|how'?s|how is|check|show me|tell me) )?${my}battery( (level|percentage|percent|status|life))?( (at|doing|right now|now))*\$" ||
+    $1 =~ "^how much (battery|charge|juice)( life)?( (do i have|have i got|is left|is there|left))*( on (my|this|the) $mac)?\$" || $1 =~ "^what (percent|percentage) is ${my}battery( at| on)?\$" || $1 =~ "^is my $mac charging\$" ]]; then ARGS=battery
+  elif [[ $1 =~ "^((what'?s|what is|how'?s|check|show me|tell me) )?${my}(storage|storage space|disk space|free space)( (left|at|right now|now|on (my|this) $mac))*\$" ||
+    $1 =~ "^how much (storage|space|storage space|disk space|free space)( (do i have|have i got|is left|is there|is free|left|free))*( on (my|this|the) ($mac|disk|drive))?\$" || $1 =~ "^how full is my ($mac|disk|drive|storage)\$" ]]; then ARGS=storage
+  elif [[ $1 =~ "^(am i|is my $mac) (connected to|on) (the |my )?(wi[ -]?fi|internet)( right now| now)?\$" || $1 =~ "^is (my |the )?(wi[ -]?fi|internet) (on|working|connected|up|down|off)\$" || $1 =~ "^do i have (wi[ -]?fi|internet)\$" ]]; then ARGS=wifi
+  elif [[ $1 =~ "^(what time is it|what'?s the time|what is the time|tell me the time|do you (know|have) the time)( right now| now)?\$" ]]; then ARGS=time
+  elif [[ $1 =~ "^(what'?s|what is) (the date|today'?s date|the date today)\$" || $1 =~ "^what (day|date) is (it|today)( today)?\$" ]]; then ARGS=date
+  elif [[ $1 =~ "^((what did you|what'd you) (just )?say|say (that|it) again|(can you )?repeat (that|it)|come again|what was that)\$" ]]; then ARGS=again
+  else return 1; fi
+}
+tell_fact() {   # tell_fact ARGS: sets DONE to the answer. 1: it isn't possible here, so the AI has to look. For tests, OFFHAND_TEST_FACT stands for what macOS says
+  local said=${OFFHAND_TEST_FACT:-} free all n
+  case $1 in
+    battery) [[ -n $said ]] || said=$(/usr/bin/pmset -g batt 2>/dev/null)
+      [[ $said =~ '([0-9]+)%; ?([a-zA-Z ]+)' ]] || return 1
+      n=$match[1]; DONE="Your battery is at $n percent"
+      case ${(L)match[2]} in
+        charging*|"finishing charge"*) DONE+=", and it is charging" ;;
+        charged*) DONE="Your battery is full" ;;
+        discharging*) [[ $said =~ '([0-9]+):([0-9][0-9]) remaining' ]] && (( match[1] + match[2] )) && DONE+=". That is enough for about $( (( match[1] )) && print -r -- "$match[1] hour${${match[1]:#1}:+s}" || print -r -- "$(( 10#$match[2] )) minutes" )" ;;
+        *) [[ $said == *"AC Power"* ]] && DONE+=", plugged in, but not charging" ;;
+      esac ;;
+    storage) [[ -n $said ]] || said=$(/usr/bin/osascript -l JavaScript -e 'ObjC.import("Foundation"); var u = $.NSURL.fileURLWithPath($("/System/Volumes/Data"));
+        function v(k) { var r = Ref(); return u.getResourceValueForKeyError(r, k, null) ? Number(ObjC.unwrap(r[0])) : 0; } v($.NSURLVolumeAvailableCapacityForImportantUsageKey) + " " + v($.NSURLVolumeTotalCapacityKey)' 2>/dev/null)
+      free=${said% *} all=${said#* }; [[ $free == <1-> && $all == <1-> ]] || return 1
+      DONE="You have $(( (free + 500000000) / 1000000000 )) of $(( (all + 500000000) / 1000000000 )) gigabytes free" ;;   # as Finder counts them
+    wifi) n=$(/usr/sbin/networksetup -listallhardwareports 2>/dev/null | awk '/Wi-Fi/ { getline; print $2; exit }')
+      [[ -n $said ]] || said="$(/usr/sbin/networksetup -getairportpower "${n:-en0}" 2>/dev/null) $(/usr/sbin/ipconfig getifaddr "${n:-en0}" 2>/dev/null) $(/usr/sbin/scutil -r apple.com 2>/dev/null)"
+      [[ $said == *": "(On|Off)* ]] || return 1
+      if [[ $said == *": Off"* ]]; then DONE="Wi-Fi is off$([[ $said == *Reachable* && $said != *"Not Reachable"* ]] && print ", but you are online another way")"
+      elif [[ ! $said =~ '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' ]]; then DONE="Wi-Fi is on, but not connected to a network"
+      elif [[ $said == *"Not Reachable"* ]]; then DONE="You are connected to Wi-Fi, but there is no internet"
+      else DONE="Wi-Fi is on, and you are online"; fi ;;
+    time) DONE="It is $(date '+%-I:%M %p')" ;;
+    date) DONE="Today is $(date '+%A, %B %-d')" ;;
+    again) [[ -s $RUN/answer ]] || return 1; DONE=$(<"$RUN/answer"); DONE=${DONE%.} ;;
+  esac
+  return 0
+}
+without_fillers() {   # without_fillers SENTENCE: sets REPLY to it without what people only say to begin: "Okay, um, I want you to go to ..."
+  local s=$1 before=""
+  while [[ $s != "$before" ]]; do
+    before=$s
+    [[ $s =~ '^(okay|ok|o\.k\.|um+|uh+|uhm|hmm+|so|now|and|then|alright|all right|hey|well|oh|yeah|yes|great|cool|perfect|nice|thanks|thank you|please|just|actually)[ ,.!]+(.+)$' ]] && s=$match[2]
+    [[ $s =~ "^(i want you to|i need you to|i'd like you to|can you|could you|would you|will you|go ahead and|let's) (.+)\$" ]] && s=$match[2]
+  done
+  REPLY=$s
+}
 instant() {   # instant LINE: is it one of them? Then this sets TOOL, ARGS and DONE.
   emulate -L zsh; setopt extended_glob
   local s=${${(L)1}//’/\'} n="" m app
   s=${${s##[[:space:]]#}%%[[:space:].!?]#}; s=${s//[[:space:]]##/ }
-  [[ $s =~ '^(hey |pay )?(off?[ -]?hand|offand),? (.+)$' ]] && s=$match[3]   # as speech recognition writes it
-  [[ $s =~ '^(please|can you|could you) (.+)$' ]] && s=$match[2]
+  without_fillers "$s"; s=$REPLY
+  [[ $s =~ '^(hey |pay )?(off?[ -]?hand|offand)[,.!]? (.+)$' ]] && s=$match[3]   # as speech recognition writes it
+  without_fillers "$s"; s=$REPLY
   [[ $s =~ '^(.+[^,]),? please$' ]] && s=$match[1]
   TOOL="" ARGS="" DONE=""
   if [[ $s =~ '^(scroll|go|move) (up|down)$' || $s =~ '^(scroll) (up|down) (more|again)$' ]]; then m=$match[2] n=5
@@ -1205,6 +1316,7 @@ instant() {   # instant LINE: is it one of them? Then this sets TOOL, ARGS and D
   if [[ -n $n ]]; then TOOL=scroll ARGS="{\"direction\":\"$m\",\"amount\":$n}" DONE="Scrolled $m"; return 0; fi
   if volume_words "$s"; then TOOL=volume; return 0; fi
   if media_words "$s"; then TOOL=media; return 0; fi
+  if fact_words "$s"; then TOOL=fact; return 0; fi
   if [[ $s =~ '^(again|once more|more|keep going|keep scrolling)$' ]]; then
     if [[ -n $LAST_VOLUME && $s != 'keep scrolling' ]] && (( LAST_VOLUME_AT > LAST_SCROLL_AT && EPOCHREALTIME - LAST_VOLUME_AT < 15 )); then TOOL=volume ARGS=$LAST_VOLUME; return 0; fi
     [[ -n $LAST_SCROLL ]] && (( EPOCHREALTIME - LAST_SCROLL_AT < 15 )) || return 1
@@ -1223,8 +1335,8 @@ instant() {   # instant LINE: is it one of them? Then this sets TOOL, ARGS and D
   if search_words "$s"; then
     TOOL=open_url ARGS="{\"url\":\"https://${SEARCHES[$SITE]/\%s/$(url_words "$WORDS")}\"}" DONE="Searched ${SITE_NAMES[$SITE]} for “$WORDS”"; return 0
   fi
-  if [[ $s =~ '^open (the |my )?([a-z0-9][a-z0-9 .+-]*)$' && ${#s} -le 50 ]]; then
-    app=${match[2]%(" app"|" application")}
+  if [[ $s =~ '^(open|open up|launch|go to|go back to|switch to|switch over to|bring up|pull up) (the |my )?([a-z0-9][a-z0-9 .+-]*)$' && ${#s} -le 50 ]]; then
+    app=${match[3]%(" app"|" application")}
     if m=$(find_app "$app"); then TOOL=open_app ARGS="{\"name\":$(json_str "$m")}" DONE="Opened $m"; return 0; fi
     n=${SITES[${app%.com}]:-}   # an app of that name comes first
     [[ -n $n ]] && { TOOL=open_url ARGS="{\"url\":\"https://$n\"}" DONE="Opened ${n%/}"; return 0; }
@@ -1242,10 +1354,33 @@ instant() {   # instant LINE: is it one of them? Then this sets TOOL, ARGS and D
   fi
   return 1
 }
+# "Okay, that's the other thing. Open YouTube.": if everything in it is either a simple command or just talk, it needs no AI.
+INSTANTS=()   # the simple commands in a line, in their order
+instant_line() {
+  emulate -L zsh; setopt extended_glob
+  local part s; local -a parts
+  INSTANTS=()
+  instant "$1" && { INSTANTS=("$1"); return 0; }
+  [[ $1 == *[.!?]\ * ]] || return 1
+  s=${1//(#b)([.!?]##) ##/$match[1]$'\n'}; parts=("${(@f)s}")
+  (( $#parts <= 5 )) || return 1
+  for part in $parts; do
+    if instant "$part"; then INSTANTS+=("$part"); elif ! just_talk "$part"; then INSTANTS=(); return 1; fi
+  done
+  (( $#INSTANTS ))
+}
+just_talk() {   # nothing that anybody should do, such as "That's the other thing."
+  emulate -L zsh; setopt extended_glob
+  local s=${${(L)1}//’/\'} say='(okay|ok|um+|uh+|so|well|alright|all right|oh|yeah|yes|right|cool|great|nice|perfect|good|thanks|thank you|sorry)'
+  s=${${s##[[:space:]]#}%%[[:space:].!?]#}
+  [[ $1 != *\? && ! " $s " =~ ' (you|please|can|could|should|want|need|let|make|open|turn|stop|wait|don.t|never|not|no|delete|send|click|type|search|find|look|tell|show|read|write|close|play|do|go|put|set|and then) ' ]] || return 1
+  [[ $s =~ "^${say}([ ,]+${say})*\$" || $s =~ "^(${say}[ ,]+)*(that|it|this|he|she|they|we)('s|'re| is| was| are| were)( [^ ,]+){1,4}\$" || $s =~ "^(${say}[ ,]+)*i'm (done|good|fine|back|bored|tired|ready|here)( .*)?\$" ]]
+}
 run_instant() {   # does it. 0: done; 130: you stopped it; 2: not certain; 1: it didn't work, so the AI should try
   local pid said t0=$EPOCHREALTIME
   [[ $TOOL == volume ]] && { set_volume "$ARGS"; return; }
   [[ $TOOL == media ]] && { press_media "$ARGS"; return; }
+  [[ $TOOL == fact ]] && { tell_fact "$ARGS"; return; }
   # INT is ignored there: Ctrl+C comes through the stop file, so that no key stays pressed.
   ( trap '' INT; exec /usr/bin/env "${(@f)$(mcp_env_pairs 1280 800)}" /usr/bin/osascript -l JavaScript "$LIB/mac-mcp.js" --do "$TOOL" "$ARGS" "offhand-run-$$" ) \
     < /dev/null > "$RUN/instant" 2>> "$RUN/brain.log" &
@@ -1378,6 +1513,7 @@ repl() {
   if (( CAME_BACK )); then
     say "${c_dim}♻️  $([[ $WHY_BACK == new ]] && print 'This is the new version of Offhand.' || print 'Offhand has restarted.') Our conversation goes on.${c_off}"
     bubble end "♻️ $([[ $WHY_BACK == new ]] && print 'Updated' || print 'Restarted'). I still know what we were doing."; CAME_BACK=0 WHY_BACK=""
+    watch_lines   # what it was waiting for goes on as well
   else banner; load_memory; fi
   local line word first note ended heard rules took_from same alone
   (( hands_free )) && listen_now
@@ -1394,6 +1530,7 @@ repl() {
       take_offer "$first" "${line#* }" || continue
       line=$REPLY word=${(L)${REPLY//[[:space:]]/}} first=${REPLY%%[[:space:]]*}
     fi
+    (( $#WATCHES )) && means_stop "$line" && { stop_watching; continue; }
     if (( SPOKEN )); then
       word=$(bare_word "$line")   # Dictation may write "Quit."
       means_stop "$line" && { say "${c_dim}Nothing is running.${c_off}"; hush now; continue; }
@@ -1427,6 +1564,9 @@ repl() {
       /hands-free|/handsfree) toggle_hands_free; continue ;;
       /hands-free*start*|/handsfree*start*) (( SPOKEN )) || listen_at_start "$word"; continue ;;
       /pause*) set_pause "${word#/pause}"; continue ;;
+      /speak*) (( SPOKEN )) || set_speaks "${word#/speak}"; continue ;;
+      /watch*) set_watch "${word#/watch}"; continue ;;
+      /listen*) (( SPOKEN )) || set_listens "${word#/listen}"; continue ;;
       /noise*) (( SPOKEN )) || set_noise "${word#/noise}"; continue ;;
       /help|/\?) usage; continue ;;
       help|\?) (( SPOKEN )) || { usage; continue; } ;;
@@ -1480,12 +1620,21 @@ repl() {
       else say "${c_yellow}Stopped.${c_off} Nothing else happens until you give another task."; bubble end "■ Stopped"; drop_typed; fi
       AHEAD="" AHEAD_PID=""; rm -f "$RUN/busy"; continue
     fi
-    if [[ -z $GOES_ON ]] && (( ${OFFHAND_INSTANT:-1} )) && instant "$line"; then   # not in the middle of a task: there the AI goes on with it
-      run_instant
-      case $? in
-        0) say "${c_green}⚡ $DONE.${c_off}"; bubble end "⚡ $DONE."
-           [[ $TOOL == scroll ]] && LAST_SCROLL=$ARGS LAST_SCROLL_AT=$EPOCHREALTIME
-           QUICK+="\"$line\" " TALK+="${TALK:+$'\n'}User: $line"$'\n'"(Offhand did this at once, without you.)"
+    if [[ -z $GOES_ON ]] && (( ${OFFHAND_INSTANT:-1} )) && instant_line "$line"; then   # not in the middle of a task: there the AI goes on with it
+      local all="" answers="" last=0
+      while (( $#INSTANTS )); do
+        instant "$INSTANTS[1]"; run_instant; last=$?
+        (( last )) && break
+        INSTANTS[1]=() all+="${all:+. }$DONE"; [[ $TOOL == fact ]] && answers+="$DONE. "
+        [[ $TOOL == scroll ]] && LAST_SCROLL=$ARGS LAST_SCROLL_AT=$EPOCHREALTIME
+      done
+      if [[ -n $all ]] && (( last == 1 )); then   # the first ones are done, and the rest is for the AI
+        say "${c_green}⚡ $all.${c_off}"; QUICK+="\"$line\" (only this: $all) "; line="${(j: :)INSTANTS}" heard=$line
+      fi
+      case $last in
+        0) DONE=$all; say "${c_green}⚡ $DONE.${c_off}"; bubble end "⚡ $DONE."
+           [[ -n $answers ]] && aloud "$answers"       # a question is answered aloud, if you have spoken
+           QUICK+="\"$line\" " TALK+="${TALK:+$'\n'}User: $line"$'\n'"$([[ -n $answers ]] && print -r -- "(Offhand answered this at once, without you: $DONE.)" || print "(Offhand did this at once, without you.)")"
            AHEAD="" AHEAD_PID=""; rm -f "$RUN/busy"; continue ;;
         130) say "${c_yellow}Stopped.${c_off} Nothing else happens until you give another task."; bubble end "■ Stopped"
            drop_typed; rm -f "$RUN/busy"; continue ;;
@@ -1497,8 +1646,9 @@ repl() {
     note=$NOTE NOTE="" QUICK="" HALF=0    # only the AI sees the note
     save_memory "$heard"
     own_words "$heard" ${same:-$(means_go_on "$heard" && print same)}   # "continue" is the same task: what you had asked for in it still counts
+    WATCH_SPOKEN=$SPOKEN; if (( WOKEN )); then : > "$RUN/woken"; else rm -f "$RUN/woken"; fi; WOKEN=0   # perhaps nobody is there now, see woken() in lib/mac-mcp.js
     work "$line" "$note"
-    ended=$?
+    ended=$? WORKED_UNTIL=$EPOCHREALTIME
     if [[ -n $SESSION_ID && -n $took_from && $took_from != "$NOW_MODEL" && -n $TALK ]] && (( ended > 0 && ended != 130 && ended != 131 && LAST == 0 )) && [[ ! -e $RUN/explained && -z $GOES_ON ]]; then
       say "${c_dim}That model couldn't take over the old conversation, so it starts a new one with all you said.${c_off}"
       SESSION_ID="" AFRESH=1 NOTE="" FRESH_WHY="You are another AI model, and take over this conversation."
@@ -1506,6 +1656,7 @@ repl() {
       work "$line" "$note"; ended=$?
     fi
     [[ -z $alone && -z $GOES_ON && -z $SAID && $line == "$heard" ]] && (( ended && ended != 130 && ended != 131 && LAST == 0 )) && may_retry "$line" $same
+    (( ended == 130 )) && rm -f "$RUN/watch.new"   # stopped: then nothing is watched for, either
     (( ended == 130 || ended == 131 )) && drop_typed   # also after a pause: a "continue" from before it, perhaps typed by the AI, doesn't count
     if [[ -z $GOES_ON ]]; then LONG=0    # what you say during a long job belongs to it, and shares its steps
     elif (( LONG )); then LONG=$(( LONG > LAST ? LONG - LAST : 1 )); fi
@@ -1521,6 +1672,7 @@ cleanup() {
   cool_down
   stop_brain
   stop_tools
+  [[ -n $WATCHER ]] && kill $WATCHER 2>/dev/null
   (( interactive )) && bubble hide   # a long answer would go on for a while; after a single task it may
   (( bubble )) && sleep 0.3   # let the last words get to the button before the folder goes
   if (( ! interactive && bubble )) && [[ -s $RUN/button && -s $RUN/bubble ]]; then   # after a single task, they stay until you have read them; lib/bubble.js then removes the folder
@@ -1623,6 +1775,7 @@ main() {
   local permissions=""
   [[ -z $fake_screen ]] && { check_permissions > "$RUN/permissions" & permissions=$!; }
   [[ -z $fake_screen ]] && { OFFHAND_STATE=$STATE "$LIB/elements" --prepare < /dev/null > /dev/null 2>&1 &! }   # the first time, it is compiled
+  [[ -z $fake_screen && $voice == 1 ]] && { OFFHAND_STATE=$STATE "$LIB/voice" --prepare < /dev/null > /dev/null 2>&1 &! }
   [[ -z $fake_screen && ${OFFHAND_FEED:-1} != 0 ]] && { OFFHAND_STATE=$STATE "$LIB/screen" --prepare < /dev/null > /dev/null 2>&1 &! }
   [[ -z $fake_screen && ${OFFHAND_WORDS:-1} != 0 ]] && { /usr/bin/osascript -l JavaScript "$LIB/mac-mcp.js" --warm-words "$RUN" < /dev/null > /dev/null 2>&1 &! }   # tries out how macOS reads the words on the screen
   start_bubble
