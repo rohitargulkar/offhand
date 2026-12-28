@@ -27,6 +27,7 @@ let SOUND = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: RATE, chann
 let BLOCK = 800                 // samples in a block (0.05 s): the steps in which everything is decided
 let LOOK_BACK = 0.6             // seconds before a sound that the recogniser gets too, so that the first word isn't cut
 let WORD_GAP = 0.2              // a word that may be "stop" counts as complete after this long without a voice
+let WHOLE_GAP = 0.35            // a short command that is whole, such as "scroll down", is over after this long without a voice
 let PHRASE_GAP = 0.7            // the recogniser is asked for its final words after this long without a voice
 let UNFINISHED = 1.5            // seconds that a sentence which sounds unfinished gets on top of the pause
 let AFTER_SOUND = 0.5           // another app's sound may still echo for this long
@@ -581,7 +582,12 @@ actor Ears {
       return events.send("dropped", "someone talked for five minutes without a pause")
     }
     if recogniser != nil {
-      if quiet >= PHRASE_GAP { await settle(); if let text = draft() { tellHow(current().text); events.send("early", text) } } else if (working || speaking) && quiet >= WORD_GAP && !peeked && voiceTo - voiceFrom < 3 {
+      var short = quiet >= WHOLE_GAP && !working && !speaking && phrases.isEmpty && !guess.isEmpty && isWhole()
+      if !short, quiet >= WHOLE_GAP, quiet < PHRASE_GAP, !working, !speaking, !peeked, phrases.isEmpty, voiceTo - voiceFrom < 2 {   // its guess comes late: look once for ourselves
+        peeked = true
+        if let look = await secondLook(from: heardFrom), fits(whole, rest(look.text, after: fits(name, look.text) ?? 0)) != nil { short = true }
+      }
+      if quiet >= PHRASE_GAP || short { await settle(); if let text = draft() { tellHow(current().text); events.send("early", text) } } else if (working || speaking) && quiet >= WORD_GAP && !peeked && voiceTo - voiceFrom < 3 {
         peeked = true; await peek()
       } else if now - newsAt >= (guess.isEmpty && phrases.isEmpty ? 15 : max(1.2, wait() - 1)) && now - voiceFrom >= 1.2 { return await endInNoise() }
     }
@@ -590,9 +596,11 @@ actor Ears {
     if now - last.end >= wait() { finish() }
   }
 
+  private func isWhole() -> Bool { let all = current().text; return fits(whole, rest(all, after: fits(name, all) ?? 0)) != nil }
+
   /// The pause after the last word that ends the prompt.
   private func wait(_ text: String = "") -> Double {
-    if text.isEmpty && !working, case let all = current().text, fits(whole, rest(all, after: fits(name, all) ?? 0)) != nil { return min(pause, PHRASE_GAP) }
+    if text.isEmpty && !working && isWhole() { return min(pause, WHOLE_GAP) }
     return fits(unfinished, text.isEmpty ? phrases.last?.text ?? "" : text) == nil ? pause : pause + UNFINISHED
   }
 

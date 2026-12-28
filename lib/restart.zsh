@@ -65,6 +65,7 @@ do_restart() {   # do_restart WHY: only comes back if it can't
   keep_for_restart $talk "$1" > "$file" || { rm -f "$file"; return 1; }
   say "${c_dim}♻️  Restarting …${c_off}"
   cool_down; stop_brain; stop_tools; release_work
+  [[ -n $HAND_PID ]] && kill $HAND_PID 2>/dev/null
   [[ -n $WATCHER ]] && kill $WATCHER 2>/dev/null   # the next one starts it again
   [[ -d $RUN ]] && rm -rf "$RUN"; RUN=""
   # The listener and the button end when that folder is gone. The microphone must be off before the next one may switch it on.

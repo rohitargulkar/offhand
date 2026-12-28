@@ -110,6 +110,7 @@ func reading(_ app: NSApplication) -> Never {
       say("press", press(search.last)); say("renamed", press(search.last, "Send")); say("moved", press(search.last, nil, 90))
       say("disabled", press(all.first { $0.name == "Disabled" }))
       if let p = all.first(where: { $0.name == "Pay now" }) { say("at", json(answer(["at", me, "\(Double(p.frame.midX))", "\(Double(p.frame.midY))"]))) }
+      for _ in 0..<20 where node.node(kAXFocusedUIElementAttribute) == nil { usleep(50_000) }   // the window may not be ready yet when the Mac is busy
       say("focus", json(answer(["focus", me])))
       say("tabs", json(answer(["tabs", me]))); setenv("OFFHAND_STOP_FILE", CommandLine.arguments[0], 1); say("tabstop", json(answer(["closetabs", me, "Mail"]))); unsetenv("OFFHAND_STOP_FILE")
       say("close", json(answer(["closetabs", me, "Otters", "Jazz", "Narrow", "Gone"]))); say("asks", json(answer(["closetabs", me, "Asks", "Mail"])))

@@ -265,6 +265,17 @@ ahead_part() (   # "open YouTube and ...": it opens while you are still speaking
   OFFHAND_AHEAD=0 INSTANT=1 open_window ahead_off; hear "free Open YouTube and"; sleep 1.2; check "OFFHAND_AHEAD=0 switches it off" 1 '(( $(early) == 0 ))'; types "/quit"; within 6 'gone $WINDOW'
 )
 
+pausing_part() (   # "open Notes" and a pause: it isn't certain that this was all, but Notes is needed in any case, so it may already start
+  mkdir -p "$T/apps6/Notes.app"; export OFFHAND_APPS=$T/apps6 OFFHAND_TEST_APPS=1; INSTANT=1 open_window pausing
+  hear() { print -r -- "$1" > "$RUN/speaking.tmp" && mv "$RUN/speaking.tmp" "$RUN/speaking"; }; paused() { print -r -- "$1" > "$RUN/early.tmp" && mv "$RUN/early.tmp" "$RUN/early"; }; over() { rm -f "$RUN/early" "$RUN/speaking"; says "$1"; }
+  dry() { local n=$(grep -c "DRY $1" "$RUN/actions.log" 2>/dev/null); print ${n:-0}; }
+  hear "free Open Notes"; sleep 0.6; check "the name alone: nothing yet" 1 '(( $(dry "open Notes behind") == 0 ))'; paused "Open Notes."; check "after a pause, it begins to open, although you may go on" 4 '(( $(dry "open Notes behind") == 1 && $(dry "to the front") == 0 && $(tasks) == 0 ))'
+  over "Open Notes."; check "if that was all, it only comes to the front, and is not opened a second time" 6 '(( $(dry "to the front") == 1 && $(dry "open app Notes") == 0 && $(tasks) == 0 )) && shows "⚡ Opened Notes." && free'
+  hear "free Open Notes"; paused "Open Notes."; within 4 '(( $(dry "open Notes behind") == 2 ))'; rm -f "$RUN/early"; hear "free Open Notes and read"; sleep 0.3; over "Open Notes and read the first one."; check "if you go on, the AI works in it as usual" 6 '(( $(dry "open Notes behind") == 2 && $(dry "to the front") == 2 && $(tasks) == 1 )) && [[ $(last_task) == *"Open Notes and read the first one." ]]'
+  within 6 free; hear "free Open Notes"; paused "Open Notes."; within 4 '(( $(dry "open Notes behind") == 3 ))'; over "Open YouTube."; check "if it was something else in the end, that is opened" 6 '(( $(dry "to the front") == 2 && $(dry "open https://www.youtube.com") == 1 && $(tasks) == 1 )) && free'
+  hear "free Okay, open YouTube"; paused "Okay, open YouTube."; check "a website, too, and after \"okay\"" 4 '(( $(dry "open https://www.youtube.com behind") == 1 ))'; over "Okay, open YouTube."; check "and it isn't opened twice" 6 '(( $(dry "to the front") == 3 && $(dry "open https://www.youtube.com") == 2 )) && free'
+  hear "free Open the door"; paused "Open the door."; sleep 0.6; over "Never mind."; check "nothing for what is no app" 1 '(( $(dry "open") == 5 ))'; types "/quit"; within 6 'gone $WINDOW'
+)
 offers_part() (   # "Resume" and "Retry" in the bubble. A click there sends "/resume NUMBER", as lib/button.swift does
   open_window offers; offered() { [[ -s $RUN/$1 && "$(<"$RUN/$1")" == <->$'\t'* ]] || [[ -s $RUN/$1 && "$(<"$RUN/$1")" == <-> ]]; }
   number() { cut -f 1 "$RUN/$1"; }; again() { grep -c "That button was from before" "$D/out"; }
@@ -316,7 +327,7 @@ setups_part() (   # "set up for calc". The tools are in dry-run mode and only wr
   types "wait here"; within 6 'shows "Working on it."'; n=$(tasks); says "Set up for lab"; check "during a task it belongs to that task" 6 '(( $(tasks) == n + 1 )) && [[ $(last_task) == *"Set up for lab" ]]'
 )
 
-parts=(just_before limits afresh review instant facts spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead setups offers) expected=202
+parts=(just_before limits afresh review instant facts spoken_yes one_at_a_time race fresh fresh_gpt voice_hint locks own_words ahead pausing setups offers) expected=210
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   (( $+functions[${part}_part] )) || refuse "there is no part $part"

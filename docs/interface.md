@@ -4,8 +4,9 @@ The design was approved on 26 December 2026, as a picture with six examples and 
 
 ## The hand
 
-- The mark is `docs/hand.svg`: an open OK hand with a small gap on the left, three fingers and one round palm. It is always upright and always the same. It is no sign for a mood, a success or the microphone.
+- The mark is `docs/hand.svg`: an open OK hand with a small gap on the left, three fingers and one round palm. It is always upright.
 - 44 × 44 circle, the hand in a 25 × 25 box, 0.75 to the right and 0.5 up, so that it looks centred. White in dark mode, black in light mode.
+- While something is going on, a symbol takes the place of the hand (the user's wish, 27 December 2026): the wheel, the microphone, an eye, a bell, a question mark. Then the bubble has no symbol, and it isn't there at all if the symbol says everything: thinking, working, listening.
 - Real glass from macOS 26 on, with a thin layer in the bubble's colour, so that both belong together on any background. A drawn surface on older systems, with "Reduce transparency" and with "Increase contrast".
 
 ## The bubble
@@ -21,7 +22,7 @@ The design was approved on 26 December 2026, as a picture with six examples and 
 | Problem | a small tail points to the hand, in one line with the edge |
 | Field | 248 × 38 |
 
-Symbols: eight short lines (working), an outlined arrow (showing you something), and from macOS `mic.fill`, `text.cursor`, `pause.fill`, `questionmark.circle` and `arrow.up`.
+Symbols: eight short lines (working), an outlined arrow (showing you something), and from macOS `mic.fill`, `eye`, `bell.fill`, `pause.fill`, `questionmark.circle` and `arrow.up`.
 
 ## Movement
 
