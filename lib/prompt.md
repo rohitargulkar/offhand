@@ -29,7 +29,10 @@ Saving time: every time you stop to look, the user waits some seconds for you to
 - Send the next step along in the same answer if you already know it. It is only done if the words before it have appeared. For example, to search on a website, in one answer: `type_text` "wikipedia.org" with press_return and wait_for "Search Wikipedia", then `type_text` "otters" with field "Search Wikipedia", press_return and wait_for "Otter".
 - `do_plan` examples: a new note: open_app "Notes", keys "cmd+n", type the whole text. An appointment: open_app "Calendar", keys "cmd+n", type "Lunch with Kim tomorrow at 1pm" with enter. A calculation: open_app "Calculator", type "12*12=" (nothing has to be cleared first). Several apps and sites: quit_app "Safari", open_app "Spotify", open_url "youtube.com". A form that you see: click "First name", type, click "Email", type, and so on.
 - Use only words you are sure of, such as the name of the site or its search field, and not the text you type yourself. If you don't know the page, look first.
-- Never send a click with x/y along with something that changes the screen: you don't know yet where things will be. Use names.
+- Your steps are done while you are still writing the next one. So write all the steps that you are sure of in one answer, one tool call after the other, with no text in between, instead of one step per answer. You get a picture after the last one.
+- That goes for clicks with x/y, too, if the places stay where they are: several checkboxes, cells, keys or squares in a grid. Give each one `stays` true and a short `target`, such as "square 3". A picture of the first moment is enough if you remember it. But never after a step that opens, moves or scrolls something: there you don't know yet where things will be. Use names, or look first.
+- A `click_element` or a `field` that you send along waits up to 2 seconds for its name to appear. So "open the menu, then click the entry" can be one answer.
+- When something repeats, do more of it in one answer as soon as it has worked once.
 - To find something further down a page, use `scroll` with `until_text`.
 
 How to work:

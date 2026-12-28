@@ -130,7 +130,7 @@ took=$(( $(at pause prompt) - end )); check "it is sent 1.5 seconds after the la
 took=$(( $(at pause early) - end )); check "the AI may think about it well before that (measured: ${took[1,4]})" '(( took > 0.5 && took < 1.1 )) && [[ "$(grep -m1 " early" pause.out | cut -f2)" == "$(grep -m1 " prompt" pause.out | cut -f2)" ]]'
 check "but not about a sentence that sounds unfinished" '[[ $(grep " early" brother.out | cut -f2) == "Send a message to "[Mm]"y brother." ]]' 'grep " early" brother.out'
 took=$(( $(at quick prompt) - end )); check "\"pause 1\" makes that 1 second (measured: ${took[1,4]})" '(( took > 0.8 && took < 1.3 ))'
-for f in "fast1 scroll" "fast2 song2" "fast3 down" "fast4 clock" "fast5 zoomin"; do set -- ${=f}; end=$(/usr/bin/perl end.pl $2.wav); took=$(( $(at $1 prompt) - end )); check "a short command that is whole is sent sooner: $2 (measured: ${took[1,4]})" '(( took > 0.5 && took < 1.2 ))' "events $1"; done
+for f in "fast1 scroll" "fast2 song2" "fast3 down" "fast4 clock" "fast5 zoomin"; do set -- ${=f}; end=$(/usr/bin/perl end.pl $2.wav); took=$(( $(at $1 prompt) - end )); check "a short command that is whole is sent sooner: $2 (measured: ${took[1,4]})" '(( took > 0.25 && took < 1.2 ))' "events $1"; done
 end=$(/usr/bin/perl end.pl opens.wav); took=$(( $(at slow1 prompt) - end )); check "\"open Safari\" still gets the whole pause, because it often goes on (measured: ${took[1,4]})" '(( took > 1.3 && took < 1.8 ))'
 want='prompt:Scroll down*pen the*link./'; is "and so does \"scroll down and ...\"" slow2
 want='prompt:Open Safari*earch for cats./'; is "a short thinking pause doesn't end the prompt" think

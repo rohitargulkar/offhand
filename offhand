@@ -822,7 +822,7 @@ next_task() {   # waits for a typed line or a spoken task; sets REPLY and SPOKEN
       check_listener; open_ahead; think_ahead; hush; old_offer
       if ! you_are_speaking && watch_on; then PICKED=$EPOCHREALTIME BY_FILE=0; return 0; fi
       if time_to_update; then REPLY=/restart WHY_BACK=new PICKED=$EPOCHREALTIME BY_FILE=0; return 0; fi
-      if you_are_speaking; then warm_up; WARM_AT=$SECONDS; elif [[ -n $WARM_PID ]] && (( SECONDS - WARM_AT > 45 )); then cool_down; fi
+      if you_are_speaking; then (( ${OFFHAND_INSTANT:-1} )) && ready_hand; warm_up; WARM_AT=$SECONDS; elif [[ -n $WARM_PID ]] && (( SECONDS - WARM_AT > 45 )); then cool_down; fi
       continue
     fi
     read -r REPLY || [[ -n $REPLY && ! -t 0 ]] || return 1   # the last line that is piped in may have no line end
@@ -1376,15 +1376,27 @@ just_talk() {   # nothing that anybody should do, such as "That's the other thin
   [[ $1 != *\? && ! " $s " =~ ' (you|please|can|could|should|want|need|let|make|open|turn|stop|wait|don.t|never|not|no|delete|send|click|type|search|find|look|tell|show|read|write|close|play|do|go|put|set|and then) ' ]] || return 1
   [[ $s =~ "^${say}([ ,]+${say})*\$" || $s =~ "^(${say}[ ,]+)*(that|it|this|he|she|they|we)('s|'re| is| was| are| were)( [^ ,]+){1,4}\$" || $s =~ "^(${say}[ ,]+)*i'm (done|good|fine|back|bored|tired|ready|here)( .*)?\$" ]]
 }
+HAND_PID=""
+ready_hand() {   # you begin to speak: perhaps it is only "scroll down". Starting the helper takes longer than scrolling
+  [[ -n $HAND_PID ]] && kill -0 $HAND_PID 2>/dev/null && return 0
+  rm -f "$RUN/order"
+  ( trap '' INT; exec /usr/bin/env "${(@f)$(mcp_env_pairs 1280 800)}" /usr/bin/osascript -l JavaScript "$LIB/mac-mcp.js" --do-when "$RUN/order" "offhand-run-$$" ) < /dev/null > "$RUN/instant" 2>> "$RUN/brain.log" &
+  HAND_PID=$!
+}
 run_instant() {   # does it. 0: done; 130: you stopped it; 2: not certain; 1: it didn't work, so the AI should try
   local pid said t0=$EPOCHREALTIME
   [[ $TOOL == volume ]] && { set_volume "$ARGS"; return; }
   [[ $TOOL == media ]] && { press_media "$ARGS"; return; }
   [[ $TOOL == fact ]] && { tell_fact "$ARGS"; return; }
   # INT is ignored there: Ctrl+C comes through the stop file, so that no key stays pressed.
-  ( trap '' INT; exec /usr/bin/env "${(@f)$(mcp_env_pairs 1280 800)}" /usr/bin/osascript -l JavaScript "$LIB/mac-mcp.js" --do "$TOOL" "$ARGS" "offhand-run-$$" ) \
-    < /dev/null > "$RUN/instant" 2>> "$RUN/brain.log" &
-  pid=$!
+  if [[ -n $HAND_PID ]] && kill -0 $HAND_PID 2>/dev/null; then   # it has been waiting since you began to speak
+    pid=$HAND_PID; print -r -- "$TOOL"$'\n'"$ARGS" > "$RUN/order.new" && mv -f "$RUN/order.new" "$RUN/order"
+  else
+    ( trap '' INT; exec /usr/bin/env "${(@f)$(mcp_env_pairs 1280 800)}" /usr/bin/osascript -l JavaScript "$LIB/mac-mcp.js" --do "$TOOL" "$ARGS" "offhand-run-$$" ) \
+      < /dev/null > "$RUN/instant" 2>> "$RUN/brain.log" &
+    pid=$!
+  fi
+  HAND_PID=""
   while kill -0 $pid 2>/dev/null; do
     if [[ -e $RUN/STOP ]] || (( EPOCHREALTIME - t0 > 10 )); then stop_tools; fi
     zselect -t 2
@@ -1673,6 +1685,7 @@ cleanup() {
   stop_brain
   stop_tools
   [[ -n $WATCHER ]] && kill $WATCHER 2>/dev/null
+  [[ -n $HAND_PID ]] && kill $HAND_PID 2>/dev/null
   (( interactive )) && bubble hide   # a long answer would go on for a while; after a single task it may
   (( bubble )) && sleep 0.3   # let the last words get to the button before the folder goes
   if (( ! interactive && bubble )) && [[ -s $RUN/button && -s $RUN/bubble ]]; then   # after a single task, they stay until you have read them; lib/bubble.js then removes the folder

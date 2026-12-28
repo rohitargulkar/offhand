@@ -1383,6 +1383,10 @@ function elementChecks() {
   named('it types nothing if the keyboard isn\'t in a text field after that', typing({ role: 'AXButton', name: 'Search', window: 'Shop', x: 400, y: 60 }), function (mac) {
     var r = mac.call('type_text', { field: 'Search', text: 'otters', press_return: true }); mac.want(mac.presses.length === 1 && !mac.events.length && /the text was not typed/.test(r), r + ' ' + mac.story());
   });
+  named('sent along with the step before it: it waits until the name is there, and only then', { list: LIST, at: button('Export') }, function (mac) {
+    mac.at(mac.now + 0.9, function () { mac.ui.list = LIST.concat([item('Export', 500, 300)]); }); mac.inside.sentAt = mac.clock.now(); mac.inside.shown = null; var r = mac.call('click_element', { name: 'Export' }); mac.want(/^Done/.test(r) && mac.presses.length === 1, r);
+    mac.pass(5); mac.inside.sentAt = 0; var t0 = mac.now; r = mac.call('click_element', { name: 'Nowhere' }); mac.want(/^ERROR/.test(r) && mac.now - t0 < 0.5, 'not in a new answer: ' + (mac.now - t0)); mac.inside.sentAt = mac.clock.now(); t0 = mac.now; r = mac.call('click_element', { name: 'Nowhere' }); mac.want(/^ERROR|^Nothing/.test(r) && mac.now - t0 < 3, 'and not for ever: ' + r);
+  });
   named('nor if there is no such field, or two', typing(null), function (mac) {
     var r = mac.call('type_text', { field: 'Subject', text: 'x' }); mac.want(/^ERROR There is nothing named "Subject"/.test(r) && !did(mac), r);
     mac.ui.list = [FIELD, item('Search', 400, 500, { role: 'AXTextField' })]; r = mac.call('type_text', { field: 'Search', text: 'x' }); mac.want(/^ERROR Several/.test(r) && !did(mac), r);
@@ -2008,6 +2012,30 @@ function placeChecks() {
   place('a window that is just closing is given a moment', POPUP, function (mac) { mac.at(mac.now + 0.2, function () { mac.now_ = SAME; }); var r = mac.call('click', CLICK); mac.want(/^Done/.test(r) && did(mac) === 2, r); });
   place('both ends of a drag count', POPUP, function (mac) { var r = mac.call('drag', { from_x: 200, from_y: 600, to_x: 960, to_y: 578 }); mac.want(/^Nothing was done/.test(r) && !did(mac), r); });
   place('if it can\'t look, it clicks as before', null, function (mac) { var r = mac.call('click', CLICK); mac.want(/^Done/.test(r) && did(mac) === 2, r); });
+  // Several clicks in one answer. `coming` is what lib/printer.js writes: how many steps are open, and the newest
+  var COMING = '/make-believe/run/coming';
+  function row(mac, n, more) { // n clicks; the squares look different after the first one
+    var out = []; mac.inside.sentAt = 0; mac.events = []; var t0 = mac.now;
+    for (var i = 0; i < n; i++) {
+      mac.files[COMING] = (n - i > 1 ? 2 : 1) + ' click'; if (i) mac.inside.sentAt = mac.clock.now();
+      out.push(mac.call('click', Object.assign({ x: 900 + i * 10, y: 560, target: 'square ' + (i + 1) }, more))); mac.now_ = POPUP;
+    }
+    out.took = mac.now - t0; return out;
+  }
+  function here(mac) { mac.inside.windowAt = function () { return { app: 'Safari', pid: mac.over || mac.inside.shown.pid, title: '' }; }; }
+  place('eight clicks in one answer on places that stay: all of them, quickly, and one picture at the end', SAME, function (mac) {
+    here(mac); mac.pass(3); mac.now_ = SAME; var r = row(mac, 8, { stays: true });
+    mac.want(r.every(function (x) { return /^Done/.test(x); }) && did(mac) === 16, r.join(' | ')); mac.want(mac.pictures === 1, mac.pictures + ' pictures'); mac.want(r.took < 4, 'it took ' + r.took.toFixed(2) + ' s'); print('        (8 clicks: ' + r.took.toFixed(2) + ' s)');
+  });
+  place('eight blank squares without any name: it is enough that the AI says what they are', SAME, function (mac) {
+    pretend(mac, { at: { chain: [{ role: 'AXGroup', name: '' }], window: 'Game', words: '' } }); mac.call('screenshot'); here(mac); mac.pass(3); var r = row(mac, 8, { stays: true }); mac.want(did(mac) === 16 && !mac.dialogs.length, r.join(' | ')); var n = did(mac); mac.pass(9); mac.now_ = SAME; mac.call('screenshot'); mac.pass(9); r = row(mac, 2, { stays: true, target: undefined }); mac.want(!mac.events.length && /Call click again with target/.test(r[0]), 'without that, none: ' + r[0]);
+  });
+  place('but a risky one among them still asks', SAME, function (mac) {
+    pretend(mac, { at: { chain: [{ role: 'AXButton', name: 'Delete' }], window: 'Game', words: '' } }); here(mac); say(mac, 'No'); mac.pass(3); var r = row(mac, 3, { stays: true }); mac.want(!did(mac), r.join(' | '));
+  });
+  place('without "stays", the second is refused as before, and nothing after it is done', SAME, function (mac) { here(mac); var r = row(mac, 4, {}); mac.want(did(mac) === 2 && /^Nothing was done, because the screen there has changed/.test(r[1]) && /^Nothing was done/.test(r[3]), r.join(' | ')); });
+  place('"stays" counts for nothing in a new answer', SAME, function (mac) { here(mac); mac.now_ = POPUP; mac.inside.sentAt = 0; mac.pass(5); var r = mac.call('click', Object.assign({ stays: true }, CLICK)); mac.want(!did(mac) && /^Nothing was done/.test(r), r); });
+  place('nor if another window lies there now', SAME, function (mac) { here(mac); mac.over = 99; var r = row(mac, 3, { stays: true }); mac.want(did(mac) <= 2 && /^Nothing was done/.test(r[1]), r.join(' | ')); });
   place('two clicks that the AI sent together: the second is compared with the picture that it had seen', SAME, function (mac) {
     mac.now_ = POPUP; mac.call('click', { x: 100, y: 100 }); mac.inside.sentAt = mac.clock.now(); mac.events = [];
     var r = mac.call('click', CLICK); mac.want(/^Nothing was done/.test(r) && !did(mac), r);
