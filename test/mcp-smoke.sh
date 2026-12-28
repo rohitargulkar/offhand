@@ -2111,6 +2111,11 @@ function stepChecks() {
   steps('a form is filled in with one picture at the end', {}, function (mac) {
     var r = plan(mac, FORM); mac.want(wrote(mac) === 'Ann>Name Boston>City 02115>Zip' && mac.pictures === 1 && /^Done, all 5 steps: type "Ann", press tab, type "Boston", press tab, type "02115"\.\nScreenshot is/.test(r) && mac.clipboard === 'the user\'s', wrote(mac) + ' ' + mac.pictures + ' ' + r);
   });
+  steps('a click on what may be there or not: left out if it isn\'t, and done if it is', { list: [], at: button('Reject all') }, function (mac) {
+    var r = plan(mac, [{ click: 'Reject all', if_there: true }, { type: 'Ann' }, { keys: 'tab' }, { type: 'Boston' }]); mac.want(wrote(mac) === 'Ann>Name Boston>City' && /^Done, all 4 steps: click "Reject all" \(not there, so left out\), type "Ann"/.test(r), wrote(mac) + ' ' + r);
+    mac.pass(3); r = plan(mac, [{ click: 'Reject all' }, { type: 'x' }]); mac.want(/^Nothing was done|^ERROR|Not done/.test(r) && wrote(mac) === 'Ann>Name Boston>City', 'without if_there it ends the plan: ' + r);
+    mac.pass(3); mac.ui.list = [item('Reject all', 700, 700)]; var n = mac.presses.length; r = plan(mac, [{ click: 'Reject all', if_there: true }, { keys: 'escape' }]); mac.want(mac.presses.length === n + 1 && mac.presses[n].name === 'Reject all', 'it is there: ' + r);
+  });
   steps('a plan with a step that makes no sense does nothing at all', {}, function (mac) {
     [{}, null, 'tab', { type: 'a', keys: 'tab' }, { text: 'a' }, { type: '' }, { x: 5, y: 5 }, { keys: 'nokey' }, { click: 'Name', open_app: 'Notes' }].forEach(function (s) { var r = plan(mac, [{ type: 'Ann' }, s]); mac.want(/^ERROR .*so nothing was done/.test(r) && !did(mac), JSON.stringify(s) + ': ' + r); });
     [[], 'tab', undefined, Array(13).fill({ keys: 'tab' })].forEach(function (l) { var r = plan(mac, l); mac.want(/^ERROR/.test(r) && !did(mac), JSON.stringify(l) + ': ' + r); });

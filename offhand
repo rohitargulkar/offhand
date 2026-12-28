@@ -784,6 +784,13 @@ show_speed() {   # /speed: how long the actions take, from the file that lib/mac
   awk '{ n[$2]++; c[$2] += $3; a[$2] += $4; s[$2] += $5; p[$2] += $6 }
     END { printf "%-15s %5s %7s %8s %7s %8s %8s\n", "", "times", "all", "checking", "doing", "waiting", "picture"
       for (t in n) printf "%-15s %5d %7.1f %8.1f %7.1f %8.1f %8.1f\n", t, n[t], (c[t] + a[t] + s[t] + p[t]) / n[t] / 1000, c[t] / n[t] / 1000, a[t] / n[t] / 1000, s[t] / n[t] / 1000, p[t] / n[t] / 1000 }' "$STATE/times" | { read -r head; print -r -- "                $head"; sort -k3 -rn }
+  ai_speed
+}
+ai_speed() {   # the AI's own part, from what lib/printer.js has timed: the middle of the last 400 answers, since a few very long ones would spoil an average
+  [[ -s $STATE/times-ai ]] || return 0
+  tail -n 400 "$STATE/times-ai" > "$STATE/times-ai.tmp" && mv -f "$STATE/times-ai.tmp" "$STATE/times-ai"
+  middle() { awk -v c=$1 '{ print $c }' "$STATE/times-ai" | sort -n | awk '{ v[NR] = $1 } END { print v[int((NR + 1) / 2)] }'; }
+  printf '%s: %.1f until its first word, %.1f to write an answer of %d tokens (the middle of %d answers)\n' "$(brain_label)" $(( $(middle 2) / 1000.0 )) $(( $(middle 3) / 1000.0 )) $(middle 4) $(( $(wc -l < "$STATE/times-ai") ))
 }
 means_stop() { [[ $(bare_word "$1") == (stop|cancel|nevermind) ]]; }
 
@@ -819,7 +826,7 @@ next_task() {   # waits for a typed line or a spoken task; sets REPLY and SPOKEN
     release_work
     zselect -t 5 -r 0           # wait up to 0.05 s for a typed line (a half-typed one stays in the terminal)
     if (( $? == 1 )); then   # nothing yet
-      check_listener; open_ahead; think_ahead; hush; old_offer
+      check_listener; look_ahead; open_ahead; think_ahead; hush; old_offer
       if ! you_are_speaking && watch_on; then PICKED=$EPOCHREALTIME BY_FILE=0; return 0; fi
       if time_to_update; then REPLY=/restart WHY_BACK=new PICKED=$EPOCHREALTIME BY_FILE=0; return 0; fi
       if you_are_speaking; then (( ${OFFHAND_INSTANT:-1} )) && ready_hand; warm_up; WARM_AT=$SECONDS; elif [[ -n $WARM_PID ]] && (( SECONDS - WARM_AT > 45 )); then cool_down; fi
@@ -891,6 +898,7 @@ run_task() {
     OFFHAND_STATE=$STATE "$LIB/screen" "$RUN/feed" "$RUN/feed.in" < /dev/null > /dev/null 2>> "$RUN/brain.log" &
     feeder=$!
   fi
+  ( umask 077; { mcp_env_pairs 1280 800; print -r -- "OFFHAND_TAG=offhand-run-$$"; } > "$RUN/tools.env" ); rm -f "$RUN/opened-early"   # for what the printer may already open, see planWrites there
   rm -f "$RUN/usage" "$RUN/answer" "$RUN/explained" "$RUN/phase" "$RUN/mark" "$RUN/marked" "$RUN/hold" "$RUN/question" "$RUN/reply"
   [[ $task == "(This is my spoken answer"* ]] || rm -f "$RUN/said-yes"   # that yes was only for the question
   local fresh=$FRESH_DURING ; (( ! STAY )) && fits || fresh=""   # as in start_afresh
@@ -898,7 +906,7 @@ run_task() {
   local over="" back="" ; hands_over && over=1 ; gets_help && over=stuck ; (( LONG )) && [[ $EFFORT_BY == AI ]] && (( RAISED )) && back=20
   OFFHAND_REQUEST_FILE=$RUN/request OFFHAND_HANDOVER=$over OFFHAND_BACK_AFTER=$back \
   OFFHAND_FRESH_DURING=$fresh OFFHAND_SIZE=${resume:+$SIZE} \
-  OFFHAND_USAGE_FILE=$RUN/usage OFFHAND_STEPS=$(steps_left) OFFHAND_BUBBLE_FILE=$capfile OFFHAND_ALOUD=$SPOKEN /usr/bin/osascript -l JavaScript "$LIB/printer.js" "$RUN/session" "$RUN/STOP" $printer_style < "$RUN/events" &
+  OFFHAND_USAGE_FILE=$RUN/usage OFFHAND_STEPS=$(steps_left) OFFHAND_BUBBLE_FILE=$capfile OFFHAND_ALOUD=$SPOKEN OFFHAND_AI_TIMES=$STATE/times-ai /usr/bin/osascript -l JavaScript "$LIB/printer.js" "$RUN/session" "$RUN/STOP" $printer_style < "$RUN/events" &
   printer=$!
   rm -f "$RUN/words" "$RUN/takes-words" "$RUN/talk"
   if [[ $brain == gpt ]]; then
@@ -1411,11 +1419,11 @@ run_instant() {   # does it. 0: done; 130: you stopped it; 2: not certain; 1: it
 # ---- While you are still speaking. "Open YouTube and look for ..." needs YouTube in any case, so that is opened as soon as you
 # have said "and": behind the other windows, while the rest of the sentence is still to come. Only opening an app or one of the
 # SITES is done that early, and only if it is the first thing you say. When you have finished, it comes to the front.
-AHEAD="" AHEAD_AS="" AHEAD_AT=0 AHEAD_PID="" SO_FAR="" SPEAKS_SINCE=0
+AHEAD="" AHEAD_AS="" AHEAD_AT=0 AHEAD_PID="" SO_FAR="" SPEAKS_SINCE=0 QUIET_SEEN="" AHEAD_WHAT=""
 begins_with_opening() {   # begins_with_opening TEXT: sets TOOL, ARGS and DONE as instant does, and OPENING
   emulate -L zsh; setopt extended_glob
   local s=${${(L)1}//’/\'}
-  s=${s//[[:space:]]##/ }
+  s=${s//[[:space:]]##/ }; without_fillers "$s"; s=$REPLY
   [[ $s =~ '^((hey |pay )?(off?[ -]?hand|offand),? )?((please|can you|could you) )?(open up|open|go to|launch|pull up) ([a-z0-9][a-z0-9 .+-]*[a-z0-9]),? (and|then)([ ,.…]|$)' ]] || return 1
   local what=$match[7]
   what=${what%%(,|) (and|then)( *|)}   # up to the first "and"
@@ -1423,23 +1431,26 @@ begins_with_opening() {   # begins_with_opening TEXT: sets TOOL, ARGS and DONE a
   instant "$OPENING" && [[ $TOOL == open_* ]]
 }
 open_ahead() {   # called all the time while you speak
-  local now="" how
+  local now="" how quiet=""
   [[ -s $RUN/speaking ]] && read -r now < "$RUN/speaking" 2>/dev/null
-  [[ $now == "$SO_FAR" ]] && return 0
-  [[ -z $SO_FAR ]] && AHEAD="" AHEAD_PID="" SPEAKS_SINCE=$EPOCHREALTIME   # you begin to say something new
-  SO_FAR=$now
+  # "Open Notes." and then a pause: it isn't certain yet that this was all, but Notes is needed in any case.
+  [[ -z $AHEAD && $now == "$SO_FAR" && $now == free\ * && -s $RUN/early ]] && read -r quiet < "$RUN/early" 2>/dev/null
+  if [[ -n $quiet && $quiet != "$QUIET_SEEN" ]]; then QUIET_SEEN=$quiet; now="free ${quiet%[.!?]} and"
+  else [[ $now == "$SO_FAR" ]] && return 0; quiet=""; fi
+  [[ -z $SO_FAR ]] && AHEAD="" AHEAD_PID="" QUIET_SEEN="" SPEAKS_SINCE=$EPOCHREALTIME   # you begin to say something new
+  [[ -n $quiet ]] || SO_FAR=$now
   [[ -n $now && -z $AHEAD ]] && (( ${OFFHAND_AHEAD:-1} && ${OFFHAND_INSTANT:-1} )) || return 0
   halted_since $(( SPEAKS_SINCE - 1 )) && return 0   # you have just stopped everything
   local busy; for busy in $STATE/run.*/busy(N); do [[ $busy != "$RUN/busy" ]] && kill -0 "$(<"$busy")" 2>/dev/null && return 0; done   # another window is working: this has to wait
   how=${now%% *}
   local TOOL ARGS DONE OPENING
   begins_with_opening "${now#* }" || return 0
-  AHEAD=$OPENING AHEAD_AS=${DONE#Opened } AHEAD_AT=$EPOCHREALTIME
+  AHEAD=$OPENING AHEAD_AS=${DONE#Opened } AHEAD_AT=$EPOCHREALTIME AHEAD_WHAT="$TOOL $ARGS"
   rm -f "$RUN/ahead"
   ( trap '' INT; exec /usr/bin/env "${(@f)$(mcp_env_pairs 1280 800)}" /usr/bin/osascript -l JavaScript "$LIB/mac-mcp.js" --ahead "$TOOL" "$ARGS" $how "offhand-run-$$" ) < /dev/null > "$RUN/ahead" 2>> "$RUN/brain.log" &
   AHEAD_PID=$!
 }
-use_ahead() {   # use_ahead LINE: something was opened for this task. Bring it to the front.
+use_ahead() {   # use_ahead LINE [all]: something was opened for this task. Bring it to the front. all: that was the whole task
   [[ -n $AHEAD_PID ]] || return 1
   local was=$AHEAD as=$AHEAD_AS pid=$AHEAD_PID said="" TOOL ARGS DONE OPENING i
   AHEAD="" AHEAD_PID=""
@@ -1447,10 +1458,10 @@ use_ahead() {   # use_ahead LINE: something was opened for this task. Bring it t
   for i in {1..75}; do kill -0 $pid 2>/dev/null || break; zselect -t 2; done   # usually long done
   [[ -s $RUN/ahead ]] && said=$(<"$RUN/ahead"); rm -f "$RUN/ahead"
   [[ $said == "ok "* ]] || return 1
-  if begins_with_opening "$1 and " && [[ $OPENING == "$was" ]]; then
+  if begins_with_opening "${1%[.!?]} and " && [[ $OPENING == "$was" ]]; then
     ( trap '' INT; exec /usr/bin/env "${(@f)$(mcp_env_pairs 1280 800)}" /usr/bin/osascript -l JavaScript "$LIB/mac-mcp.js" --front "${said#ok }" "offhand-run-$$" ) < /dev/null > /dev/null 2>> "$RUN/brain.log" &
     AHEAD_NOTE=""   # the AI isn't told: it then works as usual, only faster. If it knew, it went through the start page instead of straight to the results, and was slower
-    say "${c_dim}⚡ $as was opened while you were speaking.${c_off}"
+    [[ ${2:-} == all ]] || say "${c_dim}⚡ $as was opened while you were speaking.${c_off}"
   else AHEAD_NOTE="(While I was still speaking, Offhand misheard me and opened $as in ${said#ok }, behind the other windows. Leave it, unless you need it.) "; fi
   return 0
 }
@@ -1635,7 +1646,10 @@ repl() {
     if [[ -z $GOES_ON ]] && (( ${OFFHAND_INSTANT:-1} )) && instant_line "$line"; then   # not in the middle of a task: there the AI goes on with it
       local all="" answers="" last=0
       while (( $#INSTANTS )); do
-        instant "$INSTANTS[1]"; run_instant; last=$?
+        instant "$INSTANTS[1]"
+        AHEAD_NOTE=""
+        if [[ -n $AHEAD_PID && "$TOOL $ARGS" == "$AHEAD_WHAT" ]] && use_ahead "$INSTANTS[1]" all && [[ -z $AHEAD_NOTE ]]; then instant "$INSTANTS[1]"; last=0   # it opened while you were pausing, and is in front now
+        else instant "$INSTANTS[1]"; run_instant; last=$?; fi; AHEAD_NOTE=""
         (( last )) && break
         INSTANTS[1]=() all+="${all:+. }$DONE"; [[ $TOOL == fact ]] && answers+="$DONE. "
         [[ $TOOL == scroll ]] && LAST_SCROLL=$ARGS LAST_SCROLL_AT=$EPOCHREALTIME

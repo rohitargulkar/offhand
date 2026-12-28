@@ -21,6 +21,8 @@
 //                                           40 points of X, Y. The app needn't be in front, and the mouse stays where it is
 //   elements media KEY                      press a media key: "pause" and "next" only if an app is playing something, "play" only if none is
 //   elements clipboard                      lend the clipboard to a text, until an app has taken it: see "The clipboard" below
+//   elements serve                          stays and does the same for each line of its input, a JSON list such as ["cursor", "812"], one after the other. A click
+//                                           needs two answers and a short plan nine: starting this program anew took 50 to 120 ms each time, asking it takes 2 to 20
 // It prints one line of JSON; "error" is there if something went wrong. A password is never read.
 // The idea of pressing by name, and of checking the element again right before, comes from Open Skydive (see THIRD-PARTY.md).
 import AppKit
@@ -660,12 +662,32 @@ func answerEach(_ pid: String) -> Never {
   }
   exit(0)
 }
+// How long one question may take. After that, nobody knows what the app does with it, so the answer says so, and this program ends.
+func patience(_ command: String) -> Double { ["quit", "text", "field", "button"].contains(command) ? 7 : command == "closetabs" ? 20 : 4 }
+func serve() -> Never {
+  signal(SIGPIPE, SIG_IGN)
+  Thread.detachNewThread {
+    while let line = readLine() {
+      guard let args = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String], !args.isEmpty, args[0] != "clipboard" else { print("{\"error\":\"usage\"}"); fflush(stdout); continue }
+      final class Said: @unchecked Sendable { var text = "" }
+      let said = Said(), done = DispatchSemaphore(value: 0)
+      DispatchQueue.main.async { autoreleasepool { started = Date(); sent = false; said.text = json(answer(args)) }; done.signal() }     // on the main thread, as when it is started for one question
+      let ok = done.wait(timeout: .now() + patience(args[0])) == .success
+      print(ok ? said.text : sent ? "{\"done\":\"unsure\"}" : "{\"error\":\"too slow\"}"); fflush(stdout)
+      if !ok { exit(1) }
+    }
+    exit(0)                                            // the end of its input: whoever asked is gone
+  }
+  RunLoop.main.add(Port(), forMode: .default)          // macOS keeps the list of apps up to date only while this loop runs
+  RunLoop.main.run(); exit(0)
+}
 @main struct Main { static func main() {
+  if CommandLine.arguments.dropFirst().first == "serve" { serve() }
   if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "each" { answerEach(CommandLine.arguments[2]) }
   if CommandLine.arguments.dropFirst().first == "clipboard" {
     DispatchQueue.global().asyncAfter(deadline: .now() + 8) { exit(1) }
     lendClipboard()
   }
-  DispatchQueue.global().asyncAfter(deadline: .now() + (["quit", "text", "field", "button"].contains(CommandLine.arguments.dropFirst().first ?? "") ? 7 : CommandLine.arguments.dropFirst().first == "closetabs" ? 20 : 4)) { print(sent ? "{\"done\":\"unsure\"}" : "{\"error\":\"too slow\"}"); fflush(stdout); exit(1) }   // never hold everything up
+  DispatchQueue.global().asyncAfter(deadline: .now() + patience(CommandLine.arguments.dropFirst().first ?? "")) { print(sent ? "{\"done\":\"unsure\"}" : "{\"error\":\"too slow\"}"); fflush(stdout); exit(1) }   // never hold everything up
   print(json(answer(Array(CommandLine.arguments.dropFirst())))) } }
 #endif
