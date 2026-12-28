@@ -91,6 +91,21 @@ ChatGPT read the code and found 21 weak spots, see `docs/review-2026-12-26.md`. 
 4. In TextEdit, type: `Use the menus to make the text bigger`. It should happen in one step, without a menu opening.
 5. Type: `Open wikipedia.org and tell me what the page says`. It must not read an empty page.
 
+## 13. Listening, talking and "Tell me when ..."
+
+1. Close the MacBook for 20 seconds and open it again. It should listen again by itself.
+2. Watch something with people talking in it, while Offhand listens. It should start nothing.
+3. Without headphones, say "Talk to me", then ask something, and say "stop" while it answers. It should be quiet at once, and never answer itself.
+4. With two chats side by side, say "What does the left side say?", and then "Tell me when the chat on the left is finished".
+
+## 14. Quicker reactions
+
+1. Say "scroll down". It should begin about half a second after your last word.
+2. Quit Notes. Then say "Open Notes and write hello in a new note". Notes should come up before Claude has thought it through.
+3. Ask for something with several clicks, such as ticking four boxes in a list. They should come right after each other, with one look at the end.
+4. Say "Open SITE, reject the cookies if it asks, and tell me what's on the page", with a site that may ask. It should work with the question and without it.
+5. If a click ever lands in the wrong place, or it writes into the wrong window, tell Claude at once: that would be worth more than the time saved.
+
 ## If something is worse than before
 
 This brings the old version back. Quit Offhand and start it again afterwards:
