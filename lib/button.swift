@@ -1004,14 +1004,15 @@ final class Stage: NSHostingView<Corner> {
       row.append { press() }
       row.append { print("\(name): \(said().replacingOccurrences(of: "\n", with: " | "))") }
     }
-    step("Stop", ["busy": "1", "phase": "thinking"], { click(30, 0) }) { r.text("STOP") }
+    step("Stop", ["busy": "1", "phase": "working", "said": "Opening Safari"], { click(30, 0) }) { r.text("STOP") }
+    step("Only the wheel, no bubble", ["busy": "1", "phase": "thinking"], { click(30, 0) }) { "STOP is there: \(r.has("STOP"))" }
     step("Done", ["busy": "1", "phase": "showing", "mark": #"{"id":"7-1","shape":"circle","x":300,"y":300,"w":60,"h":26,"text":"Select the ticket","wait":true}"#], { click(30, 0) }) { r.text("marked").split(separator: " ").prefix(2).joined(separator: " ") + ", then: " + keeper.model.status.note.title }
     step("Resume", ["STOP": "paused after 40 steps", "resume": "71"], { click(36, 0, twice: true) }) { r.text("voice-task") + ", waiting: \(keeper.waiting.count)" }
     step("Turn Off", ["said": "■ Stopped: you said \"stop\"", "sign": "🎤 Listening", "hands-free": "on"], { click(36, 0, twice: true) }) { r.text("listen.request") }
     step("Retry", ["retry": "72\tNo connection to Claude\tCheck the internet."], { click(30, 0) }) { r.text("voice-task") }
     step("Stop waiting", ["watching": "Waiting for the download", "sign": "🎤 Listening", "hands-free": "on"], { click(30, 0, twice: true) }) { r.text("voice-task") + ", waiting: \(keeper.waiting.count)" }
     step("Just this time", ["busy": "1", "phase": "working", "question": "check\tnormal commands\nCan I run “ls” in Terminal?"], { click(230, -3) }) { r.text("voice-task") }
-    step("Always", ["busy": "1", "phase": "working", "question": "check\tnormal commands\nCan I run “ls” in Terminal?"], { click(140, -3) }) { r.text("voice-task") }
+    step("Always", ["busy": "1", "phase": "working", "question": "check\tnormal commands\nCan I run “ls” in Terminal?"], { click(166, -3) }) { r.text("voice-task") }
     step("beside the button", ["busy": "1", "phase": "thinking"], { click(120, 0) }) { "STOP is there: \(r.has("STOP"))" }
     Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in MainActor.assumeIsolated { if keeper.panel.isKeyWindow { keys = true }; if app.isActive || NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() { front = true } } }
     Timer.scheduledTimer(withTimeInterval: 0.35, repeats: true) { _ in MainActor.assumeIsolated {

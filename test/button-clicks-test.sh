@@ -9,6 +9,7 @@ mkdir "$T/run"; print "20 150" > "$T/button-place"
 "$tools/usr/bin/swiftc" -sdk "$tools/SDKs/MacOSX.sdk" -parse-as-library -D CLICKS "$F/lib/button.swift" -o "$T/button" || exit 1
 said=$("$T/button" "$T/run" $$); print -r -- "$said"
 [[ $said == "Stop: you clicked Stop
+Only the wheel, no bubble: STOP is there: false
 Done: 7-1 done, then: Checking…
 Resume: /resume 71, waiting: 0
 Turn Off: talk off
