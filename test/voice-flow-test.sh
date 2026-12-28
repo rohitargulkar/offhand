@@ -121,7 +121,8 @@ case $now in
   *trail*) words "The end is missing."; exit 0 ;;
   *"make a plan"*)                                # it writes a plan bit by bit, as the real one does
     first='open_app'; [[ $now == *"with keys"* ]] && first=keys
-    sleep 0.4; print -r -- '{"type":"stream_event","event":{"type":"message_start"}}'; print -r -- '{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"t1","name":"mcp__mac__do_plan","input":{}}}}'
+    sleep 0.4; print -r -- '{"type":"stream_event","event":{"type":"message_start"}}'; [[ $now == *"after a click"* ]] && print -r -- '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t0","name":"mcp__mac__click","input":{}}}}'
+    print -r -- '{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"t1","name":"mcp__mac__do_plan","input":{}}}}'
     for bit in '{\"steps\": [{\"'${first%_app} ${(M)first%_app}'\": \"No' 'tes\"}, {\"keys\": \"cm' 'd+n\"}, {\"open_app\": \"Mail\"}'; do print -r -- '{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"'$bit'"}}}'; sleep 0.1; done
     sleep 1.5; print -r -- '{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":87}}}'; print -r -- '{"type":"stream_event","event":{"type":"message_stop"}}'; date +%s >> "$D/written" ;;
   *"room talk"*) words "That wasn't for me, I think."; print -r -- "$bye"; leave ;;
@@ -607,7 +608,8 @@ plan_part() (   # an app that a plan begins with opens while the AI is still wri
   export OFFHAND_TEST_APPS=1; open_window plan; early() { local n=$(grep -c "DRY open $1 behind the other windows, while the AI is still writing its plan" "$RUN/actions.log" 2>/dev/null); print ${n:-0}; }
   types "make a plan"; check "it opens before the plan is written" 6 '(( $(early Notes) == 1 )) && [[ ! -s $D/written ]]'; within 6 '[[ -s $D/written ]] && free'; check "once, and no app that comes later in the plan" 1 '(( $(early Notes) == 1 && $(early Mail) == 0 ))'
   types "make a plan with keys"; within 8 '(( $(wc -l < "$D/written") == 2 )) && free'; check "not if the plan begins with something else" 1 '(( $(early Notes) == 1 && $(early Mail) == 0 ))'
-  print "no app Notes" > "$D/state/apps"; types "make a plan"; within 8 '(( $(wc -l < "$D/written") == 3 )) && free'; check "never a locked app" 1 '(( $(early Notes) == 1 ))'; : > "$D/state/apps"
+  types "make a plan after a click"; within 8 '(( $(wc -l < "$D/written") == 3 )) && free'; check "nor while a step before it is still being done: the app could come in its way" 1 '(( $(early Notes) == 1 ))'
+  print "no app Notes" > "$D/state/apps"; types "make a plan"; within 8 '(( $(wc -l < "$D/written") == 4 )) && free'; check "never a locked app" 1 '(( $(early Notes) == 1 ))'; : > "$D/state/apps"
   types "make a plan"; within 6 '(( $(early Notes) == 2 ))'; check "and otherwise again" 1 '(( $(early Notes) == 2 ))'; within 6 free
   check "how long the AI needed is written down" 2 'awk "\$2 >= 300 && \$2 < 3000 && \$3 > 1400 && \$3 < 5000 && \$4 == 87 { n++ } END { exit n != NR || NR < 4 }" "$D/state/times-ai"'; print "1 100 100 10 10 10" > /dev/null; print "$(date +%s) click 100 100 300 100" > "$D/state/times"; types "/speed"; check "and /speed shows it" 3 'grep -qE "Claude: [0-9.]+ until its first word, [0-9.]+ to write an answer of 87 tokens .the middle of [0-9]+ answers" "$D/out"'
   types "/quit"; within 6 'gone $WINDOW'; check "it leaves nothing behind" 2 '! left_over'
@@ -674,7 +676,7 @@ early_part() (   # the AI's program starts when you begin to speak, and waits fo
   types ""; says "stop"; within 6 free; speak; within 3 waiting; types "/quit"; check "closing Offhand ends one that is still waiting" 5 'gone $WINDOW && ! waiting && ! left_over'
 )
 
-parts=(early thinking spoken talking stopping just_before button_stop asking listens restart limits afresh questions quick hands_free commands aloud later plan streaming listening ends typed piped one_task two_windows leaving) expected=226
+parts=(early thinking spoken talking stopping just_before button_stop asking listens restart limits afresh questions quick hands_free commands aloud later plan streaming listening ends typed piped one_task two_windows leaving) expected=227
 (( $# )) && parts=("$@") expected=0
 for part in $parts; do
   slot; [[ $part == leaving ]] && wait   # that part starts up to 3 windows by itself
