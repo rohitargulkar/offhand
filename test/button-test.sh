@@ -47,7 +47,7 @@ state 18-long; print -rn -- '(2/4) In 1783, Louis-Sébastien Lenormand demonstra
 state 19-note; phase working; print -rn -- 'Opening Safari' > "$R/said"; draw 19-note
 state 20-left; print -rn -- 'The button is near the left edge, so the text goes to the right.' > "$R/said"; draw 20-left right
 state 21-top; print -rn -- '(1/2) Near the top edge, a longer answer grows downwards, so that it always stays whole on the screen, wherever the button is.' > "$R/said"; draw 21-top top
-check "the images of different states differ" '(( $(cksum "$images"/*-light.png | awk "{print \$1}" | sort -u | wc -l) == 19 ))'
+check "the images of different states differ, only thinking, working and the start of an answer are all just the wheel" '(( $(cksum "$images"/*-light.png | awk "{print \$1}" | sort -u | wc -l) == 17 )) && cmp -s "$images/04-thinking-light.png" "$images/05-working-light.png" && cmp -s "$images/04-thinking-light.png" "$images/06-typing-light.png"'
 
 state again; print -r -- '🎤 Listening  ·  ⌘, turns it off' > "$R/sign"; draw 15-same; check "a state looks the same every time" 'cmp -s "$images/15-same-light.png" "$images/02-listening-light.png"'
 print 1 > "$R/busy"; print 'the user said something new' > "$R/STOP"; draw 16-goes-on; check "what you say during a task doesn't look like a stop" 'cmp -s "$images/16-goes-on-light.png" "$images/04-thinking-light.png"'

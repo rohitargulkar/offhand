@@ -1,4 +1,5 @@
-// Offhand's button: one small round button in the corner of the screen, with Offhand's hand on it. The hand never changes. A bubble beside it says what
+// Offhand's button: one small round button in the corner of the screen, with Offhand's hand on it. The button itself shows what is going on: the hand,
+// or a wheel, a microphone, a bell. A bubble beside it is only there if there is something to read. It says what
 // is going on and offers the next step, and a click on the hand opens a field to type into. The look: docs/interface.md.
 //   button RUN_DIR LAUNCHER_PID                    the button; ends when Offhand does
 //   button --render FILE.png RUN_DIR [dark] [contrast] [open] [TEXT]     only draws it into a file: nothing appears on the screen
@@ -163,7 +164,7 @@ struct Status: Equatable {
     if !busy && line.isEmpty && !stopped && question == nil && (mood == .idle || mood == .listening) { watching = files.text("watching") }
     if mood == .showing && !spoken, let m = Mark.read(files), m.wait { mark = m; if !m.text.isEmpty { line = m.text } }
   }
-  var presents: Bool { mood != .idle || !line.isEmpty || stopped || !watching.isEmpty }
+  var presents: Bool { question != nil || !note.title.isEmpty }     // is there anything to read? The rest is on the button
 
   /// The one thing to click in the bubble. Never two, and only what is possible right now.
   var act: Act? {
@@ -307,9 +308,14 @@ struct Beside: PreferenceKey {                       // how large the bubble or 
 struct HandControl: View {
   @Environment(\.colorScheme) var scheme
   let hover: Bool
+  var icon = "", voice = false                         // instead of the hand: what is going on
   var body: some View {
-    OffhandHand().fill(scheme == .dark ? Color.white : Color.black).frame(width: 25, height: 25)
-      .offset(x: 0.75, y: -0.5)                        // the middle, for the eye
+    ZStack {
+      if icon.isEmpty {
+        OffhandHand().fill(scheme == .dark ? Color.white : Color.black).frame(width: 25, height: 25)
+          .offset(x: 0.75, y: -0.5)                    // the middle, for the eye
+      } else { Symbol(name: icon, voice: voice).scaleEffect(icon == "progress" ? 1.45 : 1.25) }
+    }
       .frame(width: Look.size, height: Look.size)
       .modifier(HandSurface())
       .overlay(Circle().fill(Color.primary.opacity(hover ? 0.08 : 0)))
@@ -420,14 +426,14 @@ extension Status {
       let on = handsFree && !line.lowercased().contains("microphone")
       return Note(title: line.isEmpty && !on ? "Stopped" : "Task stopped", detail: on ? "Hands-free on" : line.prefix(1).uppercased() + line.dropFirst(), voice: on)
     }
-    if !watching.isEmpty { return Note(title: watching, detail: handsFree ? "Hands-free on" : "", icon: handsFree ? "" : "eye", voice: handsFree) }
+    if !watching.isEmpty { return Note(title: watching, detail: handsFree ? "Hands-free on" : "", icon: "eye", voice: handsFree) }
     if line.hasPrefix("🔔 ") { return Note(title: String(line.dropFirst(2)), icon: "bell.fill") }
     switch mood {
     case .idle, .trouble: break
-    case .listening: n.icon = "mic.fill"; if line.isEmpty { n.title = "Listening" }
-    case .thinking: n.icon = "progress"; if line.isEmpty { n.title = "Thinking…" }
-    case .working: n.icon = "progress"; if line.isEmpty { n.title = "Working…" }
-    case .typing: if line.isEmpty { n.title = "Answering…"; n.icon = "text.cursor" }
+    case .listening: n.icon = "mic.fill"                   // no words for what the button shows already
+    case .thinking: n.icon = "progress"
+    case .working: n.icon = "progress"
+    case .typing: n.icon = busy ? "progress" : ""
     case .showing: n.icon = "pointer"; if line.isEmpty { n.title = "Follow the pointer" }
     case .asking: n.icon = "questionmark.circle"
     case .paused: n.icon = "pause.fill"; if line.isEmpty { n.title = "Paused" } else if line.hasPrefix("⏸ ") { n.title = String(line.dropFirst(2)) }
@@ -460,7 +466,6 @@ struct Callout: View {
   var body: some View {
     let ink = Look.ink(scheme == .dark)
     HStack(spacing: 8) {
-      if !note.icon.isEmpty { Symbol(name: note.icon, voice: note.voice) }
       VStack(alignment: .leading, spacing: 4) {
         // Your own words: the end of them is what matters. A message is always shown whole.
         Text(verbatim: note.title).font(.system(size: 13, weight: two ? .semibold : .regular))
@@ -487,7 +492,7 @@ struct Callout: View {
   var width: CGFloat {
     func wide(_ s: String, _ size: CGFloat, _ weight: NSFont.Weight) -> CGFloat { ceil((s as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: weight)]).width) + 1 }
     let words = max(wide(note.title, 13, two ? .semibold : .regular), two ? wide(note.detail, 12, .regular) + (note.voice ? 20 : 0) : 0)
-    return min(Look.longest, max(Look.shortest, words + (note.icon.isEmpty ? 0 : 26) + (act.map { 8 + max(40, wide($0.label, 11, .regular) + 17) } ?? 0) + 22))
+    return min(Look.longest, max(Look.shortest, words + (act.map { 8 + max(40, wide($0.label, 11, .regular) + 17) } ?? 0) + 22))
   }
 }
 
@@ -524,7 +529,7 @@ struct Corner: View {
   }
 
   var button: some View {
-    HandControl(hover: model.over)
+    HandControl(hover: model.over, icon: status.note.icon, voice: status.note.voice || status.mood == .listening)
       #if JITTER
       .background(GeometryReader { g -> Color in Spot.button = g.frame(in: .global); return Color.clear })
       #endif
@@ -538,7 +543,6 @@ struct Corner: View {
   /// "Can I ...?", and the answers to click. Anything else is typed into the field, or said.
   func asking(_ q: Question) -> some View {
     HStack(alignment: .top, spacing: 8) {
-      Symbol(name: "questionmark.circle", voice: false)
       VStack(alignment: .leading, spacing: 7) {
         Text(verbatim: q.text).font(.system(size: 13)).lineLimit(6).truncationMode(.middle).fixedSize(horizontal: false, vertical: true).padding(.top, 1)
         if !q.hint.isEmpty && !model.open {
