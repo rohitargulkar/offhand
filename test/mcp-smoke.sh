@@ -1825,13 +1825,14 @@ function settleChecks() {
   waits('and longer while it is still changing', [[0, shows(A)], [0.3, spins], [3.5, shows(B)]], 'open_url', { url: 'https://example.com' }, 3.5, 4.2);
   waits('if it can\'t look, the fixed time counts', [[0, shows(null)]], 'click', click, 0.6, 1);
   waits('nor without an earlier picture', [[0, shows(B)]], 'click', click, 0.6, 1, function (mac) { mac.inside.lastLook = null; });
-  function live(looks) { return function (mac) { // with the feed of the screen
+  function live(looks, alone) { return function (mac) { // with the feed of the screen; sent along with the step before it, or alone
     function fed(l) { l = l.slice(); l.feed = true; l.at = { x: 5, y: 5 }; return l; }
     function now() { return fed(looks.filter(function (l) { return l[0] <= mac.now; }).pop()[1]); }
-    mac.inside.feed = 'here'; mac.inside.feeding = function () { return true; }; mac.inside.feedLook = now; mac.inside.glance = function () { mac.pass(0.01); return now(); }; mac.inside.lastLook = fed(A);
+    mac.inside.feed = 'here'; mac.inside.feeding = function () { return true; }; mac.inside.feedLook = now; mac.inside.glance = function () { mac.pass(0.01); return now(); }; mac.inside.lastLook = fed(A); if (!alone) mac.inside.sentAt = mac.clock.now();
   }; }
   waits('after several steps, only what the last one changes counts, not what has changed since the last picture', [], 'click', click, 0.6, 1.1, live([[0, B], [0.5, C]]));
   waits('and that is seen as soon as before', [], 'click', click, 0.2, 0.6, live([[0, B], [0.1, C]]));
+  waits('a single step is as quick as before if something has changed since the picture', [], 'click', click, 0.2, 0.6, live([[0, B], [0.5, C]], true));
   tools('waiting: a stop ends it', function (mac) {
     mac.inside.lastLook = A; mac.inside.glance = function () { mac.pass(0.12); return spins(mac.now); }; stopAt(mac, 0.5);
     var r = mac.call('open_url', { url: 'https://example.com' }); mac.want(STOPPED.test(r) && mac.now < 0.8, 'after ' + mac.now.toFixed(2) + ' s: ' + r.slice(0, 60));
