@@ -111,10 +111,10 @@ class Paper : Out {                                         // a file that holds
 
 // ---------------------------------------------------------------- saying it
 static class Voice {
-  class Job { public string id, text, why = ""; public volatile bool over; public readonly BlockingCollection<byte[]> made = new BlockingCollection<byte[]>(2); }
+  class Job { public string id, text, why = ""; public volatile bool over; public ManualResetEvent before; public readonly ManualResetEvent done = new ManualResetEvent(false); public readonly BlockingCollection<byte[]> made = new BlockingCollection<byte[]>(2); }
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
   [DllImport("user32.dll")] static extern bool GetCursorPos(out System.Drawing.Point p);
-  static readonly object maker = new object(), mouth = new object(), line = new object(); static readonly Stream answers = Console.OpenStandardOutput();
+  static readonly object maker = new object(), line = new object(); static ManualResetEvent last = new ManualResetEvent(true); static readonly Stream answers = Console.OpenStandardOutput();
   static volatile Job now; static volatile bool pretended; static string folder; static int pressed; static bool wasCorner;
 
   static void Gone() { Process.GetCurrentProcess().Kill(); }  // at once. Environment.Exit waits up to 5 seconds for the voice of Windows
@@ -136,7 +136,7 @@ static class Voice {
     j.made.CompleteAdding();
   }
   static void Say(Job j) {
-    lock (mouth) {                                          // one after the other: the one before has told that it ended
+    j.before.WaitOne(); {                                   // one after the other, in this order: the one before has told that it ended. A lock would let any of those that wait go first
       Out o = null; bool began = false;
       try {
         pressed = 0; pretended = false; if (folder == null) wasCorner = Corner(); byte[] b; int block = Mouth.Rate / 20 * 2;
@@ -146,7 +146,7 @@ static class Voice {
           for (int i = 0; i < b.Length && !Over(j);) { if (!o.Room()) { o.Wait(); continue; } if (!began) { began = true; Tell("begins\t" + j.id); } int n = Math.Min(block, b.Length - i); o.Write(b, i, n); i += n; }
         }
         while (o != null && !Over(j) && !o.Empty()) o.Wait(); if (o != null && j.over) o.Cut();
-      } catch (Exception e) { Tell("problem\t" + e.Message); } finally { j.over = true; try { if (o != null) o.Dispose(); } catch { } Tell("ends\t" + j.id + "\t" + j.why); }
+      } catch (Exception e) { Tell("problem\t" + e.Message); } finally { j.over = true; try { if (o != null) o.Dispose(); } catch { } Tell("ends\t" + j.id + "\t" + j.why); j.done.Set(); }
     }
   }
   static void Quiet() { var j = now; now = null; if (j != null) j.over = true; }
@@ -159,7 +159,7 @@ static class Voice {
     use(string.Join(" ", rest));
     using (var r = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false))) for (string l; (l = r.ReadLine()) != null;) {
       var p = l.Split(new[] { ' ' }, 3);
-      if (p[0] == "say" && p.Length == 3) { Quiet(); var j = new Job { id = p[1], text = p[2] }; now = j; Begin(delegate { Make(j); }); Begin(delegate { Say(j); }); }
+      if (p[0] == "say" && p.Length == 3) { Quiet(); var j = new Job { id = p[1], text = p[2], before = last }; last = j.done; now = j; Begin(delegate { Make(j); }); Begin(delegate { Say(j); }); }
       else if (p[0] == "quiet") Quiet(); else if (p[0] == "voice") { string name = l.Substring(5).Trim(); Quiet(); use(name); } else if (p[0] == "esc") pretended = true;
     }
     Gone(); return 0;                                       // whoever started it has ended, so it doesn't finish its sentence

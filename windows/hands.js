@@ -53,6 +53,7 @@ diskOpener = function (path) { return ask({ do: 'opens', what: ending(fileName(p
 elements = function (what) {
   if (!CFG.elements) return { error: 'off' };
   if (atClick && what === 'at') return atClick;
+  if (what === 'at' || what === 'press') { var i = what === 'at' ? 2 : 4; makeWay({ x: Number(arguments[i]), y: Number(arguments[i + 1]) }); }   // Offhand's own button may be right there. What counts is what is under it
   return ask({ do: 'names', args: [].slice.call(arguments).map(String) });
 };
 OF_MACOS = /^(program manager|application frame host|windows shell experience host|start|search|windows input experience|text input application|offhand)$/i;
