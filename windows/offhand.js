@@ -132,7 +132,7 @@ function setUp() {
   put('prompt.md', translate(fs.readFileSync(path.join(HERE, '..', 'lib', 'prompt.md'), 'utf8').replace(/\r\n/g, '\n'), 'prompt'));
   const h = pipe.start(helper(STATE)); pipeName = h.name; ask = pipe.connect(pipeName); ask({ do: 'stop_file', path: file('STOP') });
   const f = ask({ do: 'front' }); if (/terminal|powershell|command prompt|visual studio code/i.test(f.app || '')) ownApp = f.pid;
-  process.on('exit', () => { kill(warm); if (now) kill(now.b); try { h.child.kill(); } catch (e) {} try { fs.rmSync(RUN, { recursive: true, force: true }); } catch (e) {} });
+  process.on('exit', () => { if (process.env.OFFHAND_KEEP_LOG) try { fs.appendFileSync(process.env.OFFHAND_KEEP_LOG, get('actions.log')); } catch (e) {} kill(warm); if (now) kill(now.b); try { h.child.kill(); } catch (e) {} try { fs.rmSync(RUN, { recursive: true, force: true }); } catch (e) {} });
 }
 async function main() {
   const words = process.argv.slice(2);

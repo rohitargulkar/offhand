@@ -2,7 +2,7 @@
 
 Tell your computer what to do, and Claude does it with the mouse and the keyboard. This is the Windows version. The Mac version is in the folder above and stays as it is. Both share the part that thinks: `lib/mac-mcp.js` and `lib/prompt.md`.
 
-**Step 1 is built (29 December 2026): typed tasks.** The button, the bubble and the voice aren't there yet.
+**Step 1 is built (29 December 2026): typed tasks.** The button, the bubble and the voice aren't there yet. Tried with the real Claude on the same day: a sum in Calculator 8 s, a search on YouTube 10 s, a new note in Notepad 10 s, a question about the page 3 s.
 
 ## Setting it up
 

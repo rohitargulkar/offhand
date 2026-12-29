@@ -51,6 +51,7 @@ static class Native {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool on);
   [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
@@ -142,6 +143,7 @@ class Win {
   public Dict Say() { return new Dict { { "app", app }, { "pid", pid }, { "title", title }, { "id", h.ToInt64() }, { "at", new[] { at.X, at.Y, at.Width, at.Height } }, { "min", min } }; }
   public static bool Front(IntPtr h) {
     if (Native.IsIconic(h)) Native.ShowWindow(h, 9);
+    var box = Native.GetLastActivePopup(h); if (box != IntPtr.Zero && Native.IsWindowVisible(box)) h = box;   // a question in front of it: the window behind takes no input until that is answered
     for (int i = 0; i < 4; i++) {
       if (Native.GetForegroundWindow() == h) return true;
       uint a, me = Native.GetCurrentThreadId(), other = Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out a);
