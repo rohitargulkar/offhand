@@ -28,6 +28,7 @@ After that, type `offhand` in a new PowerShell window, or open Offhand from the 
 - **While it works,** you can type more: it gets there at once. If you use the mouse, it waits.
 - **It asks** before it buys, deletes, sends or changes a security setting, unless you have asked for exactly that.
 - `/new` starts a new conversation, `/quit` ends.
+- **Alt + the Copilot key** opens Offhand, or stops it while it works. The Copilot key alone stays as it is. Switch it on with `powershell -ExecutionPolicy Bypass -File windows\install.ps1 -Key` (it then starts with Windows), and off with `-NoKey`. While a window of an administrator is in front, Windows doesn't let it see the key.
 
 It never uses an API key, only the official `claude` program with your own plan. Pictures of your screen go to Claude, as on the Mac. The words in a picture are read by Windows itself.
 
@@ -41,6 +42,7 @@ It never uses an API key, only the official `claude` program with your own plan.
 | `words.js` | the instructions and descriptions in the words of Windows: Ctrl for Cmd, File Explorer for Finder |
 | `helper.cs` | mouse, keys, windows, names of buttons, pictures, reading, clipboard. `compile.js` builds it once with the compiler that comes with Windows |
 | `pipe.js` | the connection to the helper |
+| `key.cs` | Alt + the Copilot key |
 
 Measured on an HP OmniBook 5: a look at the screen 35 ms, reading all its words about 120 ms, the names of the buttons in a window 10 to 75 ms.
 

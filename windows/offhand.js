@@ -81,7 +81,7 @@ function run(task) {
   return new Promise(done => {
     let note = ''; if (size > FRESH_ABOVE) { note = freshStart(); kill(warm); warm = null; }
     if (stoppedLast) { note += '(I had stopped you. The stop is over now, and this is my next message.) '; stoppedLast = false; }
-    ['STOP', 'question', 'reply', 'yes', 'asked-done', 'coming', 'hold'].forEach(drop); put('asked', task + '\n');
+    ['STOP', 'question', 'reply', 'yes', 'asked-done', 'coming', 'hold'].forEach(drop); put('asked', task + '\n'); put('busy', process.pid);   // busy: Alt + the Copilot key stops it then, see key.cs
     const b = warm && !warm.gone && warm.session === session ? warm : start(), t0 = Date.now(); if (warm && warm !== b) kill(warm); warm = null;
     let steps = 0, last = '', ended = false, ok = false, written = {}, shownHold = false, asks = 1, answers = 0;
     now = { task, b, say(text) { asks++; fs.appendFileSync(file('asked'), text + '\n'); tell(b, '(I say this while you are working.) ' + text); }, stop(why) { if (!has('STOP')) put('STOP', why); } };
@@ -93,7 +93,7 @@ function run(task) {
     }, 60);
     function coming(name) { put('coming', Object.keys(written).length + ' ' + (String(name || '').replace(/^mcp__mac__/, '') || '-')); }
     function finish(how) {
-      if (ended) return; ended = true; clearInterval(look); const why = get('STOP').trim(); now = null;
+      if (ended) return; ended = true; clearInterval(look); drop('busy'); const why = get('STOP').trim(); now = null;
       if (how === 'stopped') { stoppedLast = true; show(C.red + '\u25A0 Stopped' + (why ? ': ' + short(why, 80) : '') + C.off); kill(b); }
       else if (how === 'error') show(C.red + '\u2716 ' + short(last || b.err || 'Claude\'s program ended without an answer.', 300) + C.off);
       else show(C.green + '\u2705 Done' + C.off + C.dim + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s' + (steps ? ' \u00b7 ' + steps + (steps === 1 ? ' step' : ' steps') : '') + C.off);
@@ -131,7 +131,12 @@ function setUp() {
   for (const d of fs.readdirSync(STATE)) { const m = /^run-(\d+)$/.exec(d); if (m && Number(m[1]) !== process.pid) { let there = true; try { process.kill(Number(m[1]), 0); } catch (e) { there = e.code === 'EPERM'; } if (!there) fs.rmSync(path.join(STATE, d), { recursive: true, force: true }); } }   // left over from a window that was closed
   put('prompt.md', translate(fs.readFileSync(path.join(HERE, '..', 'lib', 'prompt.md'), 'utf8').replace(/\r\n/g, '\n'), 'prompt'));
   const h = pipe.start(helper(STATE)); pipeName = h.name; ask = pipe.connect(pipeName); ask({ do: 'stop_file', path: file('STOP') });
-  const f = ask({ do: 'front' }); if (/terminal|powershell|command prompt|visual studio code/i.test(f.app || '')) ownApp = f.pid;
+  // Which window is this? By its title, because another one may be in front while this one opens.
+  if (tty) { process.title = 'Offhand'; process.stdout.write('\x1b]0;Offhand\x07'); }
+  const TERMINAL = /terminal|powershell|command prompt|visual studio code/i; let own = null;
+  for (let i = 0; tty && !own && i < 25; i++) { own = (ask({ do: 'windows' }).windows || []).find(w => TERMINAL.test(w.app) && /^(Administrator: )?Offhand$/.test(w.title.trim())); if (!own) pipe.sleep(40); }
+  if (!own) { const f = ask({ do: 'front' }); if (TERMINAL.test(f.app || '')) own = f; }
+  if (own) { ownApp = own.pid; put('window', own.id); }
   process.on('exit', () => { if (process.env.OFFHAND_KEEP_LOG) try { fs.appendFileSync(process.env.OFFHAND_KEEP_LOG, get('actions.log')); } catch (e) {} kill(warm); if (now) kill(now.b); try { h.child.kill(); } catch (e) {} try { fs.rmSync(RUN, { recursive: true, force: true }); } catch (e) {} });
 }
 async function main() {
