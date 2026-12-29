@@ -68,6 +68,8 @@ static class Native {
   [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, ref RECT l);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern bool MoveFileEx(string from, string to, int flags);
+  [DllImport("kernel32.dll")] public static extern IntPtr GetCurrentProcess();
+  [DllImport("kernel32.dll")] public static extern bool TerminateProcess(IntPtr p, uint code);
 }
 
 // What is to be shown, as bubble.js says it.
@@ -405,11 +407,12 @@ static class Program {
   [STAThread] static int Main(string[] a) {
     Native.SetProcessDpiAwarenessContext(new IntPtr(-4)); return Go(a);   // real pixels, on every screen. Before anything of WPF is loaded, which would decide otherwise
   }
+  static void End() { Native.TerminateProcess(Native.GetCurrentProcess(), 0); }   // at once. Environment.Exit waits for the window, and the hand stayed on the screen for more than half a second
   [MethodImpl(MethodImplOptions.NoInlining)] static int Go(string[] a) {
     RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly; if (a.Length > 1 && a[0] == "--draw") return Draw(a); if (a.Length < 2) return 2; int pid; if (!int.TryParse(a[1], out pid) || !Directory.Exists(a[0])) return 2;
-    new Thread(delegate() { try { Process.GetProcessById(pid).WaitForExit(); } catch (Exception) { } Environment.Exit(0); }) { IsBackground = true }.Start();   // whatever way the window ends, this ends with it
+    new Thread(delegate() { try { Process.GetProcessById(pid).WaitForExit(); } catch (Exception) { } End(); }) { IsBackground = true }.Start();   // whatever way the window ends, this ends with it
     var k = new Keeper(System.IO.Path.GetFullPath(a[0]), a.Contains("--unseen")); var ui = Dispatcher.CurrentDispatcher;
-    new Thread(delegate() { try { var r = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)); string l; while ((l = r.ReadLine()) != null) { string one = l; ui.BeginInvoke(new Action(delegate { k.Heard(one); })); } } catch (IOException) { } Environment.Exit(0); }) { IsBackground = true }.Start();
+    new Thread(delegate() { try { var r = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)); string l; while ((l = r.ReadLine()) != null) { string one = l; ui.BeginInvoke(new Action(delegate { k.Heard(one); })); } } catch (IOException) { } End(); }) { IsBackground = true }.Start();
     Dispatcher.Run(); return 0;
   }
   // One line of JSON for each state: {name, file, look, open, right, top, over, waits, text}. Each goes into its own file, and all of them onto one board.
