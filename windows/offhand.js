@@ -171,7 +171,7 @@ async function main() {
   async function next() { if (busy) return; busy = true; while (queue.length) { order('working on'); const r = await run(queue.shift()); order('working off'); meant.over(NOT_ME.test(r.last || '') && !r.steps, Date.now()); warm = warm && !warm.gone && warm.session === session ? warm : start(); } busy = false; rl.prompt(); }
   heard = e => {
     const t = Date.now();
-    if (e.on === 'ready') return show(C.dim + '\u{1F3A4} Listening. Just talk. /mic switches the microphone off.' + C.off); if (e.on === 'problem') return show(C.yellow + '\u26A0\uFE0F  ' + short(e.why, 200) + C.off); if (e.on === 'silent') return show(C.yellow + '\u26A0\uFE0F  The microphone gives no sound at all. Is the microphone key switched off?' + C.off);
+    if (e.on === 'ready') return show(C.dim + '\u{1F3A4} Listening. Just talk. /mic switches the microphone off.' + C.off); if (e.on === 'problem') return show(C.yellow + '\u26A0\uFE0F  ' + short(e.why, 200) + C.off); if (e.on === 'silent') return show(C.yellow + '\u26A0\uFE0F  I can\u2019t hear you: the microphone is muted in Windows. Press the key with the microphone on your keyboard.' + C.off); if (e.on === 'sound') return show(C.green + '\u{1F3A4} Now I can hear you.' + C.off);
     if (e.on === 'stop') { if (now) now.stop('you said "stop"'); return; } if (e.on !== 'prompt') return;
     if (now && now.question) { if (meant.answers(e, t)) { show('\u{1F3A4} ' + clean(e.text)); put('reply', e.text); now.question = ''; } else show(C.dim + 'Was that you? Say it again, or type it.' + C.off); return; }
     if (!meant.is(e, t, !!now)) { if (meant.leftOut(e, t)) show(C.dim + '\u201C' + short(e.text, 60) + '\u201D  Was that for me? Say it again.' + C.off); return; }
