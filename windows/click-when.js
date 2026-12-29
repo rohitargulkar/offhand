@@ -1,9 +1,8 @@
 // The instant click, click_when. On the Mac, clickEach() in lib/mac-mcp.js looks each millisecond whether lib/screen has seen the colour. Here the helper waits by itself
 // and answers once, together with what is there at that moment (Spot in helper.cs). All the rest is as in clickEach(): the order, the checks right before each click, and what
 // they say. So what changes there has to change here. server.js puts this text behind hands.js.
-var watching = false, clickNow = TOOLS.filter(function (t) { return t.name === 'click_when'; })[0], runClickNow = clickNow.run;
-clickNow.run = function (a) { watching = !CFG.dryRun; target = String(a.target || ''); try { return runClickNow(a); } finally { watching = false; } };
-feeding = function () { var is = watching; watching = false; return is; }; // the tool asks once whether the screen can be watched. For everything else there is no feed here
+var clickNow = TOOLS.filter(function (t) { return t.name === 'click_when'; })[0], runClickNow = clickNow.run;
+clickNow.run = function (a) { target = String(a.target || ''); return runClickNow(a); };
 quickLook = function (p) { return CFG.elements ? { ask: function (ms) { return ask({ do: 'watch', x: Math.round(p.x), y: Math.round(p.y), colour: '', ms: ms || 250 }).there || { error: 'no answer' }; }, end: function () {} } : null; };
 
 var ENDED = { user: 'the user is using the computer', said: 'the user has just said something, and their words come next', front: 'another app is in front now', dark: 'the screen can\'t be seen just now', gone: 'the watching was ended', stop: 'stop', corner: 'stop' };

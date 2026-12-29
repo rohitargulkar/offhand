@@ -278,7 +278,7 @@ static class Eyes {
 
   static Windows.Media.Ocr.OcrEngine reader; static bool tried;
   // By hand, and not with AsTask() and AsBuffer(): the compiler that comes with Windows can't match those with the parts of Windows itself.
-  static T Wait<T>(Windows.Foundation.IAsyncOperation<T> o) {
+  public static T Wait<T>(Windows.Foundation.IAsyncOperation<T> o) {
     for (int i = 0; o.Status == Windows.Foundation.AsyncStatus.Started; i++) { if (i > 4000) { o.Cancel(); throw new Exception("reading took too long"); } Thread.Sleep(2); }
     if (o.Status != Windows.Foundation.AsyncStatus.Completed) throw new Exception("the words can't be read"); return o.GetResults();
   }
@@ -597,6 +597,7 @@ static class Names {
   static bool Press(string r) { return Regex.IsMatch(r, "^AX(Button|Switch|CheckBox|RadioButton|MenuItem|MenuButton|PopUpButton|Link|Tab|Row)$"); }
   static bool Seen(System.Windows.Rect r) { return !r.IsEmpty && r.Width > 0 && r.Height > 0 && !double.IsInfinity(r.X); }
 
+  static readonly string[] RELOAD = { "Reload", "Refresh", "Stop", "Reload this page", "Refresh this page", "Stop loading this page", "Stop loading" };
   // The window that belongs to this program and is in use, then menus and lists that it has opened.
   static List<IntPtr> Of(int pid) { return Win.List(true).Where(w => w.pid == pid && !w.min).Select(w => w.h).ToList(); }
   static IntPtr Main(int pid) {
@@ -731,7 +732,7 @@ static class Names {
       }
       case "page": {
         var h = Main(pid); var p = h == IntPtr.Zero ? null : Page(h); if (p == null) return Error("no page"); var d = new Dict { { "url", Cut(Value(p), 2000) }, { "title", Name(p) } };
-        try { using (Ask(false).Activate()) { var b = AutomationElement.FromHandle(h).FindFirst(TreeScope.Descendants, new OrCondition(new PropertyCondition(AutomationElement.NameProperty, "Reload"), new PropertyCondition(AutomationElement.NameProperty, "Refresh"), new PropertyCondition(AutomationElement.NameProperty, "Stop"))); if (b != null) d["loaded"] = Name(b) != "Stop"; } } catch { }
+        try { using (Ask(false).Activate()) { var b = AutomationElement.FromHandle(h).FindFirst(TreeScope.Descendants, new AndCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button), new OrCondition(RELOAD.Select(n => (Condition)new PropertyCondition(AutomationElement.NameProperty, n)).ToArray()))); if (b != null) d["loaded"] = !Name(b).StartsWith("Stop"); } } catch { }
         return d;
       }
       case "text": return Text(pid, a.Length > 2 ? a[2] : "all", a.Length > 3 && a[3] == "end", a.Length > 4 ? int.Parse(a[4]) : 10000, Which(pid, a, 5));
@@ -779,17 +780,27 @@ static class Names {
 // ---------------------------------------------------------------- opening things
 
 static class Opener {
-  static List<string[]> start; static DateTime at;    // the names in the Start menu, and what Windows calls them: programs and Store apps alike
-  static List<string[]> Start() {
-    if (start != null && (DateTime.Now - at).TotalMinutes < 10) return start; var l = new List<string[]>();
-    var t = new Thread(delegate() { try { dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")); foreach (dynamic i in shell.NameSpace("shell:AppsFolder").Items()) l.Add(new[] { (string)i.Name, (string)i.Path }); } catch { } });
-    t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join(8000); at = DateTime.Now; return start = l;
+  // The names in the Start menu, and what Windows calls them: programs and Store apps alike. Reading them takes 1 to 5 seconds. So it is done once in advance, and after
+  // 10 minutes again, both in the background. Only for a name that isn't in the old list, a new one is waited for.
+  static volatile List<string[]> start; static DateTime at; static Thread reading; static readonly object one = new object();
+  public static void Read() {
+    lock (one) { if (reading != null) return; reading = new Thread(delegate() {
+      var l = new List<string[]>(); try { dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")); foreach (dynamic i in shell.NameSpace("shell:AppsFolder").Items()) l.Add(new[] { (string)i.Name, (string)i.Path }); } catch { }
+      lock (one) { if (l.Count > 0 || start == null) start = l; at = DateTime.Now; reading = null; }
+    }) { IsBackground = true }; reading.SetApartmentState(ApartmentState.STA); reading.Start(); }
   }
+  static List<string[]> Start(bool fresh = false) { if (fresh || start == null) { Read(); var t = reading; if (t != null) t.Join(8000); } else if ((DateTime.Now - at).TotalMinutes >= 10) Read(); return start ?? new List<string[]>(); }
   static string Plain(string s) { return Regex.Replace((s ?? "").ToLowerInvariant(), @"[^\p{L}\p{N}+#]+", " ").Trim(); }
   static bool Within(string a, string b) { return b != "" && (" " + a + " ").Contains(" " + b + " "); }
   static readonly Dictionary<string, string> ALSO = new Dictionary<string, string> { { "explorer", "file explorer" }, { "files", "file explorer" }, { "finder", "file explorer" }, { "terminal", "terminal" }, { "chrome", "google chrome" }, { "edge", "microsoft edge" }, { "system settings", "settings" }, { "vs code", "visual studio code" }, { "cmd", "command prompt" }, { "powershell", "windows powershell" } };
-  public static string[] Find(string name) {
-    string w = Plain(name), other; if (ALSO.TryGetValue(w, out other)) w = other; var all = Start().Where(i => !Regex.IsMatch(i[0], @"\b(uninstall|readme|help|website|documentation)\b", RegexOptions.IgnoreCase)).ToList();
+  public static string[] Find(string name) { return Find(name, false) ?? ((DateTime.Now - at).TotalSeconds > 20 ? Find(name, true) : null); }   // not there: perhaps it has just been installed
+  // The one app with exactly this name, or with "Google" or "Microsoft" before it. Nothing if that isn't certain: then Claude has to find out what is meant
+  public static string Exactly(string name) {
+    string w = Plain(name), other; if (w == "") return ""; if (ALSO.TryGetValue(w, out other)) w = other; var all = Start().Select(i => i[0]).Where(n => Plain(n) == w).Distinct().ToList(); if (all.Count == 0) all = Start().Select(i => i[0]).Where(n => Plain(n) == "google " + w || Plain(n) == "microsoft " + w).Distinct().ToList();
+    if (all.Count > 0) return all.Count == 1 ? all[0] : ""; var run = Win.List(false).Where(k => Plain(k.app) == w && Win.Class(k.h) != "Progman").Select(k => k.app).Distinct().ToList(); return run.Count == 1 ? run[0] : "";
+  }
+  static string[] Find(string name, bool fresh) {
+    string w = Plain(name), other; if (ALSO.TryGetValue(w, out other)) w = other; var all = Start(fresh).Where(i => !Regex.IsMatch(i[0], @"\b(uninstall|readme|help|website|documentation)\b", RegexOptions.IgnoreCase)).ToList();
     return all.FirstOrDefault(i => Plain(i[0]) == w) ?? all.Where(i => Within(Plain(i[0]), w)).OrderBy(i => i[0].Length).FirstOrDefault() ?? all.Where(i => Within(w, Plain(i[0]))).OrderByDescending(i => i[0].Length).FirstOrDefault();
   }
   public static Win Running(string name) {
@@ -805,6 +816,37 @@ static class Opener {
   public static Dict Open(string what) { using (Process.Start(new ProcessStartInfo(what) { UseShellExecute = true })) { } return new Dict { { "done", true } }; }
   [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] static extern int AssocQueryString(int flags, int str, string assoc, string extra, StringBuilder o, ref int n);
   public static string For(string assoc) { var s = new StringBuilder(400); int n = 400; string exe = AssocQueryString(0, 2, assoc, null, s, ref n) == 0 ? Path.GetFileNameWithoutExtension(s.ToString()) : ""; n = 400; s = new StringBuilder(400); if (exe == "msedge") return "Microsoft Edge"; if (exe == "chrome") return "Google Chrome"; return AssocQueryString(0, 4, assoc, null, s, ref n) == 0 ? s.ToString() : exe; }
+}
+
+// ---------------------------------------------------------------- what the computer does or knows by itself, for instant.js
+
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class AudioDevices { }
+[ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IAudioDevices { void A(); [PreserveSig] int Default(int flow, int role, out IAudioDevice d); }
+[ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IAudioDevice { [PreserveSig] int Activate(ref Guid id, int context, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+[ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IAudioVolume { void A(); void B(); void C(); void D(); [PreserveSig] int Set(float v, ref Guid by); void F(); [PreserveSig] int Get(out float v); void H(); void I(); void J(); void K(); [PreserveSig] int SetMute(int on, ref Guid by); [PreserveSig] int GetMute(out int on); }
+
+static class Own {
+  public static Dict Volume(string how, int by) {        // "+", "-", "=", "mute", "unmute", or "" for how it is
+    IAudioDevice d; object o; var id = typeof(IAudioVolume).GUID; if (((IAudioDevices)new AudioDevices()).Default(0, 1, out d) != 0 || d.Activate(ref id, 23, IntPtr.Zero, out o) != 0) return Names.Error("There are no loudspeakers."); var v = (IAudioVolume)o; var me = Guid.Empty; float now; int off; v.Get(out now); int n = (int)Math.Round(now * 100);
+    if (how == "mute" || how == "unmute") v.SetMute(how == "mute" ? 1 : 0, ref me); else if (how != "") { n = Math.Max(0, Math.Min(100, how == "+" ? n + by : how == "-" ? n - by : by)); v.Set(n / 100f, ref me); if (how != "-" && n > 0) v.SetMute(0, ref me); }
+    v.Get(out now); v.GetMute(out off); return new Dict { { "level", (int)Math.Round(now * 100) }, { "muted", off != 0 } };
+  }
+  public static Dict Media(string what) {               // whatever is playing just now, in any app. If nothing is, or it already does that, Claude has to look what is meant
+    var s = Eyes.Wait(Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync()).GetCurrentSession(); if (s == null) return Names.Error("nothing is playing"); bool on = s.GetPlaybackInfo().PlaybackStatus == Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+    if (what == "pause" ? !on : what == "play" ? on : false) return Names.Error("it already does that"); bool done = Eyes.Wait(what == "pause" ? s.TryPauseAsync() : what == "play" ? s.TryPlayAsync() : what == "next" ? s.TrySkipNextAsync() : s.TrySkipPreviousAsync()); return done ? new Dict { { "done", true } } : Names.Error("the app didn't do it");
+  }
+  public static Dict Fact(string about) {
+    string said = "";
+    if (about == "battery") {
+      var p = System.Windows.Forms.SystemInformation.PowerStatus; int n = (int)Math.Round(p.BatteryLifePercent * 100); if ((p.BatteryChargeStatus & System.Windows.Forms.BatteryChargeStatus.NoSystemBattery) != 0 || n > 100) return Names.Error("no battery"); bool plugged = p.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Online; int left = p.BatteryLifeRemaining / 60;
+      said = "Your battery is at " + n + " percent" + (plugged ? (p.BatteryChargeStatus & System.Windows.Forms.BatteryChargeStatus.Charging) != 0 ? ", and it is charging" : ", plugged in" : left >= 60 ? ". That is enough for about " + left / 60 + (left / 60 == 1 ? " hour" : " hours") : left > 0 ? ". That is enough for about " + left + " minutes" : "");
+    } else if (about == "storage") { var d = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)); said = "You have " + d.AvailableFreeSpace / 1073741824 + " of " + d.TotalSize / 1073741824 + " gigabytes free"; }   // as File Explorer counts them
+    else if (about == "wifi") {
+      var w = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Where(i => i.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211 && !Regex.IsMatch(i.Description, "Virtual|Direct")).ToList(); bool on = w.Any(i => i.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up), net = false; try { dynamic m = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("DCB00C01-570F-4A9B-8D69-199FDBA5723B"))); net = m.IsConnectedToInternet; } catch { return Names.Error("unknown"); }
+      said = on ? net ? "Wi-Fi is on, and you are online" : "You are connected to Wi-Fi, but there is no internet" : net ? "You aren't connected to Wi-Fi, but you are online another way" : "You aren't connected to Wi-Fi, and there is no internet";
+    }
+    return said == "" ? Names.Error("unknown") : new Dict { { "said", said } };
+  }
 }
 
 // ---------------------------------------------------------------- the pipe
@@ -839,6 +881,10 @@ static class Program {
       case "back": return new Dict { { "said", Lender.Back(I(q, "wait")) } };
       case "open_app": return Opener.App(S(q, "name"), !B(q, "behind"));
       case "find_app": { var f = Opener.Find(S(q, "name")); var r = Opener.Running(S(q, "name")); return new Dict { { "installed", f != null || r != null }, { "running", r != null } }; }
+      case "which_app": return new Dict { { "app", Opener.Exactly(S(q, "name")) } };
+      case "volume": return Own.Volume(S(q, "how"), I(q, "by"));
+      case "media": return Own.Media(S(q, "what"));
+      case "fact": return Own.Fact(S(q, "about"));
       case "open": return Opener.Open(S(q, "what"));
       case "opens": return new Dict { { "app", Opener.For(S(q, "what")) } };
       case "folder": return new Dict { { "path", Folder(S(q, "name")) } };
@@ -857,6 +903,7 @@ static class Program {
     if (a.Length > 1) { int pid = int.Parse(a[1]); new Thread(delegate() { try { Process.GetProcessById(pid).WaitForExit(); } catch { } Environment.Exit(0); }) { IsBackground = true }.Start(); }
     Lender.Start(); new Thread(Esc.Watch) { IsBackground = true }.Start();
     var only = new PipeSecurity(); only.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User, PipeAccessRights.FullControl, AccessControlType.Allow));
+    Opener.Read();
     for (int i = 0; i < 4; i++) { var t = new Thread(delegate() { Serve(a[0], only); }); t.IsBackground = i > 0; t.Start(); }   // the launcher and the tools may ask at the same time
   }
   public static readonly object turn = new object();

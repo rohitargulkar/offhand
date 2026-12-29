@@ -11,7 +11,7 @@ const { translate, toTheAI } = require('./words.js');
 function bridge(env) {
   const nil = { isNil: () => true, js: undefined }, words = s => ({ js: String(s), isNil: () => false, toString: () => String(s) });
   const there = {
-    NSUTF8StringEncoding: 4, NSTemporaryDirectory: () => words(require('os').tmpdir().replace(/\\/g, '/')),
+    NSUTF8StringEncoding: 4, getppid: () => process.ppid, NSTemporaryDirectory: () => words(require('os').tmpdir().replace(/\\/g, '/')),
     NSFileManager: { defaultManager: { fileExistsAtPath: p => fs.existsSync(p.js) } }, NSFileHandle: { fileHandleWithStandardOutput: {} },
     NSProcessInfo: { processInfo: { environment: { objectForKey: k => { const v = env[k.js || k]; return v === undefined ? nil : words(v); } } } }
   };

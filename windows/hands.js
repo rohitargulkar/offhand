@@ -60,15 +60,29 @@ OF_MACOS = /^(program manager|application frame host|windows shell experience ho
 TERMINAL = new RegExp(TERMINAL.source.replace(/\)\$$/, '|windows terminal|windows powershell|powershell|command prompt|git bash|mintty|openssh.*|registry editor|regedit)$'), 'i');
 
 // ---------------------------------------------------------------- seeing. A look takes 35 ms here, so nothing has to run in advance
-feeding = function () { return false; };
+// So the rules for the feed of the screen on the Mac count here, too: after a click, 0.2 seconds in which nothing moves are enough (settle() in lib/mac-mcp.js).
+feed = 'windows';
+feeding = function () { return !bg && !CFG.fakeScreen && !CFG.dryRun && !CFG.instant; };
+feedPicture = function () { return null; };
+feedLook = function () { return glance(true); };
 shoot = function () {};
 glance = function (withPointer, keep) {
   if (keep) forget();
   var r = ask({ do: 'look', pointer: !!withPointer }); if (r.error) return null;
   if (keep) kept = { file: r.id, look: r.look, at: Date.now() };
+  r.look.feed = true;
   return r.look;
 };
 plainLook = function () { return glance(false); };
+// A page that has just been opened: is it there? If the browser doesn't say whether it is still loading, it counts as there if its address is the right one, it has a title of its own,
+// and isn't empty. Before (until 29 December 2026), it was never found to be there, and each page took the full 2 seconds.
+function empty(look) { if (!look) return true; var n = {}, most = 0; look.forEach(function (v) { var k = Math.round(v / 3); n[k] = (n[k] || 0) + 1; if (n[k] > most) most = n[k]; }); return most > look.length * 0.93; }
+pageReady = function (url, was) {
+  var p = pageNow();
+  if (!p.url || p.loaded === false || sameAddress(p.url, was) || (was ? hostOf(p) !== hostOf({ url: url }) : !sameAddress(p.url, url))) return false;
+  if (p.loaded === true) return true;
+  var t = plain(p.title); return !!t && !/^(new tab|untitled|loading)\b/.test(t) && !sameAddress(t, p.url) && t !== hostOf(p) && !empty(kept && kept.look);
+};
 lookAt = function (file) { try { return JSON.parse(readText(file)); } catch (e) { return null; } }; // the launcher leaves the look of the picture that came with the task
 capture = function (region, outW, outH) {
   if (region) return said({ do: 'picture', region: [region.x, region.y, region.w, region.h].map(Math.round), w: outW, h: outH }).data;
@@ -163,7 +177,7 @@ dialog = function (question, always, careful, own) {
   if (CFG.askHere && !CFG.instant) return askHere(question, always || '', careful, own);
   log('ANSWER No, because nobody can be asked here'); return { buttonReturned: 'No', textReturned: '', gaveUp: false };
 };
-untilSure = function () { return null; };
+var untilCertain = untilSure; untilSure = function (name) { return CFG.instant ? null : untilCertain(name); };   // what needs no Claude has been said completely
 bgNote = function () { return ''; };
 
 // ---------------------------------------------------------------- files. "Documents/Letter.pdf" is what the AI says; OneDrive may keep that folder somewhere else
