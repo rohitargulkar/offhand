@@ -13,11 +13,12 @@ const w = spawn(path.join(D, 'window.exe'), [D + '/log'], { stdio: 'ignore' }); 
 const log = () => { try { return fs.readFileSync(D + '/log', 'utf8'); } catch (e) { return ''; } }, state = () => { pipe.sleep(250); try { return fs.readFileSync(D + '/log.state', 'utf8').split('\n'); } catch (e) { return []; } };
 for (let i = 0; !/ready/.test(log()) && i < 100; i++) pipe.sleep(50);
 const inside = load(ask, { HOME: os.homedir().replace(/\\/g, '/'), OFFHAND_ELEMENTS: 'windows', OFFHAND_STOP_FILE: run + '/STOP', OFFHAND_LOG: run + '/log', OFFHAND_ASKED_FILE: run + '/asked', OFFHAND_STATE: D, OFFHAND_NO_VOICE: '1', OFFHAND_LOOK_FIRST: '1', OFFHAND_TIMES: D + '/times' });
-const call = (name, args) => { const r = inside.callTool({ name, arguments: args || {} }); return (r.isError ? 'ERROR ' : '') + r.content[0].text; };
+// Whoever is back at the computer has another window in front. Then the rest must not be typed in there: on 29 December 2026 it was.
+let ready = false; const call = (name, args) => { if (ready && ask({ do: 'front' }).pid !== w.pid) throw new Error('SOMEBODY'); const r = inside.callTool({ name, arguments: args || {} }); return (r.isError ? 'ERROR ' : '') + r.content[0].text; };
 try {
   ask({ do: 'open_app', name: 'Offhand practice window' }); const pid = w.pid; ask({ do: 'names', args: ['front', String(pid)] }); pipe.sleep(200);
   check('the window is in front', ask({ do: 'front' }).pid === pid, JSON.stringify(ask({ do: 'front' })).slice(0, 200));
-  let r = call('screenshot'); check('it sees the screen', /1280x800/.test(r), r);
+  ready = true; let r = call('screenshot'); check('it sees the screen', /1280x800/.test(r), r);
   r = call('list_elements'); check('it knows the names in the window', ['Your name', 'Count', 'Remember me', 'Letter', 'Show more'].every(n => r.includes(n)), r); check('and that one of them is a password field', /Password" \(password\)/.test(r), r);
   r = call('click_element', { name: 'Count' }); check('a click by name', /^Done/.test(r) && /count 1/.test(log()), r + log());
   const at = state()[4].split(',').map(Number); r = call('click', { x: at[0] * 1280 / 1920, y: at[1] * 800 / 1200, target: 'grey pad' });
@@ -36,7 +37,7 @@ try {
   t = Date.now(); for (let i = 0; i < 3; i++) call('click_element', { name: 'Count' }); check('three clicks by name, with a look after each: ' + Math.round((Date.now() - t) / 3) + ' ms each', /count 4/.test(log()));
   // the stop: Esc, really held down, by the helper itself
   setTimeout(() => {}, 0); ask({ do: 'key', vk: 27, down: true }); pipe.sleep(900); ask({ do: 'key', vk: 27, down: false }); r = call('click_element', { name: 'Count' }); check('holding Esc stops everything', /EMERGENCY STOP \(Esc held down\)/.test(r) && !/count 5/.test(log()), r);
-} catch (e) { check('no error', false, e.stack); }
+} catch (e) { if (e.message === 'SOMEBODY') { bad++; console.log('ENDED: another window is in front, so somebody is back at the computer. Nothing more is clicked or typed.'); } else check('no error', false, e.stack); }
 try { fs.unlinkSync(run + '/STOP'); } catch (e) {} w.kill(); if (before.id) { ask({ do: 'names', args: ['front', String(before.pid)] }); }
 const yours = (() => { try { return (fs.readFileSync(run + '/log', 'utf8').match(/HOLD the user is using/g) || []).length; } catch (e) { return 0; } })(); if (yours) console.log('Somebody used the mouse or the keyboard ' + yours + ' times meanwhile, so a failure may not mean anything.');
 const times = (() => { try { return fs.readFileSync(D + '/times', 'utf8').trim().split('\n').map(l => l.split(' ')); } catch (e) { return []; } })(), mid = (k, n) => { const v = times.filter(t => t[1] === k).map(t => Number(t[n])).sort((a, b) => a - b); return v[v.length >> 1]; };
