@@ -21,7 +21,7 @@ if ((Test-Path $cmd) -and -not (Select-String -Path $cmd -Pattern 'offhand.js' -
 [IO.File]::WriteAllText($cmd, "@echo off`r`nchcp 65001 >nul`r`n`"$node`" `"$js`" %*`r`n")
 $s = (New-Object -ComObject WScript.Shell).CreateShortcut($link); $s.TargetPath = $env:ComSpec; $s.Arguments = "/k `"$cmd`""; $s.WorkingDirectory = $env:USERPROFILE; $s.Description = 'Tell this computer what to do'; $s.Save()
 "Ready. Type  offhand  in a new PowerShell window, or open Offhand from the Start menu."
-& $node (Join-Path $PSScriptRoot 'compile.js') | Out-Null
+& $node (Join-Path $PSScriptRoot 'compile.js') | Out-Null; & $node (Join-Path $PSScriptRoot 'compile.js') --voice | Out-Null
 if ($Key) {
   $built = & $node (Join-Path $PSScriptRoot 'compile.js') --key; if (-not (Test-Path $built)) { 'The key program could not be built.'; exit 1 }
   Stop-Key; Copy-Item $built $keyExe -Force

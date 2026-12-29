@@ -28,8 +28,11 @@ After that, type `offhand` in a new PowerShell window, or open Offhand from the 
 - **While it works,** you can type more: it gets there at once. If you use the mouse, it waits.
 - **It asks** before it buys, deletes, sends or changes a security setting, unless you have asked for exactly that.
 - **Talk:** it listens from the start, as soon as the speech model is there. `/mic` switches the microphone off and on, "stop listening" switches it off, and "stop" ends a task. What you say is turned into words on this computer, and no sound is kept. `Scroll down`, `louder`, `next song` and the like need no Claude.
+- **It talks back.** What you have spoken is answered aloud, in one or two sentences, and so are its questions. What you type is only answered in writing. "Stop", "quiet" or Esc silences it, and so does "Offhand, ...": it is quiet at once, and does what you say then. "Stop talking to me", "be quiet" while it says nothing, or `/speak off`: it only shows its answers. "Talk to me" or `/speak on` brings the voice back. Ask it to read something out, and it does, up to 8,000 characters. It never says passwords, codes, paths, links or program code aloud.
 - `/new` starts a new conversation, `/quit` ends.
 - **Alt + the Copilot key** opens Offhand, or stops it while it works. The Copilot key alone stays as it is. Switch it on with `powershell -ExecutionPolicy Bypass -File windows\install.ps1 -Key` (it then starts with Windows), and off with `-NoKey`. While a window of an administrator is in front, Windows doesn't let it see the key.
+
+**Another voice.** It speaks with the voices of Windows, on this computer and free, and takes the one that is chosen in Settings, Time & language, Speech, under "Choose a voice". `/speak Zira` takes another one that is there, `/speak on` the usual one again. For more of them, click "Add voices" on that page: the English ones of other countries are small downloads, and then `/speak` with their name works. The much better "natural" voices (Settings, Accessibility, Narrator) are kept for Narrator, as far as we know. Should Windows ever give them to other programs, Offhand takes one by itself.
 
 It never uses an API key, only the official `claude` program with your own plan. Pictures of your screen go to Claude, as on the Mac. The words in a picture are read by Windows itself.
 
@@ -45,9 +48,12 @@ It never uses an API key, only the official `claude` program with your own plan.
 | `pipe.js` | the connection to the helper |
 | `key.cs` | Alt + the Copilot key |
 | `ears.js`, `mic.cs` | listening: pauses, "stop", short commands. The model is Parakeet Unified in `.offhand\speech` |
+| `voice.js`, `voice.cs` | its own voice. `voice.js` decides what is said and when it is quiet, and sorts out what the microphone hears meanwhile; `voice.cs` makes the sound |
 | `meant.js` | was that for Offhand? With the rules of `../lib/listen.js` |
 
-Measured on an HP OmniBook 5: a look at the screen 35 ms, reading all its words about 120 ms, the names of the buttons in a window 10 to 75 ms.
+Measured on an HP OmniBook 5: a look at the screen 35 ms, reading all its words about 120 ms, the names of the buttons in a window 10 to 75 ms. From the answer to the first sample of its voice 10 to 30 ms (the loudspeakers come on top), from "be quiet" to silence under 20 ms in the program, and under 90 ms from what you type.
+
+**It must not hear itself.** The ears are told before the first sound (`speaking on`), and again 0.3 seconds after the last one (`speaking off`, which forgets what was heard meanwhile). In between, only "stop", "quiet" and a sentence with its name count, and not if it says those words itself. Anything else that you say then makes it quiet, but isn't done: it asks you to say it again. A "yes" while it speaks approves nothing. There is no echo cancelling as on the Mac, so without headphones it hears you better when its voice isn't loud.
 
 ## Tests
 
@@ -56,13 +62,15 @@ Measured on an HP OmniBook 5: a look at the screen 35 ms, reading all its words 
 | `node windows/brain-test.js` | the 489 checks of the thinking part, on a pretend computer |
 | `node windows/test/rules-test.js` | the rules of Windows, on a pretend computer |
 | `node windows/test/launcher-test.js` | the window, with a stand-in for Claude |
+| `node windows/test/voice-test.js` | its voice, into files. Nothing is heard. About 1 minute |
 | `node windows/test/ears-test.js` | the ears, with a computer voice from files. The microphone stays off |
+| `node windows/test/voice-live-test.js` | **uses the loudspeakers and the microphone** for about 1½ minutes, with you: does it hear itself, and do "stop" and "Offhand" get through? |
 | `node windows/test/real-test.js` | **moves the real mouse** for about 25 seconds, in a window made for it |
 | `node windows/test/apps-test.js` | **uses the real mouse and keyboard** for about 30 seconds, in Calculator, Notepad and a browser |
 
 ## Not there yet
 
-The button and the bubble, Offhand's own voice, an installer for the speech model, `menu`, `click_when`, `keep_watch`, `read_aloud`, showing where something is, working in the background, other models, memory and setups.
+The button and the bubble, an installer for the speech model, `menu`, `click_when`, `keep_watch`, showing where something is, working in the background, other models, memory and setups. Its voice also speaks over a film (on the Mac, it doesn't), and there is no soft sound yet that says "I have heard you".
 
 # The plan it was built from
 ## What stays, and what is new
@@ -79,7 +87,7 @@ The button and the bubble, Offhand's own voice, an installer for the speech mode
 | Eyes | `screencapture`, `lib/screen.swift` | Desktop Duplication or `Windows.Graphics.Capture` |
 | Words in a picture | Vision | `Windows.Media.Ocr`, or Tesseract |
 | Ears | `lib/ears.swift` (Apple's recogniser) | a recogniser that runs on the computer itself, see step 3 |
-| Voice | `lib/voice.swift` | the voices of Windows |
+| Voice | `lib/voice.swift` | the voices of Windows (`Windows.Media.SpeechSynthesis`), the older ones only if there are no others |
 | Button and bubble | `lib/button.swift` (SwiftUI) | WPF. The look is in `docs/interface.md`, the mark in `docs/hand.svg` |
 | The window you type into | `offhand` and `lib/*.zsh`, about 3,000 lines | **written anew** in Node, only what is needed. There is no zsh |
 
@@ -92,7 +100,7 @@ Each step has to work before the next one starts.
 1. **Typed tasks (done).** `offhand` in a terminal: type a task, and Claude looks, clicks by name, types, presses keys, opens apps and pages, scrolls. Esc held down, the mouse in the top-left corner, and Ctrl+C stop everything. Questions are asked in the terminal. Done when these work five times in a row: "open Notepad and write hello", "open YouTube and search for otters", "what does this page say?", "delete this file" (one that was made for it).
 2. **The button and the bubble.** Same states as on the Mac, questions with answers to click, a field to type into.
 3. **Hands-free.** Listening, "stop" at any time, instant commands such as "scroll down", and the voice.
-4. **The rest**, only if it is missed: "tell me when ...", setups, read aloud, restart after an update.
+4. **The rest**, only if it is missed: "tell me when ...", setups, restart after an update.
 
 ## Known traps
 

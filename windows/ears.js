@@ -2,12 +2,14 @@
 //   node ears.js              hears the microphone (windows/mic.cs) until its input closes
 //   node ears.js FILE.wav     hears a file instead, for tests
 // It writes one line of JSON for each thing: {on: "ready"}, "words" (so far), "early" (you pause, so this may have been all), "prompt", "stop", "dropped", "problem". Each has
-// `bars` (how loud, 0 to 15) and `named` (it began with "Offhand"). It takes lines, too: "working on|off", "speaking on|off" (Offhand's own voice), "mute on|off", "pause 1.5".
+// `bars` (how loud, 0 to 15) and `named` (it began with "Offhand"). It takes lines, too: "working on|off", "speaking on|off|cut" (Offhand's own voice), "mute on|off", "pause 1.5".
+// While Offhand speaks, the microphone hears that, too. Then only the last seconds are looked at, more often, and each event says "over": windows/voice.js finds out whether it was you.
+// "speaking off" forgets what was heard meanwhile. "speaking cut" keeps it, because it was cut short for you, and you are still talking.
 // The numbers are those of lib/ears.swift on the Mac, where they were tried out for days.
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path'), { spawn } = require('child_process');
 const SPEECH = process.env.OFFHAND_SPEECH || path.join(process.env.OFFHAND_STATE || path.join(os.homedir(), '.offhand'), 'speech'), RATE = 16000, WINDOW = 512;
-const LOOK_BACK = 0.6, WORD_GAP = 0.16, WHOLE_GAP = 0.4, PHRASE_GAP = 0.7, UNFINISHED = 1.5, LONGEST = 60;
+const LOOK_BACK = 0.6, WORD_GAP = 0.16, WHOLE_GAP = 0.4, PHRASE_GAP = 0.7, UNFINISHED = 1.5, LONGEST = 60, OVER = 2.5;
 
 // ---- what the words mean for the ears
 const NAME = '(?:off?[ -]?hands?|offand|off[ -]?end)', name = new RegExp('^(?:(?:hey|hi|hello|okay|ok|yo|so|and|oh|er|h?[ue]?m+|uh)[\\s,.!]+)*(?:pay )?' + NAME + '\\b[\\s,.;:!?-]*', 'i');
@@ -18,29 +20,30 @@ const NOTHING = /^[\s.,!?-]*$|^(?:um+|uh+|hmm+|mm+|yeah|mhm|okay|ok|oh|huh)[\s.,
 
 class Ears {
   // hear(samples) -> text; voiced(samples of WINDOW) -> is that a voice?; send(event); all times are in seconds of sound
-  constructor(o) { Object.assign(this, o); this.pause = o.pause || 1.5; this.at = 0; this.past = []; this.rest = new Float32Array(0); this.working = this.speaking = this.muted = false; this.reset(); }
-  reset() { this.parts = []; this.from = -1; this.last = -1; this.asked = -1; this.text = ''; this.early = ''; this.stopped = false; this.peeked = false; this.power = []; }
-  order(line) { const [k, v] = line.trim().split(/\s+/); if (k === 'pause') this.pause = Math.max(0.5, Math.min(5, Number(v) || 1.5)); else if (['working', 'speaking', 'mute'].includes(k)) { this[k === 'mute' ? 'muted' : k] = v === 'on'; if (k === 'mute' && v === 'on') this.reset(); } }
+  constructor(o) { Object.assign(this, o); this.pause = o.pause || 1.5; this.at = 0; this.past = []; this.rest = new Float32Array(0); this.working = this.speaking = this.muted = false; this.took = 0; this.reset(); }
+  reset() { this.parts = []; this.from = -1; this.last = -1; this.asked = -1; this.text = ''; this.early = ''; this.stopped = false; this.peeked = false; this.power = []; this.over = this.speaking; }
+  order(line) { const [k, v] = line.trim().split(/\s+/); if (k === 'pause') this.pause = Math.max(0.5, Math.min(5, Number(v) || 1.5)); else if (k === 'speaking') { const was = this.speaking; this.speaking = v === 'on'; if (v === 'on') this.over = true; else if (was && v === 'off' && this.at - this.last > 0.12) { this.reset(); this.past = []; } } else if (['working', 'mute'].includes(k)) { this[k === 'mute' ? 'muted' : k] = v === 'on'; if (k === 'mute' && v === 'on') this.reset(); } }
   feed(more) { const all = new Float32Array(this.rest.length + more.length); all.set(this.rest); all.set(more, this.rest.length); let i = 0; for (; i + WINDOW <= all.length; i += WINDOW) this.window(all.slice(i, i + WINDOW)); this.rest = all.slice(i); }
   window(w) {
     this.at += WINDOW / RATE; this.past.push(w); if (this.past.length > LOOK_BACK * RATE / WINDOW) this.past.shift(); if (this.muted) return;
     const voice = this.voiced(w); let s = 0; for (const x of w) s += x * x; const db = 10 * Math.log10(s / WINDOW + 1e-10);
     if (voice) { if (this.from < 0) { this.reset(); this.from = this.at; this.parts = this.past.slice(0, -1); } this.last = this.at; this.power.push(db); }
     if (this.from < 0) return; this.parts.push(w); const quiet = this.at - this.last, long = this.at - this.from;
+    if (this.speaking && long > OVER + 0.7) { const n = Math.round(OVER * RATE / WINDOW); this.parts = this.parts.slice(-n); this.power = this.power.slice(-n); this.from = this.at - OVER; }
     if (long > LONGEST) { const p = this.parts.length; this.send({ on: 'dropped', why: 'someone talked for a minute without a pause' }); this.reset(); return void p; }
-    if (voice) { this.peeked = false; if (this.at - Math.max(this.asked, this.from) >= 0.5 && long > 0.45) this.listen('words'); return; }
-    if ((this.working || this.speaking) && quiet >= WORD_GAP && !this.peeked && this.last - this.from < 3) { this.peeked = true; if (STOP.test(this.plain(this.listen('')))) return this.stop(); }
+    if (voice) { this.peeked = false; if (this.at - Math.max(this.asked, this.from) >= (this.speaking ? Math.max(0.25, 2 * this.took) : 0.5) && long > 0.45) this.listen('words'); return; }
+    if ((this.working || this.speaking) && quiet >= WORD_GAP && !this.peeked && this.last - this.from < 3) { this.peeked = true; if (STOP.test(this.plain(this.listen(this.speaking ? 'words' : '')))) return this.stop(); }
     if (!this.working && !this.speaking && quiet >= WHOLE_GAP && !this.peeked && this.last - this.from < 2.2) { this.peeked = true; if (WHOLE.test(this.plain(this.listen('')))) return this.end(); }
     if (quiet >= PHRASE_GAP && !this.early) { this.early = this.listen('') || ' '; if (STOP.test(this.plain(this.early)) && (this.working || this.speaking)) return this.stop(); if (this.early.trim() && !NOTHING.test(this.early)) this.send(this.say('early', this.early)); }
     if (quiet >= this.pause + (OPEN_END.test(this.text.replace(/[.!?]\s*$/, '')) ? UNFINISHED : 0)) this.end();
   }
   sound() { const a = new Float32Array(this.parts.length * WINDOW); this.parts.forEach((p, i) => a.set(p, i * WINDOW)); return a; }
-  listen(tell) { this.asked = this.at; const t = this.hear(this.sound()).trim(); if (t !== this.text && this.early && tell) this.early = ''; this.text = t; if (tell && t && !NOTHING.test(t)) this.send(this.say(tell, t)); return t; }
+  listen(tell) { this.asked = this.at; const t0 = Date.now(), t = this.hear(this.sound()).trim(); this.took = (Date.now() - t0) / 1000; if (t !== this.text && this.early && tell) this.early = ''; this.text = t; if (tell && t && !NOTHING.test(t)) this.send(this.say(tell, t)); return t; }
   plain(t) { return t.replace(name, ''); }
   bars() { const p = [...this.power].sort((a, b) => b - a), top = p[Math.floor(p.length * 0.2)]; return p.length ? Math.max(0, Math.min(15, Math.round((top + 62) / 3.2))) : 0; }
-  say(on, t) { const named = name.test(t), text = this.plain(t).trim(); return { on, text: text ? text[0].toUpperCase() + text.slice(1) : '', named, bars: this.bars() }; }
+  say(on, t) { const named = name.test(t), text = this.plain(t).trim(); return { on, text: text ? text[0].toUpperCase() + text.slice(1) : '', named, bars: this.bars(), over: this.over || undefined }; }
   stop() { this.send(this.say('stop', this.text)); this.reset(); }
-  end() { const t = this.text, e = this.say('prompt', t); this.reset(); if (!e.text && e.named) return this.send({ on: 'prompt', text: 'Hello?', named: true, bars: e.bars }); if (!e.text || NOTHING.test(t)) return this.send({ on: 'words', text: '', named: false, bars: 0 }); this.send(e); }
+  end() { const t = this.text, e = this.say('prompt', t); this.reset(); if (!e.text && e.named) return this.send({ on: 'prompt', text: 'Hello?', named: true, bars: e.bars, over: e.over }); if (!e.text || NOTHING.test(t)) return this.send({ on: 'words', text: '', named: false, bars: 0 }); this.send(e); }
 }
 
 function model() {
@@ -53,7 +56,7 @@ function model() {
   hear(new Float32Array(RATE)); return { hear, voiced };                     // the first time takes longer
 }
 const there = () => fs.existsSync(path.join(SPEECH, 'silero_vad.onnx')) && fs.existsSync(path.join(SPEECH, 'model')) && fs.existsSync(path.join(SPEECH, 'program', 'node_modules', 'sherpa-onnx-node'));
-module.exports = { Ears, there, STOP, WHOLE, OPEN_END, name };
+module.exports = { Ears, there, STOP, WHOLE, OPEN_END, NAME, name };
 
 if (require.main === module) {
   const send = e => fs.writeSync(1, JSON.stringify(e) + '\n'), m = model(); if (!m) { send({ on: 'problem', why: 'The speech model isn\'t there.' }); process.exit(1); }

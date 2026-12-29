@@ -3,7 +3,7 @@
 const fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto'), { spawnSync } = require('child_process');
 const NET = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319'), META = path.join(process.env.WINDIR || 'C:\\Windows', 'System32', 'WinMetadata');
 
-// what: 'helper', 'key' (windows/key.cs) or 'mic' (windows/mic.cs)
+// what: 'helper', 'key' (windows/key.cs), 'mic' (windows/mic.cs) or 'voice' (windows/voice.cs)
 function build(what, state) {
   const source = path.join(__dirname, what + '.cs'), text = fs.readFileSync(source), dir = path.join(state || path.join(os.homedir(), '.offhand'), 'programs');
   const exe = path.join(dir, 'offhand-' + what + '-' + crypto.createHash('sha256').update(text).digest('hex').slice(0, 12) + '.exe');
@@ -11,7 +11,7 @@ function build(what, state) {
   if (!fs.existsSync(path.join(NET, 'csc.exe'))) throw new Error('The compiler of the .NET Framework isn\'t there: ' + NET);
   fs.mkdirSync(dir, { recursive: true });
   const refs = ['System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll', 'Microsoft.CSharp.dll', 'System.Runtime.dll', 'System.Threading.Tasks.dll', 'System.Runtime.InteropServices.WindowsRuntime.dll', 'System.Runtime.WindowsRuntime.dll'].map(f => path.join(NET, f))
-    .concat(['WindowsBase.dll', 'UIAutomationClient.dll', 'UIAutomationTypes.dll'].map(f => path.join(NET, 'WPF', f)))
+    .concat(['WindowsBase.dll', 'UIAutomationClient.dll', 'UIAutomationTypes.dll', 'System.Speech.dll'].map(f => path.join(NET, 'WPF', f)))
     .concat(['Windows.Foundation.winmd', 'Windows.Media.winmd', 'Windows.Graphics.winmd', 'Windows.Globalization.winmd', 'Windows.Storage.winmd'].map(f => path.join(META, f)));
   const half = exe + '.' + process.pid + '.exe';
   const r = spawnSync(path.join(NET, 'csc.exe'), ['/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/warn:1', '/out:' + half].concat(refs.map(f => '/r:' + f), source), { encoding: 'utf8', windowsHide: true });
@@ -19,6 +19,6 @@ function build(what, state) {
   try { fs.renameSync(half, exe); } catch (e) { if (!fs.existsSync(exe)) throw e; fs.unlinkSync(half); }   // another window was quicker
   return exe;
 }
-const helper = state => build('helper', state), key = state => build('key', state), mic = state => build('mic', state);
-module.exports = { helper, key, mic };
-if (require.main === module) { const t = Date.now(); if (process.argv[2] === '--key') console.log(key(process.argv[3])); else if (process.argv[2] === '--mic') console.log(mic(process.argv[3])); else console.log(helper(process.argv[2]) + '  (' + (Date.now() - t) + ' ms)'); }
+const helper = state => build('helper', state), key = state => build('key', state), mic = state => build('mic', state), voice = state => build('voice', state);
+module.exports = { helper, key, mic, voice };
+if (require.main === module) { const t = Date.now(); if (process.argv[2] === '--key') console.log(key(process.argv[3])); else if (process.argv[2] === '--mic') console.log(mic(process.argv[3])); else if (process.argv[2] === '--voice') console.log(voice(process.argv[3])); else console.log(helper(process.argv[2]) + '  (' + (Date.now() - t) + ' ms)'); }
