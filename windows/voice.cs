@@ -2,7 +2,7 @@
 //   offhand-voice.exe [NAME]                   the loudspeakers
 //   offhand-voice.exe --file FOLDER [NAME]     writes FOLDER\ID.wav instead, just as slowly as it would be heard, for tests. Then the loudspeakers and the keyboard stay untouched
 //   takes   say ID TEXT, quiet (at once), voice NAME, esc (only with --file: as if you pressed Esc). When its input ends, it ends, in the middle of a word if need be
-//   tells   ready NAME ALL-NAMES, begins ID, ends ID WHY, problem WHY. Every "say" gets its "ends", also one that never began
+//   tells   ready NAME ALL-NAMES, begins ID, says ID SENTENCE (each one when it begins), ends ID WHY, problem WHY. Every "say" gets its "ends", also one that never began
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -111,7 +111,7 @@ class Paper : Out {                                         // a file that holds
 
 // ---------------------------------------------------------------- saying it
 static class Voice {
-  class Job { public string id, text, why = ""; public volatile bool over; public ManualResetEvent before; public readonly ManualResetEvent done = new ManualResetEvent(false); public readonly BlockingCollection<byte[]> made = new BlockingCollection<byte[]>(2); }
+  class Job { public string id, text, why = ""; public volatile bool over; public ManualResetEvent before; public readonly ManualResetEvent done = new ManualResetEvent(false); public readonly BlockingCollection<KeyValuePair<string, byte[]>> made = new BlockingCollection<KeyValuePair<string, byte[]>>(2); }
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
   [DllImport("user32.dll")] static extern bool GetCursorPos(out System.Drawing.Point p);
   static readonly object maker = new object(), line = new object(); static ManualResetEvent last = new ManualResetEvent(true); static readonly Stream answers = Console.OpenStandardOutput();
@@ -132,18 +132,18 @@ static class Voice {
     return Regex.Split(text, @"(?<=[.!?][""'\u201D\u2019)\]]?)(?<!\b(?:Mr|Mrs|Ms|Dr|Prof|St|No|vs|etc|approx|e\.g|i\.e)\.)\s+").SelectMany(s => s.Length <= 600 ? new[] { s } : Regex.Matches(s, @".{1,400}(?:[,\s]|$)").Cast<Match>().Select(m => m.Value.Trim())).Where(s => s != "");
   }
   static void Make(Job j) {
-    lock (maker) try { bool first = true; foreach (string s in Pieces(j.text)) { if (j.over) break; var b = Mouth.Say(s); if (!first) b = new byte[Mouth.Rate * 7 / 20 * 2].Concat(b).ToArray(); first = false; while (!j.over && !j.made.TryAdd(b, 20)) { } } } catch (Exception e) { if (!j.over) Tell("problem\t" + e.Message); }
+    lock (maker) try { bool first = true; foreach (string s in Pieces(j.text)) { if (j.over) break; var b = Mouth.Say(s); if (!first) b = new byte[Mouth.Rate * 7 / 20 * 2].Concat(b).ToArray(); first = false; while (!j.over && !j.made.TryAdd(new KeyValuePair<string, byte[]>(s, b), 20)) { } } } catch (Exception e) { if (!j.over) Tell("problem\t" + e.Message); }
     j.made.CompleteAdding();
   }
   static void Say(Job j) {
     j.before.WaitOne(); {                                   // one after the other, in this order: the one before has told that it ended. A lock would let any of those that wait go first
       Out o = null; bool began = false;
       try {
-        pressed = 0; pretended = false; if (folder == null) wasCorner = Corner(); byte[] b; int block = Mouth.Rate / 20 * 2;
+        pressed = 0; pretended = false; if (folder == null) wasCorner = Corner(); KeyValuePair<string, byte[]> one; int block = Mouth.Rate / 20 * 2;
         while (!Over(j)) {
-          if (!j.made.TryTake(out b, 10)) { if (j.made.IsCompleted) break; continue; }
+          if (!j.made.TryTake(out one, 10)) { if (j.made.IsCompleted) break; continue; } byte[] b = one.Value; bool told = false;
           if (o == null) { block = Mouth.Rate / 20 * 2; o = folder == null ? (Out)new Loudspeaker(Mouth.Rate, block) : new Paper(Path.Combine(folder, j.id + ".wav"), Mouth.Rate); }
-          for (int i = 0; i < b.Length && !Over(j);) { if (!o.Room()) { o.Wait(); continue; } if (!began) { began = true; Tell("begins\t" + j.id); } int n = Math.Min(block, b.Length - i); o.Write(b, i, n); i += n; }
+          for (int i = 0; i < b.Length && !Over(j);) { if (!o.Room()) { o.Wait(); continue; } if (!began) { began = true; Tell("begins\t" + j.id); } if (!told) { told = true; Tell("says\t" + j.id + "\t" + one.Key.Replace('\t', ' ')); } int n = Math.Min(block, b.Length - i); o.Write(b, i, n); i += n; }
         }
         while (o != null && !Over(j) && !o.Empty()) o.Wait(); if (o != null && j.over) o.Cut();
       } catch (Exception e) { Tell("problem\t" + e.Message); } finally { j.over = true; try { if (o != null) o.Dispose(); } catch { } Tell("ends\t" + j.id + "\t" + j.why); j.done.Set(); }

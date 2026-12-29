@@ -26,6 +26,9 @@ for (const [what, words, name] of [['stop', /EMERGENCY STOP/, 'the stop file (Es
   r = play({ begin: 'red', green: 2600, what, after: 1000 }); check(name + ' ends it, and all is over ' + (r.ms - 1000) + ' ms later', words.test(r.said) && none(r) && r.ms - 1000 < 500, r.said + ' ' + r.did + ' ' + r.ms);
 }
 r = play({ begin: 'red', green: 900, what: 'name', after: 850 }); check('not if it has become "Delete" at that moment', /^Clicked 0 of 1.*hard to undo/.test(r.said) && !r.did.length, r.said + r.did);
+r = play({ begin: 'red', green: 900, what: 'pay', after: 850 }); check('nor if it has become "Continue" on a page about money, although the words read ahead don\'t say so yet', /^Clicked 0 of 1.*hard to undo/.test(r.said) && !r.did.length, r.said + r.did);
+r = play({ begin: 'red', green: 900, what: 'next', after: 850 }); check('"Continue" anywhere else is clicked', /^Done: clicked/.test(r.said) && r.did.length === 1, r.said + r.did);
+r = play({ begin: 'red', green: 900, what: 'other', after: 850 }); check('and a name that says enough isn\'t held up by the words', /^Done: clicked/.test(r.said) && r.did.length === 1, r.said + r.did);
 r = play({ begin: 'red', green: 900, what: 'slow', after: 700 }); check('nor if the app takes too long to say what is there', /^Clicked 0 of 1.*isn't certain what is there now/.test(r.said) && !r.did.length, r.said + r.did);
 r = play({ begin: 'red', green: 900 }, { target: 'Buy now' }); check('never for buying', /hard to undo/.test(r.said) && !r.did.length, r.said + r.did);
 { // the launcher asks while it is watching, and must not wait for a minute

@@ -85,7 +85,7 @@ function run(task) {
     if (stoppedLast) { note += '(I had stopped you. The stop is over now, and this is my next message.) '; stoppedLast = false; }
     ['STOP', 'question', 'reply', 'yes', 'asked-done', 'coming', 'hold'].forEach(drop); put('asked', task + '\n'); put('busy', process.pid); bubble.task();   // busy: Alt + the Copilot key stops it then, see key.cs
     const b = warm && !warm.gone && warm.session === session ? warm : start(), t0 = Date.now(); if (warm && warm !== b) kill(warm); warm = null;
-    let steps = 0, last = '', ended = false, ok = false, written = {}, shownHold = false, asks = 1, answers = 0;
+    let steps = 0, last = '', ended = false, ok = false, written = {}, shownHold = false, asks = 1, taken = 0, more = null;
     now = { task, b, say(text) { asks++; fs.appendFileSync(file('asked'), text + '\n'); tell(b, '(I say this while you are working.) ' + text); }, stop(why) { if (!has('STOP')) put('STOP', why); } };
     const look = setInterval(() => {
       if (has('STOP') && !ended) return finish('stopped');
@@ -95,7 +95,7 @@ function run(task) {
     }, 60);
     function coming(name) { put('coming', Object.keys(written).length + ' ' + (String(name || '').replace(/^mcp__mac__/, '') || '-')); }
     function finish(how) {
-      if (ended) return; ended = true; clearInterval(look); drop('busy'); const why = get('STOP').trim(); now = null; bubble.over(how, last || b.err, why);
+      if (ended) return; ended = true; clearInterval(look); clearTimeout(more); drop('busy'); const why = get('STOP').trim(); now = null; bubble.over(how, last || b.err, why);
       if (how === 'stopped') { stoppedLast = true; show(C.red + '\u25A0 Stopped' + (why ? ': ' + short(why, 80) : '') + C.off); kill(b); }
       else if (how === 'error') show(C.red + '\u2716 ' + short(last || b.err || 'Claude\'s program ended without an answer.', 300) + C.off);
       else show(C.green + '\u2705 Done' + C.off + C.dim + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s' + (steps ? ' \u00b7 ' + steps + (steps === 1 ? ' step' : ' steps') : '') + C.off);
@@ -104,7 +104,7 @@ function run(task) {
       done({ ok, how, last, steps, seconds: (Date.now() - t0) / 1000 });
     }
     b.on = e => {
-      if (ended) return;
+      if (ended) return; if (e.type === 'user' && e.isReplay) taken++; if (more && e.type !== 'result') { clearTimeout(more); more = null; }
       if (e.type === 'system' && e.subtype === 'init') { session = e.session_id || session; const m = (e.mcp_servers || []).find(s => s.name === 'mac'); if (m && /fail|error/i.test(m.status)) show(C.red + '\u2716 The tools for this computer did not start.' + C.off); }
       else if (e.type === 'stream_event') {
         const v = e.event || {}, k = v.type === 'content_block_start' && v.content_block;
@@ -116,7 +116,8 @@ function run(task) {
         if (c.type !== 'tool_result') return; delete written[c.tool_use_id]; coming(Object.keys(written).length ? (get('coming').split(' ')[1] || '') : '');
         if (c.is_error) { const s = typeof c.content === 'string' ? c.content : (c.content || []).map(x => x.text || '').join(' '); if (!/EMERGENCY STOP/.test(s)) show('  ' + C.yellow + '\u26A0\uFE0F  ' + short(s, 160) + C.off); }
       });
-      else if (e.type === 'result') { if (e.is_error) { last = String(e.result || e.subtype || 'Something went wrong'); if (/log ?in|authenticat|OAuth/i.test(last)) last = 'Claude isn\'t signed in on this computer. Run:  claude auth login'; finish('error'); } else if (++answers >= 1) { ok = true; if (asks > answers && has('talking')) return; finish('done'); } }
+      // If you have said something that Claude hasn't taken yet, its answer comes next, and can still be stopped. Should it never come, 8 seconds are enough.
+      else if (e.type === 'result') { if (e.is_error) { last = String(e.result || e.subtype || 'Something went wrong'); if (/log ?in|authenticat|OAuth/i.test(last)) last = 'Claude isn\'t signed in on this computer. Run:  claude auth login'; finish('error'); } else { ok = true; if (!taken || taken >= asks) finish('done'); else more = setTimeout(() => finish('done'), 8000); } }
     };
     b.ended = () => { if (!ended) { if (has('STOP')) finish('stopped'); else { if (/log ?in|authenticat/i.test(b.err)) last = 'Claude isn\'t signed in on this computer. Run:  claude auth login'; finish('error'); } } };
     if (b.gone) return b.ended();
@@ -127,14 +128,18 @@ function run(task) {
 let ears = null, meant = null, heard = () => {};
 const NOT_ME = /^that wasn.t for me, i think\.?$/i;
 function order(line) { if (ears) try { ears.stdin.write(line + '\n'); } catch (e) {} }
+// Only one window listens, or each would do what you say, and one could take the voice of the other for yours. The file has the process of the window that does.
+const LISTENS = path.join(STATE, 'listens');
+function other() { let id = 0; try { id = Number(fs.readFileSync(LISTENS, 'utf8')); } catch (e) {} if (!id || id === process.pid || !fs.existsSync(path.join(STATE, 'run-' + id))) return false; try { process.kill(id, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
+function quits() { try { if (Number(fs.readFileSync(LISTENS, 'utf8')) === process.pid) fs.unlinkSync(LISTENS); } catch (e) {} }
 function listen(on) {
-  if (!on) { if (ears) { const e = ears; ears = null; try { e.stdin.end(); } catch (x) {} setTimeout(() => { if (e.exitCode === null) e.kill(); }, 1500).unref(); show(C.dim + '\u{1F507} The microphone is off. /mic switches it on.' + C.off); } return; }
-  if (ears) return; const e = spawn(process.execPath, [path.join(HERE, process.env.OFFHAND_EARS_JS || 'ears.js')], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, env: Object.assign({}, process.env, { OFFHAND_STATE: STATE }) }); ears = e; bubble.mic(e); let rest = '';
-  e.stdin.on('error', () => {}); e.on('error', () => {}); e.on('exit', () => { if (ears === e) { ears = null; show(C.dim + '\u{1F507} The microphone is off. /mic switches it on.' + C.off); } });
+  if (!on) { if (ears) { const e = ears; ears = null; try { e.stdin.end(); } catch (x) {} setTimeout(() => { if (e.exitCode === null) e.kill(); }, 1500).unref(); } return; }
+  if (ears) return; if (other()) return show(C.dim + '\u{1F507} Another Offhand window is listening already, so this one doesn\u2019t. Close that one, and then type /mic here.' + C.off); fs.writeFileSync(LISTENS, String(process.pid)); const e = spawn(process.execPath, [path.join(HERE, process.env.OFFHAND_EARS_JS || 'ears.js')], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, env: Object.assign({}, process.env, { OFFHAND_STATE: STATE }) }); ears = e; bubble.mic(e); let rest = '';
+  e.stdin.on('error', () => {}); e.on('error', () => {}); e.on('exit', () => { if (ears === e) ears = null; if (!ears) { quits(); show(C.dim + '\u{1F507} The microphone is off. /mic switches it on.' + C.off); } });   // only now is it really off
   e.stdout.on('data', d => { rest += d; for (let i; (i = rest.indexOf('\n')) >= 0;) { const l = rest.slice(0, i); rest = rest.slice(i + 1); let v; try { v = JSON.parse(l); } catch (x) { continue; } if (ears === e) heard(v); } });
 }
 // ---- its own voice, see voice.js
-const voice = new (require('./voice.js').Voice)({ state: STATE, order, show: text => show(C.dim + text + C.off), listening: () => !!ears, working: () => !!now, stop: why => { if (now) now.stop(why); }, meant: () => meant, get, put, has, drop });
+const voice = new (require('./voice.js').Voice)({ state: STATE, order, show: text => show(C.dim + text + C.off), hint: text => bubble.hint(text), note: text => bubble.note(text), heardElsewhere: () => !ears && other(), listening: () => !!ears, working: () => !!now, stop: why => { if (now) now.stop(why); }, meant: () => meant, get, put, has, drop });
 // What needs no Claude: done at once. Returns false if it is none of these.
 const MEDIA = [[/^(pause|play)$/, 0xB3], [/^next( song| one)?$/, 0xB0], [/^previous( song)?$/, 0xB1], [/^(louder|turn it up( a (bit|little))?)$/, 0xAF, 4], [/^(quieter|turn it down( a (bit|little))?)$/, 0xAE, 4], [/^(mute|unmute)$/, 0xAD]];
 const KEYS = [[/^(go )?back$/, 'alt+left'], [/^zoom in$/, 'ctrl+='], [/^zoom out$/, 'ctrl+-'], [/^close this tab$/, 'ctrl+w'], [/^new tab$/, 'ctrl+t']];
@@ -168,7 +173,7 @@ function setUp() {
   for (let i = 0; tty && !own && i < 25; i++) { own = (ask({ do: 'windows' }).windows || []).find(w => TERMINAL.test(w.app) && /^(Administrator: )?Offhand$/.test(w.title.trim())); if (!own) pipe.sleep(40); }
   if (!own) { const f = ask({ do: 'front' }); if (TERMINAL.test(f.app || '')) own = f; }
   if (own) { ownApp = own.pid; put('window', own.id); }
-  process.on('exit', () => { voice.close(); if (ears) try { ears.stdin.end(); ears.kill(); } catch (e) {} if (process.env.OFFHAND_KEEP_LOG) try { fs.appendFileSync(process.env.OFFHAND_KEEP_LOG, get('actions.log')); } catch (e) {} kill(warm); if (now) kill(now.b); try { h.child.kill(); } catch (e) {} try { fs.rmSync(RUN, { recursive: true, force: true }); } catch (e) {} });
+  process.on('exit', () => { quits(); voice.close(); if (ears) try { ears.stdin.end(); ears.kill(); } catch (e) {} if (process.env.OFFHAND_KEEP_LOG) try { fs.appendFileSync(process.env.OFFHAND_KEEP_LOG, get('actions.log')); } catch (e) {} kill(warm); if (now) kill(now.b); try { h.child.kill(); } catch (e) {} try { fs.rmSync(RUN, { recursive: true, force: true }); } catch (e) {} });
 }
 async function main() {
   const words = process.argv.slice(2);

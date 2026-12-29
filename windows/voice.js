@@ -59,7 +59,7 @@ const NOT_ME = /^\s*That wasn.?t for me, I think\.?\s*$/i, clean = s => String(s
 // ---------------------------------------------------------------- when it speaks, and when it is quiet
 // o: state (folder), order(line) to the ears, show(line), listening(), working(), stop(why), meant(), and get, put, has, drop for files in the run folder
 class Voice {
-  constructor(o) { this.o = o; this.child = null; this.deadAt = 0; this.id = 0; this.on = this.sounds = this.over = this.hushed = this.due = this.spoken = false; this.text = this.mode = this.asked = this.wanted = this.noted = ''; this.endedAt = this.talks = this.since = 0; this.next = null; this.said = new Set(); this.complained = false; }
+  constructor(o) { this.o = o; this.child = null; this.deadAt = 0; this.id = 0; this.on = this.sounds = this.over = this.hushed = this.due = this.spoken = false; this.text = this.mode = this.asked = this.wanted = this.noted = ''; this.endedAt = this.talks = this.since = 0; this.next = null; this.lines = []; this.said = new Set(); this.complained = false; }
   setting() { try { return fs.readFileSync(path.join(this.o.state, 'speaks'), 'utf8').trim(); } catch (e) { return ''; } }
   speaks() { return !/^off/.test(this.setting()); }
   open() { this.timer = setInterval(() => this.tick(), 50); this.timer.unref(); }
@@ -76,6 +76,7 @@ class Voice {
   write(line) { try { this.child.stdin.write(line + '\n'); } catch (e) {} }
   told(what, a, b) {
     if (what === 'ready') { this.o.drop('no-voice'); const w = this.wanted; this.wanted = ''; const plain = s => s.replace(/^Microsoft /i, '').toLowerCase(); if (w && !plain(a).startsWith(plain(w))) { this.save(''); this.o.show('There is no voice called \u201C' + clean(w) + '\u201D here. There are: ' + b.replace(/Microsoft /g, '').split(',').join(', ') + '.'); } }
+    else if (what === 'says') this.lines = this.lines.slice(-1).concat(b);
     else if (what === 'ends' && Number(a) === this.id) this.ended(); else if (what === 'problem') this.fail(a);
   }
   ended() {
@@ -90,6 +91,7 @@ class Voice {
   // ---- speaking
   say(text, mode) {
     text = forSpeech(text, mode === 'read' ? 8000 : 400); if (!/[\p{L}\p{N}]/u.test(text)) return; if (!this.o.working()) this.o.drop('STOP'); else if (this.o.has('STOP')) return;
+    if (this.o.heardElsewhere && this.o.heardElsewhere()) return this.o.show('Another Offhand window is listening and would hear me, so I don\u2019t speak here.');
     if (!this.start()) return; const t = Date.now(); clearTimeout(this.echo); this.text = (this.sounds || t - this.endedAt < SOON ? this.text.slice(-600) + ' ' : '') + text; this.mode = mode; this.since = t; this.lasts = 8000 + text.length * 150;
     this.on = true; this.over = this.hushed = false; this.o.order('speaking on'); this.sounds = true; this.write('say ' + (++this.id) + ' ' + text);   // first the ears, then the voice
   }
@@ -134,8 +136,9 @@ class Voice {
     const w = String(text).split(/\s+/).filter(Boolean), mine = ' ' + words(this.text).join(' ') + ' '; let from = 0;
     for (let i = 1; i < w.length; i++) { const two = words(w[i - 1] + ' ' + w[i]).join(' '); if (two.includes(' ') && mine.includes(' ' + two + ' ')) from = i + 1; } return w.slice(from).join(' ');
   }
+  near() { return this.lines.length ? this.lines.join(' ') : this.text; }                                                             // what can still be in the ears: the sentence that it says, and the one before
   called(e) {                                              // its name, more often than it says that itself: what follows. Otherwise null
-    const all = [...e.text.matchAll(NAMED)]; if (all.length + (e.named ? 1 : 0) <= count(this.text, NAMED)) return null; const m = all[all.length - 1]; let w = (m ? e.text.slice(m.index + m[0].length) : e.text).trim().split(/\s+/).filter(Boolean);
+    const all = [...e.text.matchAll(NAMED)]; if (all.length + (e.named ? 1 : 0) <= count(this.near(), NAMED)) return null; const m = all[all.length - 1]; let w = (m ? e.text.slice(m.index + m[0].length) : e.text).trim().split(/\s+/).filter(Boolean);
     const mine = ' ' + words(this.text).join(' ') + ' '; let n = 0; for (let i = 2; i <= w.length && mine.includes(' ' + words(w.slice(0, i).join(' ')).join(' ') + ' '); i++) n = i; return w.slice(n).join(' ');   // while it falls silent, a few of its words may still be in there
   }
   hears(e, t) {
@@ -148,11 +151,11 @@ class Voice {
       return this.endedAt > 0 && (t - this.endedAt < 2500 && QUIET.test(text) || t - this.endedAt < SOON && this.own(words(text)) >= 0.5);
     }
     const rest = this.called(Object.assign({}, e, { text })), without = rest === null ? '' : rest.split(' ').filter(w => !words(this.text).includes(words(w)[0])).join(' ');
-    const ends = rest === null ? count(text, STOPS) > count(this.text, STOPS) ? 'stop' : count(text, HUSHES) > count(this.text, HUSHES) ? 'quiet' : '' : STOP.test(rest) || STOP.test(without) ? 'stop' : QUIET.test(rest) ? 'quiet' : '';
+    const ends = rest === null ? count(text, STOPS) > count(this.near(), STOPS) ? 'stop' : count(text, HUSHES) > count(this.near(), HUSHES) ? 'quiet' : '' : STOP.test(rest) || STOP.test(without) ? 'stop' : QUIET.test(rest) ? 'quiet' : '';
     const after = this.behind(text), w = words(after), yours = rest === null && !ends && w.length > 0 && this.own(w) < 1 / 3 && (this.asked ? ANSWER.test(after) : w.length > 1 && asksFor(after) > 1 || w.length > 4) && meant.is({ text: after, bars: e.bars }, t, true);
     if (rest !== null || ends || yours) { this.cut(); this.over = true; } if (ends === 'stop') o.stop('you said "stop"'); if (!done) return true; this.over = false; if (!this.asked && command(rest === null ? after : rest) === 'off' && !QUIET.test(rest === null ? after : rest)) this.switched('off'); if (ends) return true;
     if (rest !== null) { e.text = rest ? rest[0].toUpperCase() + rest.slice(1) : 'Hello?'; e.named = true; return false; }
-    if (yours) { if (this.asked) o.show('Was that you? Say it again, or type it.'); else if (meant.leftOut({ text: after, bars: e.bars }, t)) o.show('\u201C' + clean(after) + '\u201D  Was that for me? Say it again.'); } return true;
+    if (yours) { if (this.asked) { if (o.hint) o.hint('Was that you? Say it again, or click.'); o.show('Was that you? Say it again, or type it.'); } else if (meant.leftOut({ text: after, bars: e.bars }, t)) { if (o.note) o.note('Was that for me? Say it again.'); o.show('\u201C' + clean(after) + '\u201D  Was that for me? Say it again.'); } } return true;
   }
 }
 module.exports = { Voice, forSpeech, command };

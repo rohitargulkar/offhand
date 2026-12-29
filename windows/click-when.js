@@ -17,11 +17,17 @@ clickEach = function (p, colour, times, first, most, safe, quick) {
     var at = mousePos();
     return checkStop() ? 'stop' : saidSomething() || askedSize() !== size ? ENDED.said : userIsBusy() || Math.abs(at.x - p.x) + Math.abs(at.y - p.y) > 4 ? ENDED.user : '';
   }
+  // Does the name alone say what a click there does? The words around it were read up to 0.7 seconds ago. "Continue" may have become the last step of a payment since then.
+  function clear(is) {
+    var names = (is.chain || []).map(function (e) { return clean(e.name); });
+    return !is.dialog && names.some(Boolean) && names.every(function (n) { return !VAGUE.test(n) && !/\b(yes|no|continue|confirm|proceed|complete|finish|leave|discard)\b/.test(n); }) && !is.chain.some(function (e) { return /^AX(CheckBox|Switch|PopUpButton|RadioButton)$/.test(e.role); });
+  }
   function wrong(is) { // right before each click: all that may have changed while it was waiting. '' if it may be clicked
     var no = Date.now() > until ? tooLate() : trouble();
     if (no) return no;
     if (frontPid() !== pid) return ENDED.front;
     if (!quick) return safe();
+    if (is && is.recent && !clear(is)) is = null; // then the words around it decide, so they have to be those of this moment, even if that takes longer
     is = is || quick.ask();
     if (is.error || !is.pid) return 'it isn\'t certain what is there now';
     if (is.pid !== there.pid) return ENDED.front;

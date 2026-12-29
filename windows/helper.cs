@@ -329,7 +329,7 @@ static class Spot {
   // What it asks of the computer. A test puts a picture in memory and a pretend mouse here (test/click-when.cs), so that it needs no screen.
   public static Func<IntPtr> Screen = delegate { return GetDC(IntPtr.Zero); };
   public static Func<Dict> State = Hands.State;
-  public static Func<int, int, object> At = delegate(int x, int y) { return Names.Answer(new[] { "at", "0", x.ToString(), y.ToString(), "recent" }); };
+  public static Func<int, int, string, object> At = delegate(int x, int y, string how) { return Names.Answer(new[] { "at", "0", x.ToString(), y.ToString(), how }); };   // how: "recent" may take the words that were read ahead
   public static Action<int, int> Ahead = Names.Ahead;
   public static Func<IntPtr> Window = Native.GetForegroundWindow;
   public static Func<IntPtr, int> Owner = delegate(IntPtr h) { return Win.Of(h).pid; };
@@ -390,15 +390,15 @@ static class Spot {
     return GetMonitorInfo(m, ref i) ? Rectangle.FromLTRB(i.all.L, i.all.T, i.all.R, i.all.B) : Eyes.Main;
   }
   static long Size(string file) { try { return new FileInfo(file).Length; } catch { return -1; } }
-  static object There(int x, int y, int ms) {          // what is there now? Whoever takes longer than that to say it may mean something that has gone
-    object said = null; var t = new Thread(delegate() { object s; try { lock (Program.turn) s = At(x, y); } catch (Exception e) { s = Names.Error(e.Message); } said = s; }) { IsBackground = true };
+  static object There(int x, int y, int ms, string how) {          // what is there now? Whoever takes longer than that to say it may mean something that has gone
+    object said = null; var t = new Thread(delegate() { object s; try { lock (Program.turn) s = At(x, y, how); } catch (Exception e) { s = Names.Error(e.Message); } said = s; }) { IsBackground = true };
     t.Start(); return t.Join(ms) && said != null ? said : Names.Error("too slow");
   }
 
   static int newest;                                   // a new one ends the last
   // gone: has whoever asked ended? pid: the app in front, asked: the file with the words of the user, and how long it was. Without a colour, it only says what is there.
   public static Dict Answer(Dict q, Func<bool> gone) {
-    int x = Program.I(q, "x"), y = Program.I(q, "y"); string colour = Program.S(q, "colour"); if (colour == "") return new Dict { { "there", There(x, y, Program.I(q, "ms")) } };
+    int x = Program.I(q, "x"), y = Program.I(q, "y"); string colour = Program.S(q, "colour"); if (colour == "") return new Dict { { "there", There(x, y, Program.I(q, "ms"), "") } };
     int mine = Interlocked.Increment(ref newest), pid = Program.I(q, "pid"), looks; string stop = Program.S(q, "stop"), asked = Program.S(q, "asked"); long size = Convert.ToInt64(q["size"]); bool share = Program.B(q, "share"), keys = Program.B(q, "keys"); IntPtr front = IntPtr.Zero;
     if (stop == "") stop = Esc.StopFile; double scale, saw; var screen = Monitor(x, y, out scale); var place = new Point(x, y); var t = Stopwatch.StartNew(); IntPtr dc = Screen(); timeBeginPeriod(1);   // without this, a sleep of 1 ms takes up to 16
     bool waiting = true; new Thread(delegate() { while (waiting) { var s = Stopwatch.StartNew(); try { Ahead(x, y); } catch { } int rest = (int)Math.Max(100, 2 * s.ElapsedMilliseconds); for (int i = 0; waiting && i < rest; i += 20) Thread.Sleep(20); } }) { IsBackground = true }.Start();   // at most a third of the time, because the app has to answer that itself
@@ -412,7 +412,7 @@ static class Spot {
           var h = Window(); if (h != front && h != IntPtr.Zero) { int p; lock (Program.turn) p = Owner(h); if (p != pid) return "front"; front = h; } return "";
         }, colour, Program.I(q, "ms"), t, out looks, out saw); waiting = false;
         var said = new Dict { { "why", why }, { "looks", looks }, { "each", Math.Round(t.Elapsed.TotalMilliseconds / Math.Max(1, looks), 1) } };
-        if (why == "seen") { double was = t.Elapsed.TotalMilliseconds; said["there"] = There(x, y, 250); said["check"] = Math.Round(t.Elapsed.TotalMilliseconds - was, 1); said["took"] = Math.Round(t.Elapsed.TotalMilliseconds - saw, 1); }
+        if (why == "seen") { double was = t.Elapsed.TotalMilliseconds; said["there"] = There(x, y, 250, "recent"); said["check"] = Math.Round(t.Elapsed.TotalMilliseconds - was, 1); said["took"] = Math.Round(t.Elapsed.TotalMilliseconds - saw, 1); }
         return said;
       }
     } finally { waiting = false; timeEndPeriod(1); ReleaseDC(IntPtr.Zero, dc); }
@@ -567,7 +567,7 @@ static class Names {
     if (way != null) sheet = way.FirstOrDefault(e => e.Cached.ControlType == ControlType.Window && e.Cached.ClassName == "#32770" || Regex.IsMatch(e.Cached.ClassName ?? "", "Dialog"));
     if (sheet == null && Win.Class(h) == "#32770") sheet = From(h);
     if (page != null) { string url = Value(page); d["page"] = Cut(Name(page) + " " + url, 400); d["url"] = Cut(url, 2000); }
-    d["dialog"] = sheet != null; string of = how == "" ? "" : Which(d, sheet ?? page), words = how == "recent" ? Recent(read, h, of, Environment.TickCount) : null; int began = Environment.TickCount;
+    d["dialog"] = sheet != null; string of = how == "" ? "" : Which(d, sheet ?? page), words = how == "recent" ? Recent(read, h, of, Environment.TickCount) : null; int began = Environment.TickCount; if (words != null) d["recent"] = true;
     d["words"] = words = words ?? Cut(string.Join(" | ", Texts(sheet ?? page ?? From(h), 40)), 1500); if (how == "keep") read = new Read { h = h, of = of, words = words, at = began };
   }
   static List<AutomationElement> Way(AutomationElement e) {
