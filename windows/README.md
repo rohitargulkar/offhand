@@ -26,7 +26,7 @@ After that, type `offhand` in a new PowerShell window, or open Offhand from the 
 
 - **Stop:** hold Esc, push the mouse into the top-left corner, press Ctrl+C, or type `stop`.
 - **While it works,** you can type more: it gets there at once. If you use the mouse, it waits.
-- **It asks** before it buys, deletes, sends or changes a security setting, unless you have asked for exactly that.
+- **It asks** before it buys, deletes, sends or changes a security setting, and before it loses unsaved work or replaces a file, unless you have asked for exactly that. "Close Notepad without saving" is enough, "close Notepad" isn't.
 - **Talk:** it listens from the start, as soon as the speech model is there. `/mic` switches the microphone off and on, "stop listening" switches it off, and "stop" ends a task. What you say is turned into words on this computer, and no sound is kept. `Scroll down`, `louder`, `next song` and the like need no Claude.
 - **It talks back.** What you have spoken is answered aloud, in one or two sentences, and so are its questions. What you type is only answered in writing. "Stop", "quiet" or Esc silences it, and so does "Offhand, ...": it is quiet at once, and does what you say then. "Stop talking to me", "be quiet" while it says nothing, or `/speak off`: it only shows its answers. "Talk to me" or `/speak on` brings the voice back. Ask it to read something out, and it does, up to 8,000 characters. It never says passwords, codes, paths, links or program code aloud.
 - `/new` starts a new conversation, `/quit` ends.
@@ -43,9 +43,11 @@ It never uses an API key, only the official `claude` program with your own plan.
 | `offhand.js` | the window you type into. It starts Claude's program for each task and shows what happens |
 | `server.js` | the tools. It reads `../lib/mac-mcp.js` and puts `hands.js` behind it, so nothing in there has to change |
 | `hands.js` | replaces every function that asks macOS for something, and adds the rules that only Windows needs (PowerShell commands, Delete in File Explorer) |
+| `unsaved.js` | what counts as "close it without saving" or "replace the old one", and which buttons need that |
 | `words.js` | the instructions and descriptions in the words of Windows: Ctrl for Cmd, File Explorer for Finder |
 | `helper.cs` | mouse, keys, windows, names of buttons, pictures, reading, clipboard. `compile.js` builds it once with the compiler that comes with Windows |
 | `pipe.js` | the connection to the helper |
+| `click-when.js` | the instant click, for reaction tests: `helper.cs` watches one place and answers once, this checks what is there and clicks. The order and the checks are those of `clickEach()` in `lib/mac-mcp.js`: what changes there has to change here |
 | `key.cs` | Alt + the Copilot key |
 | `ears.js`, `mic.cs` | listening: pauses, "stop", short commands. The model is Parakeet Unified in `.offhand\speech` |
 | `voice.js`, `voice.cs` | its own voice. `voice.js` decides what is said and when it is quiet, and sorts out what the microphone hears meanwhile; `voice.cs` makes the sound |
@@ -55,22 +57,25 @@ Measured on an HP OmniBook 5: a look at the screen 35 ms, reading all its words 
 
 **It must not hear itself.** The ears are told before the first sound (`speaking on`), and again 0.3 seconds after the last one (`speaking off`, which forgets what was heard meanwhile). In between, only "stop", "quiet" and a sentence with its name count, and not if it says those words itself. Anything else that you say then makes it quiet, but isn't done: it asks you to say it again. A "yes" while it speaks approves nothing. There is no echo cancelling as on the Mac, so without headphones it hears you better when its voice isn't loud.
 
+The instant click: of its own it needs 2 to 12 ms (measured with a picture in memory). On top come a look at the small piece of the screen, about one frame of the display (16 ms, estimated), and asking the app what is there (10 to 75 ms, from the numbers above). So expect 40 to 110 ms, where a person needs about 250. `real-test.js` measures it for real, and the log has a line `WATCHED` for each use. If a look turns out to take 16 ms or more, Desktop Duplication could save about one frame; it isn't built, because nobody has measured yet that it helps. It watches one place, so it is for reaction tests, and no help where the target moves, as in an aim trainer. That is the same on the Mac.
+
 ## Tests
 
 | Command | What it does |
 |---|---|
 | `node windows/brain-test.js` | the 489 checks of the thinking part, on a pretend computer |
 | `node windows/test/rules-test.js` | the rules of Windows, on a pretend computer |
+| `node windows/test/click-when-test.js` | the instant click, with a picture in memory for a screen and a pretend mouse. About 25 seconds |
 | `node windows/test/launcher-test.js` | the window, with a stand-in for Claude |
 | `node windows/test/voice-test.js` | its voice, into files. Nothing is heard. About 1 minute |
 | `node windows/test/ears-test.js` | the ears, with a computer voice from files. The microphone stays off |
 | `node windows/test/voice-live-test.js` | **uses the loudspeakers and the microphone** for about 1½ minutes, with you: does it hear itself, and do "stop" and "Offhand" get through? |
-| `node windows/test/real-test.js` | **moves the real mouse** for about 25 seconds, in a window made for it |
+| `node windows/test/real-test.js` | **moves the real mouse** for about 45 seconds, in a window made for it |
 | `node windows/test/apps-test.js` | **uses the real mouse and keyboard** for about 30 seconds, in Calculator, Notepad and a browser |
 
 ## Not there yet
 
-The button and the bubble, an installer for the speech model, `menu`, `click_when`, `keep_watch`, showing where something is, working in the background, other models, memory and setups. Its voice also speaks over a film (on the Mac, it doesn't), and there is no soft sound yet that says "I have heard you".
+The button and the bubble, an installer for the speech model, `menu`, `keep_watch`, showing where something is, working in the background, other models, memory and setups. Its voice also speaks over a film (on the Mac, it doesn't), and there is no soft sound yet that says "I have heard you".
 
 # The plan it was built from
 ## What stays, and what is new

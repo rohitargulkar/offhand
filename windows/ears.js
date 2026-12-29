@@ -62,11 +62,11 @@ if (require.main === module) {
   const send = e => fs.writeSync(1, JSON.stringify(e) + '\n'), m = model(); if (!m) { send({ on: 'problem', why: 'The speech model isn\'t there.' }); process.exit(1); }
   const file = process.argv[2], ears = new Ears(Object.assign({ send: e => send(file ? Object.assign({ at: +ears.at.toFixed(2) }, e) : e) }, m)); const pcm = b => { const a = new Float32Array(b.length >> 1); for (let i = 0; i < a.length; i++) a[i] = b.readInt16LE(i * 2) / 32768; return a; };
   if (file) { (process.env.EARS_ORDERS || '').split(';').filter(Boolean).forEach(o => ears.order(o)); const b = fs.readFileSync(file).subarray(44); for (let i = 0; i < b.length; i += 1600) ears.feed(pcm(b.subarray(i, i + 1600))); ears.feed(new Float32Array(RATE * 4)); process.exit(0); }
-  const mic = spawn(require('./compile.js').mic(process.env.OFFHAND_STATE), [], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); let odd = Buffer.alloc(0), first = true, why = '', silent = 0;
-  mic.stderr.on('data', d => { why += d; }); mic.on('exit', () => { send({ on: 'problem', why: why.trim() || 'The microphone program has ended.' }); process.exit(1); });
+  const instead = process.env.OFFHAND_MIC_JS, mic = spawn(instead ? process.execPath : require('./compile.js').mic(process.env.OFFHAND_STATE), instead ? [path.join(__dirname, instead)] : [], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); let odd = Buffer.alloc(0), first = true, why = '', said = '';
+  mic.stderr.on('data', d => { said += d; for (let i; (i = said.indexOf('\n')) >= 0;) { const l = said.slice(0, i).trim(); said = said.slice(i + 1); if (l === 'mute on') send({ on: 'silent' }); else if (l === 'mute off') send({ on: 'sound' }); else why += l + ' '; } }); mic.on('exit', () => { send({ on: 'problem', why: why.trim() || 'The microphone program has ended.' }); process.exit(1); });
   mic.stdout.on('data', d => {
     if (first) { first = false; send({ on: 'ready' }); } let b = odd.length ? Buffer.concat([odd, d]) : d; if (b.length % 2) { odd = b.subarray(-1); b = b.subarray(0, -1); } else odd = Buffer.alloc(0); const a = pcm(b);
-    let top = 0; for (const x of a) if (Math.abs(x) > top) top = Math.abs(x); silent = top < 0.0002 ? silent + a.length / RATE : 0; if (silent > 8) { silent = -1e9; send({ on: 'silent' }); } ears.feed(a);
+    ears.feed(a);
   });
   let lines = ''; process.stdin.on('data', d => { lines += d; for (let i; (i = lines.indexOf('\n')) >= 0;) { ears.order(lines.slice(0, i)); lines = lines.slice(i + 1); } });
   const end = () => { try { mic.stdin.end(); } catch (e) {} setTimeout(() => { try { mic.kill(); } catch (e) {} process.exit(0); }, 400); }; process.stdin.on('end', end); process.stdin.on('close', end);

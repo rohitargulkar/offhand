@@ -305,6 +305,119 @@ static class Eyes {
   }
 }
 
+// ---------------------------------------------------------------- the instant click
+// click_when: click one place the moment it gets a colour. Only the waiting is here, next to the pixels: one question over the pipe, and one answer once it has
+// happened, together with what is there at that moment. Nothing here clicks. Whether it may be clicked is decided in lib/mac-mcp.js, see click-when.js.
+
+static class Spot {
+  [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int size; public Native.RECT all, work; public int flags; }
+  [StructLayout(LayoutKind.Sequential)] struct BITMAPINFO { public int size, w, h; public short planes, bits; public int packed, bytes, px, py, used, needed, first; }
+  [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+  [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+  [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+  [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+  [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref BITMAPINFO i, uint use, out IntPtr bits, IntPtr file, uint at);
+  [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+  [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr to, int x, int y, int w, int h, IntPtr from, int fx, int fy, uint how);
+  [DllImport("gdi32.dll")] static extern bool GdiFlush();
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Native.POINT p, uint or);
+  [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO i);
+  [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr m, int kind, out uint x, out uint y);
+  [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
+  [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint ms);
+
+  // What it asks of the computer. A test puts a picture in memory and a pretend mouse here (test/click-when.cs), so that it needs no screen.
+  public static Func<IntPtr> Screen = delegate { return GetDC(IntPtr.Zero); };
+  public static Func<Dict> State = Hands.State;
+  public static Func<int, int, object> At = delegate(int x, int y) { return Names.Answer(new[] { "at", "0", x.ToString(), y.ToString(), "recent" }); };
+  public static Action<int, int> Ahead = Names.Ahead;
+  public static Func<IntPtr> Window = Native.GetForegroundWindow;
+  public static Func<IntPtr, int> Owner = delegate(IntPtr h) { return Win.Of(h).pid; };
+
+  // The name of a colour, as a person would say it. The same as colourName() in lib/screen.swift.
+  public static string Colour(int rgb) {
+    int r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255, high = Math.Max(r, Math.Max(g, b)), d = high - Math.Min(r, Math.Min(g, b));
+    if (d < 30 || d * 100 < high * 18) return high > 200 ? "white" : high < 60 ? "black" : "grey";
+    if (high < 50) return "black";
+    double hue = high == r ? 60.0 * (g - b) / d : high == g ? 120 + 60.0 * (b - r) / d : 240 + 60.0 * (r - g) / d; if (hue < 0) hue += 360;
+    return hue < 15 || hue >= 340 ? "red" : hue < 42 ? "orange" : hue < 70 ? "yellow" : hue < 170 ? "green" : hue < 255 ? "blue" : hue < 295 ? "purple" : "pink";
+  }
+  static int Within(int v, int from, int to) { return Math.Max(from, Math.Min(to - 1, v)); }
+  // 24 dots around a place, as on the Mac: 10 points apart, and 6 from row to row, whatever the scaling of that screen. A word may be in the middle.
+  public static Point[] Dots(int x, int y, double scale, Rectangle screen) {
+    var all = new List<Point>();
+    for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) if (i != 0 || j != 0) all.Add(new Point(Within(x + (int)Math.Round(i * 10 * scale), screen.Left, screen.Right), Within(y + (int)Math.Round(j * 6 * scale), screen.Top, screen.Bottom)));
+    return all.ToArray();
+  }
+  public static bool Fits(int[] before, int[] now, string colour) {   // nearly half of the dots are enough
+    int n = 0;
+    for (int i = 0; i < now.Length; i++)
+      if (colour != "change") { if (Colour(now[i]) == colour) n++; }
+      else for (int s = 0; s <= 16; s += 8) if (Math.Abs((now[i] >> s & 255) - (before[i] >> s & 255)) > 50) { n++; break; }
+    return n >= 11;
+  }
+
+  public class Piece : IDisposable {                   // the small piece of the screen with these dots, copied anew for each look
+    readonly IntPtr from, dc, map, old, bits; readonly Rectangle r; readonly int[] at;
+    public Piece(IntPtr from, Point[] dots) {
+      this.from = from; r = Rectangle.FromLTRB(dots.Min(p => p.X), dots.Min(p => p.Y), dots.Max(p => p.X) + 1, dots.Max(p => p.Y) + 1); at = dots.Select(p => ((p.Y - r.Y) * r.Width + p.X - r.X) * 4).ToArray();
+      var i = new BITMAPINFO { size = 40, w = r.Width, h = -r.Height, planes = 1, bits = 32 };
+      dc = CreateCompatibleDC(from); map = CreateDIBSection(dc, ref i, 0, out bits, IntPtr.Zero, 0); if (map == IntPtr.Zero) { DeleteDC(dc); throw new Exception("no memory for a picture"); } old = SelectObject(dc, map);
+    }
+    public int[] Look() {                              // null if Windows doesn't show the screen
+      if (!BitBlt(dc, 0, 0, r.Width, r.Height, from, r.X, r.Y, 0xCC0020)) return null; GdiFlush();
+      var c = new int[at.Length]; for (int i = 0; i < c.Length; i++) c[i] = Marshal.ReadInt32(bits, at[i]) & 0xFFFFFF; return c;
+    }
+    public void Dispose() { SelectObject(dc, old); Native.DeleteObject(map); DeleteDC(dc); }
+  }
+
+  // Looks again and again, until it "fits", or until something else ends it. over() is asked every 20 ms. saw: when the look began that has seen it.
+  public static string Watch(Func<int[]> look, Func<string> over, string colour, int ms, Stopwatch t, out int looks, out double saw) {
+    int[] before = null; double next = 0; looks = 0;
+    for (;; Thread.Sleep(1)) {
+      saw = t.Elapsed.TotalMilliseconds; var now = look(); if (now == null) return "dark"; looks++; before = before ?? now;
+      if (Fits(before, now, colour)) return "seen"; if (saw >= ms) return "late";
+      if (saw >= next) { var why = over(); if (why != "") return why; next = saw + 20; }
+    }
+  }
+  // Is somebody at the mouse or the keyboard? The pointer was put on the place, and has to stay there. after: how much later than the last thing that Offhand did, in ms
+  public static string Hand(Point place, Point now, Point corner, bool share, int after, bool held) {
+    if (now.X >= corner.X && now.Y >= corner.Y && now.X <= corner.X + 2 && now.Y <= corner.Y + 2) return "corner";
+    return Math.Abs(now.X - place.X) + Math.Abs(now.Y - place.Y) > 4 || share && after > 300 || held ? "user" : "";
+  }
+  static Rectangle Monitor(int x, int y, out double scale) {
+    var m = MonitorFromPoint(new Native.POINT { X = x, Y = y }, 2); var i = new MONITORINFO { size = Marshal.SizeOf(typeof(MONITORINFO)) }; uint dx, dy; scale = GetDpiForMonitor(m, 0, out dx, out dy) == 0 ? dx / 96.0 : 1;
+    return GetMonitorInfo(m, ref i) ? Rectangle.FromLTRB(i.all.L, i.all.T, i.all.R, i.all.B) : Eyes.Main;
+  }
+  static long Size(string file) { try { return new FileInfo(file).Length; } catch { return -1; } }
+  static object There(int x, int y, int ms) {          // what is there now? Whoever takes longer than that to say it may mean something that has gone
+    object said = null; var t = new Thread(delegate() { object s; try { lock (Program.turn) s = At(x, y); } catch (Exception e) { s = Names.Error(e.Message); } said = s; }) { IsBackground = true };
+    t.Start(); return t.Join(ms) && said != null ? said : Names.Error("too slow");
+  }
+
+  static int newest;                                   // a new one ends the last
+  // gone: has whoever asked ended? pid: the app in front, asked: the file with the words of the user, and how long it was. Without a colour, it only says what is there.
+  public static Dict Answer(Dict q, Func<bool> gone) {
+    int x = Program.I(q, "x"), y = Program.I(q, "y"); string colour = Program.S(q, "colour"); if (colour == "") return new Dict { { "there", There(x, y, Program.I(q, "ms")) } };
+    int mine = Interlocked.Increment(ref newest), pid = Program.I(q, "pid"), looks; string stop = Program.S(q, "stop"), asked = Program.S(q, "asked"); long size = Convert.ToInt64(q["size"]); bool share = Program.B(q, "share"), keys = Program.B(q, "keys"); IntPtr front = IntPtr.Zero;
+    if (stop == "") stop = Esc.StopFile; double scale, saw; var screen = Monitor(x, y, out scale); var place = new Point(x, y); var t = Stopwatch.StartNew(); IntPtr dc = Screen(); timeBeginPeriod(1);   // without this, a sleep of 1 ms takes up to 16
+    bool waiting = true; new Thread(delegate() { while (waiting) { var s = Stopwatch.StartNew(); try { Ahead(x, y); } catch { } int rest = (int)Math.Max(100, 2 * s.ElapsedMilliseconds); for (int i = 0; waiting && i < rest; i += 20) Thread.Sleep(20); } }) { IsBackground = true }.Start();   // at most a third of the time, because the app has to answer that itself
+    try {
+      using (var piece = new Piece(dc, Dots(x, y, scale, screen))) {
+        string why = Watch(piece.Look, delegate {
+          if (mine != newest || gone()) return "gone"; if (stop != "" && File.Exists(stop)) return "stop";
+          var s = State(); double none; var now = new Point((int)s["x"], (int)s["y"]);
+          var hand = Hand(place, now, Monitor(now.X, now.Y, out none).Location, share, unchecked((int)((uint)Environment.TickCount - Hands.LastOwn)) - (int)((double)s["idle"] * 1000), keys && ((int[])s["held"]).Length > 0); if (hand != "") return hand;
+          if (asked != "" && Size(asked) != size) return "said";
+          var h = Window(); if (h != front && h != IntPtr.Zero) { int p; lock (Program.turn) p = Owner(h); if (p != pid) return "front"; front = h; } return "";
+        }, colour, Program.I(q, "ms"), t, out looks, out saw); waiting = false;
+        var said = new Dict { { "why", why }, { "looks", looks }, { "each", Math.Round(t.Elapsed.TotalMilliseconds / Math.Max(1, looks), 1) } };
+        if (why == "seen") { double was = t.Elapsed.TotalMilliseconds; said["there"] = There(x, y, 250); said["check"] = Math.Round(t.Elapsed.TotalMilliseconds - was, 1); said["took"] = Math.Round(t.Elapsed.TotalMilliseconds - saw, 1); }
+        return said;
+      }
+    } finally { waiting = false; timeEndPeriod(1); ReleaseDC(IntPtr.Zero, dc); }
+  }
+}
 // ---------------------------------------------------------------- the clipboard is only lent
 // The text is put there as a promise: Windows asks for it at the moment when an app pastes. So it is known when the app has taken it, and what the user had
 // copied is back right after that. The history of the clipboard is told to leave it alone.
@@ -439,16 +552,27 @@ static class Names {
   static AutomationElement Page(IntPtr h) {
     try { using (Ask(false).Activate()) return AutomationElement.FromHandle(h).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document)).Cast<AutomationElement>().Where(d => IsPage(d) && Seen(d.Cached.BoundingRectangle)).OrderByDescending(d => d.Cached.BoundingRectangle.Width * d.Cached.BoundingRectangle.Height * (Value(d) == "" ? 0.01 : 1)).FirstOrDefault(); } catch { return null; }
   }
-  static void About(Dict d, IntPtr h, List<AutomationElement> way) {
+  // The words of a window take by far the longest, because all of it is searched. While click_when is waiting, they are read ahead again and again. At the moment of the click,
+  // the button, all that it is in, the window and the page are asked anew, and only if those are still the same, the words that were read last count.
+  public class Read { public IntPtr h; public string of, words; public int at; }
+  static volatile Read read;
+  public static string Recent(Read k, IntPtr h, string of, int now) { return k != null && k.h == h && k.of == of && unchecked(now - k.at) < 700 ? k.words : null; }
+  static string Which(Dict d, AutomationElement part) { object url; return d["window"] + "|" + (d.TryGetValue("url", out url) ? url : "") + "|" + (part == null ? "" : string.Join(".", part.GetRuntimeId())); }
+  public static void Ahead(int x, int y) {
+    AutomationElement hit; using (Ask(false).Activate()) hit = AutomationElement.FromPoint(new System.Windows.Point(x, y)); if (hit == null) return;
+    About(new Dict(), Native.GetAncestor(Native.WindowFromPoint(new Native.POINT { X = x, Y = y }), 2), Way(hit), "keep");
+  }
+  static void About(Dict d, IntPtr h, List<AutomationElement> way, string how = "") {
     if (h == IntPtr.Zero) return; d["window"] = Cut(Win.Text(h), 200); AutomationElement page = way == null ? Page(h) : way.FirstOrDefault(IsPage), sheet = null;
     if (way != null) sheet = way.FirstOrDefault(e => e.Cached.ControlType == ControlType.Window && e.Cached.ClassName == "#32770" || Regex.IsMatch(e.Cached.ClassName ?? "", "Dialog"));
     if (sheet == null && Win.Class(h) == "#32770") sheet = From(h);
     if (page != null) { string url = Value(page); d["page"] = Cut(Name(page) + " " + url, 400); d["url"] = Cut(url, 2000); }
-    d["dialog"] = sheet != null; d["words"] = Cut(string.Join(" | ", Texts(sheet ?? page ?? From(h), 40)), 1500);
+    d["dialog"] = sheet != null; string of = how == "" ? "" : Which(d, sheet ?? page), words = how == "recent" ? Recent(read, h, of, Environment.TickCount) : null; int began = Environment.TickCount;
+    d["words"] = words = words ?? Cut(string.Join(" | ", Texts(sheet ?? page ?? From(h), 40)), 1500); if (how == "keep") read = new Read { h = h, of = of, words = words, at = began };
   }
   static List<AutomationElement> Way(AutomationElement e) {
-    var out_ = new List<AutomationElement>(); var walk = TreeWalker.ControlViewWalker;
-    using (Ask(false).Activate()) for (int i = 0; i < 40 && e != null; i++) { var u = e.GetUpdatedCache(CacheRequest.Current); out_.Add(u); if (u.Cached.ControlType == ControlType.Window && walk.GetParent(e) == AutomationElement.RootElement) break; e = walk.GetParent(e); if (e == AutomationElement.RootElement) break; }
+    var out_ = new List<AutomationElement>(); var ask = Ask(false);   // e has been read just now. One question for each step up; #32769 is the desktop, above all windows
+    for (int i = 0; i < 40 && e != null && e.Cached.ClassName != "#32769"; i++) { out_.Add(e); e = TreeWalker.ControlViewWalker.GetParent(e, ask); }
     return out_;
   }
   static AutomationElement Focused(int pid) {
@@ -466,7 +590,7 @@ static class Names {
           string r = Role(way[i]), n = Name(way[i]); if (i > 0 && !Press(r) && !Field(r)) continue;
           if (n == "" && !Field(r) && r != "AXWindow" && (Press(r) || i == 0)) n = Cut(string.Join(" ", Texts(way[i], 6)), 200); chain.Add(new Dict { { "role", r }, { "name", n }, { "secure", way[i].Cached.IsPassword } });
         }
-        var d = new Dict { { "chain", chain }, { "pid", pid == 0 ? Win.Of(h).pid : pid } }; About(d, h, way); return d;
+        var d = new Dict { { "chain", chain }, { "pid", pid == 0 ? Win.Of(h).pid : pid } }; About(d, h, way, a.Length > 4 ? a[4] : ""); return d;
       }
       case "focus": {
         var d = new Dict(); var f = Focused(pid); var h = Main(pid);
@@ -586,9 +710,10 @@ static class Opener {
 
 static class Program {
   static readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 50 };
-  static int I(Dict d, string k) { return Convert.ToInt32(d[k]); }
-  static string S(Dict d, string k) { object v; return d.TryGetValue(k, out v) && v != null ? v.ToString() : ""; }
-  static bool B(Dict d, string k) { object v; return d.TryGetValue(k, out v) && v is bool && (bool)v; }
+  public static int I(Dict d, string k) { return Convert.ToInt32(d[k]); }
+  public static string S(Dict d, string k) { object v; return d.TryGetValue(k, out v) && v != null ? v.ToString() : ""; }
+  public static bool B(Dict d, string k) { object v; return d.TryGetValue(k, out v) && v is bool && (bool)v; }
+  public static Func<Dict, object> Else = Do;          // a test puts a pretend computer here
   static object Do(Dict q) {
     switch (S(q, "do")) {
       case "state": return Hands.State();
@@ -631,14 +756,19 @@ static class Program {
     var only = new PipeSecurity(); only.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User, PipeAccessRights.FullControl, AccessControlType.Allow));
     for (int i = 0; i < 4; i++) { var t = new Thread(delegate() { Serve(a[0], only); }); t.IsBackground = i > 0; t.Start(); }   // the launcher and the tools may ask at the same time
   }
-  static readonly object turn = new object();
-  static void Serve(string name, PipeSecurity only) {
+  public static readonly object turn = new object();
+  [DllImport("kernel32.dll")] static extern bool PeekNamedPipe(IntPtr pipe, IntPtr to, uint size, IntPtr read, IntPtr there, IntPtr left);
+  public static void Serve(string name, PipeSecurity only) {
     System.Threading.Thread.CurrentThread.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
     for (;;) using (var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 4, PipeTransmissionMode.Byte, PipeOptions.None, 65536, 65536, only)) {
       try {
         pipe.WaitForConnection(); var r = new StreamReader(pipe, new UTF8Encoding(false)); string line;
         while ((line = r.ReadLine()) != null) {
-          object said; try { lock (turn) said = Do(json.Deserialize<Dict>(line)); } catch (Exception e) { said = new Dict { { "error", (e.InnerException ?? e).Message } }; }
+          object said; try {
+            Dict q; lock (turn) q = json.Deserialize<Dict>(line);
+            if (S(q, "do") == "watch") said = Spot.Answer(q, delegate { return !PeekNamedPipe(pipe.SafePipeHandle.DangerousGetHandle(), IntPtr.Zero, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero); });   // may take a minute, and the others need their answers
+            else lock (turn) said = Else(q);
+          } catch (Exception e) { said = new Dict { { "error", (e.InnerException ?? e).Message } }; }
           var b = Encoding.UTF8.GetBytes(json.Serialize(said) + "\n"); pipe.Write(b, 0, b.Length); pipe.Flush();
         }
       } catch (IOException) { }

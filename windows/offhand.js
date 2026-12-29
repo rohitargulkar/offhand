@@ -12,7 +12,7 @@ const MODEL = process.env.OFFHAND_MODEL || 'claude-sonnet-5-6', EFFORT = process
 const FRESH_ABOVE = Number(process.env.OFFHAND_FRESH) || 45000;   // tokens. A longer conversation starts afresh, with the words but without the old pictures
 const file = name => path.join(RUN, name), put = (name, text) => { const f = file(name), half = f + '.new'; fs.writeFileSync(half, String(text)); fs.renameSync(half, f); };
 const get = name => { try { return fs.readFileSync(file(name), 'utf8'); } catch (e) { return ''; } }, has = name => fs.existsSync(file(name)), drop = name => { try { fs.unlinkSync(file(name)); } catch (e) {} };
-const tty = process.stdout.isTTY, C = tty ? { dim: '\x1b[2m', cyan: '\x1b[36m', green: '\x1b[32m', yellow: '\x1b[33m', red: '\x1b[31m', off: '\x1b[0m' } : { dim: '', cyan: '', green: '', yellow: '', red: '', off: '' };
+const tty = process.stdout.isTTY || process.env.OFFHAND_TTY === '1', C = tty ? { dim: '\x1b[2m', cyan: '\x1b[36m', green: '\x1b[32m', yellow: '\x1b[33m', red: '\x1b[31m', off: '\x1b[0m' } : { dim: '', cyan: '', green: '', yellow: '', red: '', off: '' };
 const clean = s => String(s === undefined || s === null ? '' : s).replace(/[\x00-\x08\x0B-\x1F\x7F-\x9F\u202A-\u202E\u2066-\u2069]/g, ' ');   // what comes from a page must not steer this window
 const short = (s, n) => { s = clean(s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '\u2026' : s; };
 
@@ -30,6 +30,7 @@ function describe(name, a) {
   switch (name) {
     case 'screenshot': return '\u{1F440} look at the screen'; case 'zoom': return '\u{1F50D} zoom in'; case 'list_elements': return '\u{1F440} read the names of the buttons';
     case 'click': return '\u{1F5B1}  ' + (a.clicks > 1 ? 'double-' : a.button && a.button !== 'left' ? a.button + '-' : '') + 'click ' + (a.target ? '"' + short(a.target, 60) + '"' : at(a.x, a.y));
+    case 'click_when': return '\u26A1 click ' + (a.target ? '"' + short(a.target, 60) + '"' : at(a.x, a.y)) + ' the moment it ' + (a.colour === 'change' ? 'changes' : 'is ' + short(a.colour, 12)) + (Number(a.times) > 1 ? ', ' + Number(a.times) + ' times' : '');
     case 'click_element': return '\u{1F5B1}  click "' + short(a.name, 60) + '"'; case 'move_mouse': return '\u{1F5B1}  move the mouse'; case 'drag': return '\u{1F5B1}  drag'; case 'scroll': return '\u{1F5B1}  scroll ' + short(a.direction, 8);
     case 'type_text': return '\u2328\uFE0F  type "' + short(a.text, 60) + '"' + (a.press_return ? ' and Enter' : ''); case 'press_key': return '\u2328\uFE0F  press ' + short(a.keys, 30);
     case 'open_app': return '\u{1F680} open ' + short(a.name, 40); case 'open_url': return '\u{1F310} open ' + short(a.url, 70); case 'quit_app': return '\u{1F6AA} close ' + short([].concat(a.names || 'everything except ' + [].concat(a.except || []).join(', ')).join(', '), 60);
@@ -145,7 +146,13 @@ function instant(text) {
   lastInstant = () => { drop('STOP'); hands.CFG.instant = true; const r = way ? hands.callTool({ name: 'scroll', arguments: { direction: way[1], amount: /a lot/.test(s) ? 12 : /a (bit|little)/.test(s) ? 3 : 6 } }) : hands.callTool({ name: 'press_key', arguments: { keys: k[1] } }); return !r.isError; }; return lastInstant();
 }
 let stoppedLast = false, interactive = false, rl = null;
-function show(line) { if (interactive && rl && tty) { readline.cursorTo(process.stdout, 0); readline.clearLine(process.stdout, 0); console.log(line); if (!now || now.question) rl.prompt(true); } else console.log(line); }
+// A line for you. What you are typing just now moves below it. The prompt must not begin with a new line: readline goes up by as many lines as it has before it draws
+// it again, and wipes from there. On 29 December 2026 that took away every line shown between two tasks: what you had said, "Listening", and that the microphone is muted.
+let live = false;
+function wipe() { if (rl.prevRows) readline.moveCursor(process.stdout, 0, -rl.prevRows); readline.cursorTo(process.stdout, 0); readline.clearScreenDown(process.stdout); rl.prevRows = 0; live = false; }
+function show(line) { if (interactive && rl && tty) { wipe(); console.log(line); if (!now || now.question || rl.line) rl.prompt(true); } else console.log(line); }
+// The words while you are still talking, in place of the prompt. Without words, the prompt comes back.
+function showLive(text) { if (!interactive || !rl || !tty) return; if (text && !now && !rl.line) { wipe(); live = true; const s = clean(text).replace(/\s+/g, ' '), n = (process.stdout.columns || 80) - 6; process.stdout.write(C.dim + '\u{1F3A4} ' + (s.length > n ? '\u2026' + s.slice(1 - n) : s) + C.off); } else if (live) { wipe(); rl.prompt(true); } }
 
 function setUp() {
   if (process.platform !== 'win32') { console.error('This is the Windows version. On a Mac, run ./offhand'); process.exit(1); }
@@ -169,15 +176,18 @@ async function main() {
   if (words.length) { process.on('SIGINT', () => { if (now) now.stop('you pressed Ctrl+C'); }); const r = await run(words.join(' ')); process.exit(r.ok ? 0 : r.how === 'stopped' ? 130 : 1); }
   interactive = true; warm = start(); const queue = []; let busy = false; const { there } = require('./ears.js'), { Meant } = require('./meant.js'); meant = new Meant(path.join(STATE, 'loudness')); voice.open();
   console.log(C.cyan + 'Offhand' + C.off + C.dim + ' for Windows. Tell me what to do. Hold Esc to stop, /quit to end.' + C.off);
-  rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: '\n' + C.cyan + '\u203A ' + C.off, terminal: tty }); rl.prompt();
-  async function next() { if (busy) return; busy = true; while (queue.length) { order('working on'); voice.begins(queue[0]); const r = await run(queue.shift()); order('working off'); voice.finished(r); meant.over(NOT_ME.test(r.last || '') && !r.steps, Date.now()); warm = warm && !warm.gone && warm.session === session ? warm : start(); } busy = false; rl.prompt(); }
+  rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: C.cyan + '\u203A ' + C.off, terminal: !!tty }); rl.prompt();
+  async function next() { if (busy) return; busy = true; while (queue.length) { order('working on'); voice.begins(queue[0]); const r = await run(queue.shift()); order('working off'); voice.finished(r); meant.over(NOT_ME.test(r.last || '') && !r.steps, Date.now()); warm = warm && !warm.gone && warm.session === session ? warm : start(); } busy = false; if (tty) { wipe(); console.log(''); } rl.prompt(); }
+  // For "it doesn't hear me": what came from the ears, and what became of it. It goes with the window. Words only if they were meant for Offhand.
+  const noted = (e, what) => { try { fs.appendFileSync(file('heard'), new Date().toISOString() + ' ' + e.on + ' loud ' + (e.bars || 0) + ' ' + what + '\n'); } catch (x) {} };
   heard = e => {
-    const t = Date.now(); if (voice.hears(e, t)) return;     // it heard itself, or that was only for the voice
-    if (e.on === 'ready') return show(C.dim + '\u{1F3A4} Listening. Just talk. /mic switches the microphone off.' + C.off); if (e.on === 'problem') return show(C.yellow + '\u26A0\uFE0F  ' + short(e.why, 200) + C.off); if (e.on === 'silent') return show(C.yellow + '\u26A0\uFE0F  The microphone gives no sound at all. Is the microphone key switched off?' + C.off);
+    const t = Date.now(), part = e.on === 'words' || e.on === 'early'; if (voice.hears(e, t)) { if (!part) noted(e, 'not counted: while it was speaking itself'); return showLive(''); }   // it heard itself, or that was only for the voice
+    if (part) return showLive(e.text); if (e.on !== 'prompt') noted(e, e.why || '');
+    if (e.on === 'ready') return show(C.dim + '\u{1F3A4} Listening. Just talk. /mic switches the microphone off.' + C.off); if (e.on === 'problem') return show(C.yellow + '\u26A0\uFE0F  ' + short(e.why, 200) + C.off); if (e.on === 'silent') return show(C.yellow + '\u26A0\uFE0F  I can\u2019t hear you: the microphone is muted in Windows. Press the key with the microphone on your keyboard.' + C.off); if (e.on === 'sound') return show(C.green + '\u{1F3A4} Now I can hear you.' + C.off);
     if (e.on === 'stop') { if (now) now.stop('you said "stop"'); return; } if (e.on !== 'prompt') return;
     if (now && now.question) { if (meant.answers(e, t)) { show('\u{1F3A4} ' + clean(e.text)); put('reply', e.text); now.question = ''; } else show(C.dim + 'Was that you? Say it again, or type it.' + C.off); return; }
-    if (!meant.is(e, t, !!now)) { if (meant.leftOut(e, t)) show(C.dim + '\u201C' + short(e.text, 60) + '\u201D  Was that for me? Say it again.' + C.off); return; }
-    meant.taken(e, t, !!now); show('\u{1F3A4} ' + clean(e.text)); if (voice.takes(e.text)) return; if (/^(?:(?:okay|ok|please)[ ,]+)*(?:stop listening|(?:turn|switch) (?:off )?(?:the |your )?(?:mic|microphone)(?: off)?|microphone off)[ .!]*$/i.test(e.text)) return listen(false);
+    if (!meant.is(e, t, !!now)) { noted(e, 'left out'); if (meant.leftOut(e, t)) show(C.dim + '\u201C' + short(e.text, 60) + '\u201D  Was that for me? Say it again.' + C.off); else showLive(''); return; }
+    noted(e, 'taken: ' + short(e.text, 200)); meant.taken(e, t, !!now); show('\u{1F3A4} ' + clean(e.text)); if (voice.takes(e.text)) return; if (/^(?:(?:okay|ok|please)[ ,]+)*(?:stop listening|(?:turn|switch) (?:off )?(?:the |your )?(?:mic|microphone)(?: off)?|microphone off)[ .!]*$/i.test(e.text)) return listen(false);
     if (/^hello\?$/i.test(e.text)) return show(C.cyan + '\u{1F4AC} ' + C.off + 'I\u2019m listening. What can I do?'); if (now) return now.say(e.text); if (instant(e.text)) { meant.over(false, Date.now()); return show(C.green + '\u26A1 Done' + C.off); } queue.push(e.text); next();
   };
   if ((there() || process.env.OFFHAND_EARS_JS) && process.env.OFFHAND_LISTEN !== '0') listen(true);

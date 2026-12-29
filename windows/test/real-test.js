@@ -1,5 +1,5 @@
 // The real eyes and hands, in a window made for it (window.cs).   node windows/test/real-test.js
-// It moves the real mouse and types for about 15 seconds, so only run it when nobody is working on this computer. It begins once the mouse and the keyboard have
+// It moves the real mouse and types for about 45 seconds, so only run it when nobody is working on this computer. It begins once the mouse and the keyboard have
 // been quiet for 3 seconds, and holds still whenever somebody touches them. Hold Esc to stop it.
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path'), { spawn, spawnSync } = require('child_process'), pipe = require('../pipe.js'), { helper } = require('../compile.js'), { load } = require('../server.js');
@@ -35,6 +35,17 @@ try {
   let t = Date.now(); r = call('wait', { seconds: 5, wait_for: 'Purple elephants' }); check('it reads words in the picture: ' + (Date.now() - t) + ' ms', /is there/.test(r), r);
   r = call('do_plan', { steps: [{ click: 'Your name' }, { keys: 'ctrl+a' }, { type: 'Plan' }, { click: 'Reject all', if_there: true }, { click: 'Show more' }, { click: 'Later button' }] }); check('a plan: an "if", and a button that only comes later', /^Done, all 6 steps/.test(r) && state()[0] === 'Plan' && /later/.test(log()), r + log().slice(-200));
   t = Date.now(); for (let i = 0; i < 3; i++) call('click_element', { name: 'Count' }); check('three clicks by name, with a look after each: ' + Math.round((Date.now() - t) / 3) + ' ms each', /count 4/.test(log()));
+  // The instant click, on a traffic light in the window. What it says about the looks is the first measurement of what a look at a small piece of the real screen costs
+  const l = state()[5].split(',').map(Number), light = { x: l[0] * 1280 / 1920, y: l[1] * 800 / 1200, target: 'start of the reaction test' }, watched = () => (fs.readFileSync(run + '/log', 'utf8').match(/WATCHED .*/g) || ['']).pop();
+  r = call('click_when', Object.assign({ colour: 'green', times: 5, click_first: true, seconds: 25 }, light)); const ms = (log().match(/light \d+ ms/g) || []).map(s => parseInt(s.slice(6), 10));
+  check('the instant click: ' + ms.join(', ') + ' ms after it had turned green', /^Done: clicked 5 times/.test(r) && ms.length === 5 && ms.every(m => m < 200) && !/too early/.test(log()), r + log().slice(-200)); console.log('        ' + watched());
+  // What ends it. Somebody else plays you, over a pipe of their own, because this program is waiting
+  const meanwhile = (...steps) => spawn(process.execPath, ['-e', 'const p = require(process.argv[1]), a = p.connect(process.argv[2]); for (const [ms, q] of JSON.parse(process.argv[3])) { p.sleep(ms); a(q); } require("fs").writeFileSync(process.argv[4], String(Date.now()));', path.join(__dirname, '..', 'pipe.js'), h.name, JSON.stringify(steps), D + '/began'], { stdio: 'ignore', windowsHide: true });
+  for (const [name, words, ...steps] of [['your mouse', /using the computer/, [1500, { do: 'move', x: l[0] + 60, y: l[1] }]], ['the mouse in the corner', /EMERGENCY STOP/, [1500, { do: 'move', x: 0, y: 0 }]], ['Esc, held down', /EMERGENCY STOP|using the computer/, [1500, { do: 'key', vk: 27, down: true }]]]) {
+    const own = load(ask, { HOME: os.homedir().replace(/\\/g, '/'), OFFHAND_ELEMENTS: 'windows', OFFHAND_STOP_FILE: run + '/STOP', OFFHAND_LOG: run + '/log', OFFHAND_ASKED_FILE: run + '/asked', OFFHAND_STATE: D, OFFHAND_NO_VOICE: '1' }); if (ask({ do: 'front' }).pid !== w.pid) throw new Error('SOMEBODY');
+    meanwhile(...steps); const a = own.callTool({ name: 'click_when', arguments: Object.assign({ colour: 'purple', seconds: 6 }, light) }).content[0].text, over = Date.now(); ask({ do: 'key', vk: 27, down: false }); pipe.sleep(300); const took = over - Number(fs.readFileSync(D + '/began', 'utf8'));
+    check(name + ' ends it, and all is over after ' + took + ' ms', words.test(a) && took < 1200, a); try { fs.unlinkSync(run + '/STOP'); } catch (e) {}
+  }
   // the stop: Esc, really held down, by the helper itself
   setTimeout(() => {}, 0); ask({ do: 'key', vk: 27, down: true }); pipe.sleep(900); ask({ do: 'key', vk: 27, down: false }); r = call('click_element', { name: 'Count' }); check('holding Esc stops everything', /EMERGENCY STOP \(Esc held down\)/.test(r) && !/count 5/.test(log()), r);
 } catch (e) { if (e.message === 'SOMEBODY') { bad++; console.log('ENDED: another window is in front, so somebody is back at the computer. Nothing more is clicked or typed.'); } else check('no error', false, e.stack); }
