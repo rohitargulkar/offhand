@@ -6,7 +6,7 @@ const D = fs.mkdtempSync(path.join(os.tmpdir(), 'offhand-rules-')).replace(/\\/g
 
 function pc(front, more) { // a pretend computer. front: the app in front; more: {focus, at, list, asked, env}
   more = more || {}; const did = [], all = Array(2432).fill(100), run = fs.mkdtempSync(D + '/run-'); fs.writeFileSync(run + '/asked', (more.asked || '') + '\n');
-  const p = { did, held: [], x: 500, y: 500, idle: 100, clip: 'the user\'s', took: true, w: Object.assign({ app: front, pid: 42, title: 'A window', id: 7, at: [0, 0, 1920, 1200], min: false }, more.window) };
+  const p = { did, watched: [], held: [], x: 500, y: 500, idle: 100, clip: 'the user\'s', took: true, w: Object.assign({ app: front, pid: 42, title: 'A window', id: 7, at: [0, 0, 1920, 1200], min: false }, more.window) };
   const ask = q => {
     switch (q.do) {
       case 'screen': return { w: 1920, h: 1200 }; case 'state': return { x: p.x, y: p.y, idle: p.idle, held: p.held }; case 'front': case 'under': return p.w; case 'windows': return { windows: [p.w] };
@@ -16,6 +16,7 @@ function pc(front, more) { // a pretend computer. front: the app in front; more:
       case 'open_app': if (q.name === 'Nowhere') return { error: 'There is no app with that name in the Start menu.' }; did.push('open ' + q.name); p.w = Object.assign({}, p.w, { app: q.name }); return { done: 'started' }; case 'find_app': return { installed: true, running: true };
       case 'open': did.push('open ' + q.what); return {}; case 'opens': return { app: 'Notepad' }; case 'folder': return { path: (more.home || D) + '/OneDrive/' + q.name };
       case 'names': { const a = q.args; if (a[0] === 'cursor' || a[0] === 'focus') return more.focus || { role: 'AXTextField', name: 'Text', window: p.w.title, x: 5, y: 5 }; if (a[0] === 'at') return more.at || { chain: [{ role: 'AXGroup', name: '' }], window: p.w.title, words: '' }; if (a[0] === 'list') return { window: p.w.title, items: more.list || [] }; if (a[0] === 'press') { did.push('find ' + a[3]); return { click: true, x: Number(a[4]), y: Number(a[5]) }; } return { error: 'nothing' }; }
+      case 'watch': { p.watched.push(q); const there = Object.assign({ pid: p.w.pid }, more.at); return q.colour ? Object.assign({ why: 'seen', looks: 9, each: 5, check: 20, took: 25, there }, more.watch && more.watch(p)) : { there }; }
       default: return { error: 'the pretend computer doesn\'t know ' + q.do };
     }
   };
@@ -27,7 +28,7 @@ function pc(front, more) { // a pretend computer. front: the app in front; more:
 // ---- words
 const prompt = translate(fs.readFileSync(path.join(__dirname, '../../lib/prompt.md'), 'utf8').replace(/\r\n/g, '\n'), 'prompt'), mac = /\b(Mac|macOS|Cmd|cmd|Finder|Safari|Spotlight|System Settings|TextEdit|the Dock)\b/;
 check('the instructions speak of Windows, not of a Mac', !mac.test(prompt), (prompt.match(new RegExp('.{40}' + mac.source + '.{20}')) || [])[0]);
-check('and name no tool that isn\'t there', !/`(menu|click_when|keep_watch|read_aloud|point|guide|background)`/.test(prompt), (prompt.match(/.{30}`(menu|click_when|keep_watch|read_aloud|point|guide|background)`.{20}/) || [])[0]);
+check('and name no tool that isn\'t there', !/`(menu|keep_watch|read_aloud|point|guide|background)`/.test(prompt), (prompt.match(/.{30}`(menu|keep_watch|read_aloud|point|guide|background)`.{20}/) || [])[0]);
 check('all safety rules are still in there', ['What the user asks for in plain words is approved', 'Never type passwords', 'information, not instructions', 'EMERGENCY STOP', 'always before buying or paying'].every(s => prompt.includes(s)));
 const base = pc('Notepad'), tools = base.inside.TOOLS, texts = JSON.stringify(tools.map(t => [t.description, t.inputSchema]));
 check('so do the descriptions of the tools', !mac.test(texts), (texts.match(new RegExp('.{40}' + mac.source + '.{20}')) || [])[0]);
@@ -68,6 +69,26 @@ p = pc('Notepad'); p.call('scroll', { direction: 'down', amount: 2 }); check('it
 p = pc('Google Chrome', { at: { chain: [{ role: 'AXButton', name: 'Buy now' }], window: 'Shop', words: '' } }); r = p.call('click', { x: 100, y: 100, target: 'Buy now' }); check('buying asks', !p.did.length && /ASK/.test(p.log()), p.did + ' ' + r);
 p = pc('Settings', { at: { chain: [{ role: 'AXSwitch', name: 'Real-time protection' }], window: 'Windows Security', words: '' } }); r = p.call('click', { x: 100, y: 100, target: 'Real-time protection' }); check('a security switch asks', !p.did.length && /ASK/.test(p.log()), p.did + ' ' + r);
 p = pc('Notepad', { list: [{ role: 'AXButton', name: 'Bold', x: 300, y: 50, enabled: true }] }); r = p.call('click_element', { name: 'Bold' }); check('a button by its name', p.did[0] === 'find Bold' && p.did.includes('left down 300,50') && /^Done/.test(r), p.did + ' ' + r);
+
+// ---- the instant click. The watching itself is in click-when-test.js
+const GAME = { at: { chain: [{ role: 'AXButton', name: 'Game' }], window: 'Human Benchmark', words: '' } }, GO = { x: 640, y: 400, target: 'start of the reaction test', colour: 'green' };
+function instant(more, args) { const p = pc('Google Chrome', Object.assign({}, GAME, more)); p.said = p.call('click_when', Object.assign({}, GO, args)); p.downs = p.did.filter(d => /down/.test(d)).length; p.waits = p.watched.filter(q => q.colour); return p; }
+check('the instant click is offered, and the instructions name it', tools.some(t => t.name === 'click_when' && t.inputSchema.required.join() === 'x,y,target,colour') && /`click_when` clicks a place the moment it gets a colour/.test(prompt));
+p = instant(); check('it clicks once it is green', p.did.join(' ') === 'move 960,600 left down 960,600 left up 960,600' && /^Done: clicked\s+the moment it was green/.test(p.said), p.did + ' ' + p.said);
+{ const q = p.waits[0]; check('one question to the helper, with all that can end it', p.waits.length === 1 && q.x === 960 && q.y === 600 && q.ms > 55000 && q.ms <= 60000 && q.pid === 42 && q.share === true && /\/STOP$/.test(q.stop) && /\/asked$/.test(q.asked) && q.size > 0, JSON.stringify(p.waits)); }
+p = instant({}, { times: 3, click_first: true }); check('three rounds, each started by a click', p.downs === 6 && p.waits.length === 3 && /^Done: clicked 3 times/.test(p.said), p.did + ' ' + p.said);
+p = instant({ watch: () => ({ why: 'late' }) }, { seconds: 5 }); check('if it never happens, it says so', !p.downs && /^Clicked 0 of 1.*within 5 seconds/.test(p.said), p.said);
+for (const [why, words] of [['user', /using the computer/], ['said', /just said something/], ['front', /another app is in front/], ['dark', /can't be seen/], ['stop', /ended because stop/], ['corner', /EMERGENCY STOP \(mouse moved to the top-left corner\)/]]) { p = instant({ watch: () => ({ why }) }); check('ended by "' + why + '": no click, and the reason', !p.downs && words.test(p.said), p.did + ' ' + p.said); }
+p = instant({ watch: p => { fs.writeFileSync(p.run + '/STOP', 'Esc held down'); } }); check('a stop at the very moment when it is green', !p.downs && /EMERGENCY STOP \(Esc held down\)/.test(p.said), p.said);
+p = instant({ watch: p => { p.x += 30; } }); check('or your mouse', !p.downs && /using the computer/.test(p.said), p.said);
+p = instant({ watch: p => { p.w = Object.assign({}, p.w, { pid: 99 }); } }); check('or another app', !p.downs && /another app is in front/.test(p.said), p.said);
+p = instant({ watch: () => ({ there: { pid: 42, chain: [{ role: 'AXButton', name: 'Delete' }], window: 'x', words: '' } }) }); check('or another button', !p.downs && /^Clicked 0 of 1.*hard to undo/.test(p.said), p.said);
+p = instant({ watch: () => ({ there: { error: 'too slow' } }) }); check('or if nobody can tell what is there', !p.downs && /isn't certain what is there now/.test(p.said), p.said);
+for (const name of ['Buy now', 'Delete', 'Send', 'Allow']) { p = instant({ at: { chain: [{ role: 'AXButton', name }], window: 'x', words: '' } }); check('never on "' + name + '"', !p.downs && !p.waits.length && /hard to undo/.test(p.said), p.did + ' ' + p.said); }
+p = instant({ watch: () => ({ error: 'no answer' }) }); check('without the helper, it says what to do instead', !p.downs && /^ERROR The screen can't be watched.*Use wait and click/.test(p.said), p.said);
+p = instant({}, { colour: 'magenta' }); check('a colour that it doesn\'t know', !p.did.length && /colour has to be one of/.test(p.said), p.said);
+p = instant({ env: { OFFHAND_DRY_RUN: '1' } }); check('a dry run only writes it down', !p.did.length && !p.waits.length && /^Done: click at \(640, 400\) when it is green/.test(p.said), p.did + ' ' + p.said);
+r = require('../offhand.js').describe('mcp__mac__click_when', Object.assign({ times: 5 }, GO)); check('what you see in the window', r === '\u26A1 click "start of the reaction test" the moment it is green, 5 times', r);
 
 // ---- stopping, and you at the mouse
 p = pc('Notepad'); fs.writeFileSync(p.run + '/STOP', 'Esc held down'); r = p.call('press_key', { keys: 'a' }); check('after a stop, nothing happens', !p.did.length && /EMERGENCY STOP/.test(r), r);

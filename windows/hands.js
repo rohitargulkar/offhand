@@ -189,7 +189,7 @@ existing = function (given, what) { var p = filePath(given, what); if (!diskInfo
 var plainBad = badName; badName = function (n) { return plainBad(n) || /[<>"|?*\\]|[. ]$/.test(n) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(n); };
 
 // ---------------------------------------------------------------- the tools that there are here, in the words of Windows
-var LATER = ['menu', 'click_when', 'keep_watch', 'read_aloud', 'point', 'guide', 'background'];
+var LATER = ['menu', 'keep_watch', 'read_aloud', 'point', 'guide', 'background'];
 for (var i = TOOLS.length - 1; i >= 0; i--) if (LATER.indexOf(TOOLS[i].name) >= 0) TOOLS.splice(i, 1);
 (function inWords(o) { Object.keys(o).forEach(function (k) { if (k === 'description' && typeof o[k] === 'string') o[k] = WIN.translate(o[k], 'text'); else if (o[k] && typeof o[k] === 'object') inWords(o[k]); }); })(TOOLS);
 TOOLS.forEach(function (t) { var m = t.inputSchema.properties && t.inputSchema.properties.modifiers; if (m) m.items.enum = ['ctrl', 'shift', 'alt', 'win']; });

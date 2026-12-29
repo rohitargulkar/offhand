@@ -43,11 +43,14 @@ It never uses an API key, only the official `claude` program with your own plan.
 | `words.js` | the instructions and descriptions in the words of Windows: Ctrl for Cmd, File Explorer for Finder |
 | `helper.cs` | mouse, keys, windows, names of buttons, pictures, reading, clipboard. `compile.js` builds it once with the compiler that comes with Windows |
 | `pipe.js` | the connection to the helper |
+| `click-when.js` | the instant click, for reaction tests: `helper.cs` watches one place and answers once, this checks what is there and clicks. The order and the checks are those of `clickEach()` in `lib/mac-mcp.js`: what changes there has to change here |
 | `key.cs` | Alt + the Copilot key |
 | `ears.js`, `mic.cs` | listening: pauses, "stop", short commands. The model is Parakeet Unified in `.offhand\speech` |
 | `meant.js` | was that for Offhand? With the rules of `../lib/listen.js` |
 
 Measured on an HP OmniBook 5: a look at the screen 35 ms, reading all its words about 120 ms, the names of the buttons in a window 10 to 75 ms.
+
+The instant click: of its own it needs 2 to 12 ms (measured with a picture in memory). On top come a look at the small piece of the screen, about one frame of the display (16 ms, estimated), and asking the app what is there (10 to 75 ms, from the numbers above). So expect 40 to 110 ms, where a person needs about 250. `real-test.js` measures it for real, and the log has a line `WATCHED` for each use. If a look turns out to take 16 ms or more, Desktop Duplication could save about one frame; it isn't built, because nobody has measured yet that it helps. It watches one place, so it is for reaction tests, and no help where the target moves, as in an aim trainer. That is the same on the Mac.
 
 ## Tests
 
@@ -55,14 +58,15 @@ Measured on an HP OmniBook 5: a look at the screen 35 ms, reading all its words 
 |---|---|
 | `node windows/brain-test.js` | the 489 checks of the thinking part, on a pretend computer |
 | `node windows/test/rules-test.js` | the rules of Windows, on a pretend computer |
+| `node windows/test/click-when-test.js` | the instant click, with a picture in memory for a screen and a pretend mouse. About 25 seconds |
 | `node windows/test/launcher-test.js` | the window, with a stand-in for Claude |
 | `node windows/test/ears-test.js` | the ears, with a computer voice from files. The microphone stays off |
-| `node windows/test/real-test.js` | **moves the real mouse** for about 25 seconds, in a window made for it |
+| `node windows/test/real-test.js` | **moves the real mouse** for about 45 seconds, in a window made for it |
 | `node windows/test/apps-test.js` | **uses the real mouse and keyboard** for about 30 seconds, in Calculator, Notepad and a browser |
 
 ## Not there yet
 
-The button and the bubble, Offhand's own voice, an installer for the speech model, `menu`, `click_when`, `keep_watch`, `read_aloud`, showing where something is, working in the background, other models, memory and setups.
+The button and the bubble, Offhand's own voice, an installer for the speech model, `menu`, `keep_watch`, `read_aloud`, showing where something is, working in the background, other models, memory and setups.
 
 # The plan it was built from
 ## What stays, and what is new

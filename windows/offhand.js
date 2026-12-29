@@ -30,6 +30,7 @@ function describe(name, a) {
   switch (name) {
     case 'screenshot': return '\u{1F440} look at the screen'; case 'zoom': return '\u{1F50D} zoom in'; case 'list_elements': return '\u{1F440} read the names of the buttons';
     case 'click': return '\u{1F5B1}  ' + (a.clicks > 1 ? 'double-' : a.button && a.button !== 'left' ? a.button + '-' : '') + 'click ' + (a.target ? '"' + short(a.target, 60) + '"' : at(a.x, a.y));
+    case 'click_when': return '\u26A1 click ' + (a.target ? '"' + short(a.target, 60) + '"' : at(a.x, a.y)) + ' the moment it ' + (a.colour === 'change' ? 'changes' : 'is ' + short(a.colour, 12)) + (Number(a.times) > 1 ? ', ' + Number(a.times) + ' times' : '');
     case 'click_element': return '\u{1F5B1}  click "' + short(a.name, 60) + '"'; case 'move_mouse': return '\u{1F5B1}  move the mouse'; case 'drag': return '\u{1F5B1}  drag'; case 'scroll': return '\u{1F5B1}  scroll ' + short(a.direction, 8);
     case 'type_text': return '\u2328\uFE0F  type "' + short(a.text, 60) + '"' + (a.press_return ? ' and Enter' : ''); case 'press_key': return '\u2328\uFE0F  press ' + short(a.keys, 30);
     case 'open_app': return '\u{1F680} open ' + short(a.name, 40); case 'open_url': return '\u{1F310} open ' + short(a.url, 70); case 'quit_app': return '\u{1F6AA} close ' + short([].concat(a.names || 'everything except ' + [].concat(a.except || []).join(', ')).join(', '), 60);
