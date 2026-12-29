@@ -92,7 +92,7 @@ static class Test {
   }
   static int Number(Dict q, int i) { return (int)double.Parse(((System.Collections.IEnumerable)q["args"]).Cast<object>().ElementAt(i).ToString(), System.Globalization.CultureInfo.InvariantCulture); }
   // ---- a target game like the aim trainer: rings with the ground between them. After a hit, the next one is somewhere else at once
-  static string mode = ""; static readonly List<Rectangle> boxes = new List<Rectangle>(); static readonly List<bool> ticked = new List<bool>(); static int deletes = -1, other = -1, radius = 50, left, missed; static Point goal; static bool stuck, decoys; static Random chance = new Random(7);
+  static string mode = ""; static readonly List<Rectangle> boxes = new List<Rectangle>(); static readonly List<bool> ticked = new List<bool>(); static int deletes = -1, other = -1, radius = 50, left, missed; static Point goal; static bool stuck, decoys, hover; static int last = -1; static Random chance = new Random(7);
   static void Rings(Point c, int r, int light) { for (int j = -r; j <= r; j++) for (int i = -r; i <= r; i++) { double d = Math.Sqrt(i * i + j * j) / r; if (d <= 1 && (int)(d * 5) % 2 == 0) screen.Dot(c.X + i, c.Y + j, light); } }
   static void Next() {
     screen.Fill(BLUE, GAME); if (decoys) { Rings(new Point(520, 420), radius, 0xE0B040); Rings(new Point(1280, 420), radius / 2, 0xDCEBF8); } if (left <= 0) return; var was = goal;
@@ -103,7 +103,7 @@ static class Test {
   }
   static void Begin(string what, Dict q) {
     mode = what; boxes.Clear(); ticked.Clear(); missed = 0; deletes = q.ContainsKey("bad") ? Program.I(q, "bad") : -1; other = q.ContainsKey("other") ? Program.I(q, "other") : -1; stuck = Program.B(q, "stuck"); decoys = Program.B(q, "decoys"); radius = q.ContainsKey("radius") ? Program.I(q, "radius") : 50; left = q.ContainsKey("left") ? Program.I(q, "left") : 30; goal = new Point(0, 0);
-    if (mode == "aim") Next(); if (mode != "boxes") return; screen.Fill(0xFFFFFF, GAME);
+    hover = Program.B(q, "hover"); last = -1; if (mode == "aim") Next(); if (mode != "boxes") return; screen.Fill(0xFFFFFF, GAME);
     for (int i = 0; i < 8; i++) { boxes.Add(new Rectangle(440, 330 + i * 64, 22, 22)); ticked.Add(false); Box(i); for (int k = 0, at = 474; k < 12 + i; k++) { int w = 3 + chance.Next(7); screen.Fill(0x202020, new Rectangle(at, 334 + i * 64 + chance.Next(4), w, 8 + chance.Next(8))); at += w + 3; } }
   }
   static void Hit() {
@@ -115,7 +115,7 @@ static class Test {
       case "screen": return new Dict { { "w", 1920 }, { "h", 1200 } }; case "front": case "under": return Window(); case "windows": return new Dict { { "windows", new[] { Window() } } };
       case "state": return State(); case "look": return new Dict { { "id", "look-1" }, { "look", Enumerable.Repeat(100, 2432).ToArray() } }; case "picture": return new Dict { { "data", "AAAA" } };
       case "names": return ((System.Collections.IEnumerable)q["args"]).Cast<object>().First().ToString() == "at" ? At(Number(q, 2), Number(q, 3), "") : new Dict { { "role", "AXWebArea" }, { "name", "" }, { "window", "Human Benchmark" }, { "x", 5 }, { "y", 5 } };
-      case "move": case "button": if (q.ContainsKey("from")) { var f = ((System.Collections.IEnumerable)q["from"]).Cast<object>().Select(Convert.ToInt32).ToArray(); if (Math.Abs(x - f[0]) + Math.Abs(y - f[1]) > 4) return new Dict { { "pushed", true } }; } if (Program.S(q, "do") == "button") goto case "press"; x = Program.I(q, "x"); y = Program.I(q, "y"); Own(); return new Dict();
+      case "move": case "button": if (hover) { int i = boxes.FindIndex(b => b.Contains(Program.I(q, "x"), Program.I(q, "y"))); if (i != last) { if (last >= 0) Box(last); if (i >= 0) screen.Fill(0x0B5ED7, boxes[i]); last = i; } } if (q.ContainsKey("from")) { var f = ((System.Collections.IEnumerable)q["from"]).Cast<object>().Select(Convert.ToInt32).ToArray(); if (Math.Abs(x - f[0]) + Math.Abs(y - f[1]) > 4) return new Dict { { "pushed", true } }; } if (Program.S(q, "do") == "button") goto case "press"; x = Program.I(q, "x"); y = Program.I(q, "y"); Own(); return new Dict();
       case "press":
         x = Program.I(q, "x"); y = Program.I(q, "y"); Own(); if (!Program.B(q, "down")) return new Dict(); if (mode != "") { did.Add(x + "," + y); Hit(); return new Dict(); } did.Add(x + "," + y + (colour == GREEN ? " green" : colour == RED ? " red" : " blue"));
         if (colour == GREEN) { times.Add(Math.Round(clock.Elapsed.TotalMilliseconds - green, 1)); Paint(BLUE); } else if (colour == BLUE) { Paint(RED); Later(wait, delegate { Paint(GREEN); }); } return new Dict();

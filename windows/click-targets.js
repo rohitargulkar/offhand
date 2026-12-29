@@ -40,7 +40,7 @@ function clickAlike(p, area, times, most, safeAt) {
     var q = { x: l.x, y: l.y }, is = whatIs(q, 2000), kind = pressable(is);
     for (t0 = Date.now(); ;) {
       if ((why = wrong(is, q) || press(q)) || clicks === times) break;
-      r = ask({ do: 'watch', like: 'find', x: Math.round(q.x), y: Math.round(q.y), ms: Math.max(0, Math.min(4000, until - Date.now())), pid: pid, share: CFG.share && !CFG.instant, keys: !ignoreKey, stop: CFG.stopFile, asked: CFG.askedFile, size: size });
+      r = ask({ do: 'watch', like: 'find', real: !!kind, x: Math.round(q.x), y: Math.round(q.y), ms: Math.max(0, Math.min(4000, until - Date.now())), pid: pid, share: CFG.share && !CFG.instant, keys: !ignoreKey, stop: CFG.stopFile, asked: CFG.askedFile, size: size });
       if (r.error) throw new Error('It was clicked ' + clicks + ' times, and then the screen couldn\'t be watched any more (' + r.error + ').');
       looks += r.looks || 0;
       if (r.why === 'corner') requestStop('mouse moved to the top-left corner');

@@ -412,7 +412,7 @@ static partial class Spot {
     double scale, saw; var screen = Monitor(x, y, out scale); var over = Ender(q, gone, new Point(x, y)); var t = Stopwatch.StartNew(); IntPtr dc = Screen(); string why; timeBeginPeriod(1);   // without this, a sleep of 1 ms takes up to 16
     try {
       if (like == "") using (var piece = new Piece(dc, Dots(x, y, scale, screen))) why = Watch(piece.Look, over, colour, Program.I(q, "ms"), t, out looks, out saw);
-      else { var hit = Search(dc, over, Program.I(q, "ms"), t, out why, out looks, out saw); if (why == "seen") { x = hit.X; y = hit.Y; } }
+      else { var hit = Search(dc, over, Program.B(q, "real"), Program.I(q, "ms"), t, out why, out looks, out saw); if (why == "seen") { x = hit.X; y = hit.Y; } }
       var said = new Dict { { "why", why }, { "looks", looks }, { "each", Math.Round(t.Elapsed.TotalMilliseconds / Math.Max(1, looks), 1) }, { "x", x }, { "y", y } };
       if (why == "seen") { double was = t.Elapsed.TotalMilliseconds; said["there"] = There(x, y, 250, "recent"); said["check"] = Math.Round(t.Elapsed.TotalMilliseconds - was, 1); said["took"] = Math.Round(t.Elapsed.TotalMilliseconds - saw, 1); }
       return said;
@@ -503,10 +503,11 @@ static partial class Spot {
     kind = Learn(field.px, r.Width, r.Height, x - r.X, y - r.Y, scale, out why); if (kind == null) return Names.Error(why); var all = Find(field, kind); var me = new Point(x - r.X, y - r.Y); var hit = all.Where(p => Near(p, me, kind)).ToList(); if (hit.Count == 0) return Names.Error("it can't be told from what is around it"); done.Add(hit[0]);
     return new Dict { { "x", hit[0].X + r.X }, { "y", hit[0].Y + r.Y }, { "w", kind.w }, { "h", kind.h }, { "all", all.Count } };
   }
-  static Point Search(IntPtr dc, Func<string> over, int ms, Stopwatch t, out string why, out int looks, out double saw) {
+  static Point Search(IntPtr dc, Func<string> over, bool real, int ms, Stopwatch t, out string why, out int looks, out double saw) {
     double next = 0; looks = 0; saw = 0; if (field == null || kind == null) { why = "gone"; return Point.Empty; }
     for (;; Thread.Sleep(1)) {
-      saw = t.Elapsed.TotalMilliseconds; if (!field.Look(dc)) { why = "dark"; return Point.Empty; } looks++; var all = Find(field, kind); done.RemoveAll(d => !all.Any(p => Near(p, d, kind))); var free = all.Where(p => !done.Any(d => Near(p, d, kind))).ToList();
+      saw = t.Elapsed.TotalMilliseconds; if (!field.Look(dc)) { why = "dark"; return Point.Empty; } looks++; var all = Find(field, kind); if (!real) done.RemoveAll(d => !all.Any(p => Near(p, d, kind)));   // real: a button looks different under the pointer, and like before once that has left. So each of those is clicked once, whatever it looks like in between
+      var free = all.Where(p => !done.Any(d => Near(p, d, kind))).ToList();
       if (free.Count > 0) { done.Add(free[0]); why = "seen"; return new Point(free[0].X + field.r.X, free[0].Y + field.r.Y); }
       if (saw >= ms) { why = all.Count > 0 ? "same" : "late"; return Point.Empty; } if (saw >= next) { why = over(); if (why != "") return Point.Empty; next = saw + 20; }
     }
@@ -818,6 +819,21 @@ static class Opener {
   public static string For(string assoc) { var s = new StringBuilder(400); int n = 400; string exe = AssocQueryString(0, 2, assoc, null, s, ref n) == 0 ? Path.GetFileNameWithoutExtension(s.ToString()) : ""; n = 400; s = new StringBuilder(400); if (exe == "msedge") return "Microsoft Edge"; if (exe == "chrome") return "Google Chrome"; return AssocQueryString(0, 4, assoc, null, s, ref n) == 0 ? s.ToString() : exe; }
 }
 
+// ---------------------------------------------------------------- ending a program and all that it has started. taskkill does the same, but takes 0.2 to 1.3 seconds
+
+static class End {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct ENTRY { public int size, usage, pid; public IntPtr heap; public int module, threads, parent, prio, flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string exe; }
+  [DllImport("kernel32.dll")] static extern IntPtr CreateToolhelp32Snapshot(int what, int pid);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32First(IntPtr s, ref ENTRY e);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32Next(IntPtr s, ref ENTRY e);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  public static bool Tree(int root) {                    // true: all of them are gone
+    var parents = new Dictionary<int, int>(); IntPtr s = CreateToolhelp32Snapshot(2, 0); var e = new ENTRY { size = Marshal.SizeOf(typeof(ENTRY)) }; if (Process32First(s, ref e)) do parents[e.pid] = e.parent; while (Process32Next(s, ref e)); CloseHandle(s);
+    var all = new List<Process>(); Action<int, DateTime> add = null; add = delegate(int pid, DateTime since) { try { var p = Process.GetProcessById(pid); if (p.StartTime < since) return; all.Add(p); foreach (var c in parents.Where(k => k.Value == pid && k.Key != pid).ToList()) add(c.Key, p.StartTime); } catch (ArgumentException) { } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { } };   // an old number may belong to somebody else by now: a child is never older than its parent
+    add(root, DateTime.MinValue); foreach (var p in all) try { p.Kill(); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { } bool gone = true; foreach (var p in all) { try { gone &= p.WaitForExit(1000); } catch (System.ComponentModel.Win32Exception) { gone = false; } p.Dispose(); } return gone;
+  }
+}
+
 // ---------------------------------------------------------------- what the computer does or knows by itself, for instant.js
 
 [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class AudioDevices { }
@@ -881,6 +897,7 @@ static class Program {
       case "back": return new Dict { { "said", Lender.Back(I(q, "wait")) } };
       case "open_app": return Opener.App(S(q, "name"), !B(q, "behind"));
       case "find_app": { var f = Opener.Find(S(q, "name")); var r = Opener.Running(S(q, "name")); return new Dict { { "installed", f != null || r != null }, { "running", r != null } }; }
+      case "end": return End.Tree(I(q, "pid")) ? Done() : Names.Error("it didn't end");
       case "which_app": return new Dict { { "app", Opener.Exactly(S(q, "name")) } };
       case "volume": return Own.Volume(S(q, "how"), I(q, "by"));
       case "media": return Own.Media(S(q, "what"));
