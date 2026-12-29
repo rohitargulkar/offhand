@@ -1,0 +1,159 @@
+// Offhand on Windows: the window that you type into.
+//   offhand                 type a task, and Claude does it on this computer with the mouse and the keyboard
+//   offhand "open Notepad"  one task, and then it ends
+// It uses the official `claude` program and your own plan, never an API key. Stop at any time: hold Esc, push the mouse into the top-left corner, or press Ctrl+C.
+// On the Mac, `offhand` (zsh) does this. Here it is written anew, and only what is needed: tasks, questions, stopping, and what you say while it works.
+'use strict';
+const fs = require('fs'), os = require('os'), path = require('path'), readline = require('readline'), { spawn, spawnSync } = require('child_process');
+const { helper } = require('./compile.js'), pipe = require('./pipe.js'), { translate } = require('./words.js');
+
+const STATE = process.env.OFFHAND_STATE || path.join(os.homedir(), '.offhand'), RUN = path.join(STATE, 'run-' + process.pid), HERE = __dirname;
+const MODEL = process.env.OFFHAND_MODEL || 'claude-sonnet-5-6', EFFORT = process.env.OFFHAND_EFFORT || 'low';
+const FRESH_ABOVE = Number(process.env.OFFHAND_FRESH) || 45000;   // tokens. A longer conversation starts afresh, with the words but without the old pictures
+const file = name => path.join(RUN, name), put = (name, text) => { const f = file(name), half = f + '.new'; fs.writeFileSync(half, String(text)); fs.renameSync(half, f); };
+const get = name => { try { return fs.readFileSync(file(name), 'utf8'); } catch (e) { return ''; } }, has = name => fs.existsSync(file(name)), drop = name => { try { fs.unlinkSync(file(name)); } catch (e) {} };
+const tty = process.stdout.isTTY, C = tty ? { dim: '\x1b[2m', cyan: '\x1b[36m', green: '\x1b[32m', yellow: '\x1b[33m', red: '\x1b[31m', off: '\x1b[0m' } : { dim: '', cyan: '', green: '', yellow: '', red: '', off: '' };
+const clean = s => String(s === undefined || s === null ? '' : s).replace(/[\x00-\x08\x0B-\x1F\x7F-\x9F\u202A-\u202E\u2066-\u2069]/g, ' ');   // what comes from a page must not steer this window
+const short = (s, n) => { s = clean(s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '\u2026' : s; };
+
+function findClaude() {
+  if (process.env.OFFHAND_CLAUDE) return process.env.OFFHAND_CLAUDE;
+  const places = (process.env.PATH || '').split(';').filter(Boolean).map(d => path.join(d, 'claude.exe'));
+  places.push(path.join(os.homedir(), '.local', 'bin', 'claude.exe'), path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WinGet', 'Links', 'claude.exe'));
+  try { const w = path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Packages'); fs.readdirSync(w).filter(d => /^Anthropic\.ClaudeCode_/.test(d)).forEach(d => places.push(path.join(w, d, 'claude.exe'))); } catch (e) {}
+  return places.find(p => { try { return fs.statSync(p).size > 0; } catch (e) { return false; } }) || '';
+}
+
+// ---- what a step looks like in this window
+function describe(name, a) {
+  const at = (x, y) => '(' + Math.round(x) + ', ' + Math.round(y) + ')'; name = String(name).replace(/^mcp__mac__/, ''); a = a || {};
+  switch (name) {
+    case 'screenshot': return '\u{1F440} look at the screen'; case 'zoom': return '\u{1F50D} zoom in'; case 'list_elements': return '\u{1F440} read the names of the buttons';
+    case 'click': return '\u{1F5B1}  ' + (a.clicks > 1 ? 'double-' : a.button && a.button !== 'left' ? a.button + '-' : '') + 'click ' + (a.target ? '"' + short(a.target, 60) + '"' : at(a.x, a.y));
+    case 'click_element': return '\u{1F5B1}  click "' + short(a.name, 60) + '"'; case 'move_mouse': return '\u{1F5B1}  move the mouse'; case 'drag': return '\u{1F5B1}  drag'; case 'scroll': return '\u{1F5B1}  scroll ' + short(a.direction, 8);
+    case 'type_text': return '\u2328\uFE0F  type "' + short(a.text, 60) + '"' + (a.press_return ? ' and Enter' : ''); case 'press_key': return '\u2328\uFE0F  press ' + short(a.keys, 30);
+    case 'open_app': return '\u{1F680} open ' + short(a.name, 40); case 'open_url': return '\u{1F310} open ' + short(a.url, 70); case 'quit_app': return '\u{1F6AA} close ' + short([].concat(a.names || 'everything except ' + [].concat(a.except || []).join(', ')).join(', '), 60);
+    case 'close_tabs': return '\u{1F6AA} close tabs'; case 'wait': return '\u23F3 wait'; case 'read_text': return '\u{1F440} read the words'; case 'ask_user': return '\u2753 ask you';
+    case 'find_files': return '\u{1F4C1} look for files'; case 'open_file': return '\u{1F4C1} open ' + short(a.path, 60); case 'move_files': return '\u{1F4C1} move files';
+    case 'do_plan': return '\u{1F4CB} ' + (Array.isArray(a.steps) ? a.steps : []).map(s => { const k = Object.keys(s || {}).find(x => !/^(wait_for|enter|if_there)$/.test(x)) || 'wait_for'; return short(k.replace('_', ' '), 12) + ' "' + short(s[k], 24) + '"'; }).join(', ');
+    default: return '\u2022 ' + short(name, 30);
+  }
+}
+
+// ---- one task needs one run of Claude's program. The next one is started right after the last, so that it is ready before you have finished typing
+const claude = findClaude(); let ask, pipeName, ownApp = 0, session = '', history = [], size = 0, warm = null, now = null, turns = 0;
+function start() {
+  const env = {
+    OFFHAND_PIPE: pipeName, OFFHAND_STOP_FILE: file('STOP'), OFFHAND_LOG: file('actions.log'), OFFHAND_ASKED_FILE: file('asked'), OFFHAND_STATE: STATE, OFFHAND_TIMES: path.join(STATE, 'times'),
+    OFFHAND_APP_RULES: path.join(STATE, 'apps'), OFFHAND_LOOK_FIRST: '1', OFFHAND_ASK_HERE: '1', OFFHAND_NO_VOICE: '1', OFFHAND_NO_WATCH: '1', OFFHAND_MAX_W: '1280', OFFHAND_MAX_H: '800'
+  };
+  if (ownApp) env.OFFHAND_OWN_APP = String(ownApp); if (process.env.OFFHAND_DRY_RUN) env.OFFHAND_DRY_RUN = '1';
+  put('mcp.json', JSON.stringify({ mcpServers: { mac: { type: 'stdio', command: process.execPath, args: [path.join(HERE, 'server.js'), '--serve'], env } } }));
+  const args = ['--print', '--system-prompt-file', file('prompt.md'), '--mcp-config', file('mcp.json'), '--strict-mcp-config', '--tools', '', '--allowedTools', 'mcp__mac', '--permission-mode', 'dontAsk', '--restricted', '--disable-slash-commands',
+    '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--model', MODEL, '--effort', EFFORT, '--input-format', 'stream-json', '--replay-user-messages'];
+  if (session) args.push('--resume', session);
+  const clear = Object.assign({}, process.env, { MCP_TOOL_TIMEOUT: '900000' }); delete clear.ANTHROPIC_API_KEY; delete clear.ANTHROPIC_AUTH_TOKEN; delete clear.CLAUDECODE;   // your plan, never an API key
+  const child = process.env.OFFHAND_CLAUDE_JS ? spawn(process.execPath, [process.env.OFFHAND_CLAUDE_JS].concat(args), { cwd: STATE, env: clear, windowsHide: true }) : spawn(claude, args, { cwd: STATE, env: clear, windowsHide: true });
+  const b = { child, session, err: '', buffer: '', gone: false, on: () => {}, ended: () => {} };
+  child.stdin.on('error', () => {}); child.stderr.on('data', d => { b.err = (b.err + d).slice(-3000); });
+  child.stdout.setEncoding('utf8'); child.stdout.on('data', d => { b.buffer += d; for (let at; (at = b.buffer.indexOf('\n')) >= 0;) { const l = b.buffer.slice(0, at); b.buffer = b.buffer.slice(at + 1); if (l.trim()) { let e; try { e = JSON.parse(l); } catch (x) { continue; } b.on(e); } } });
+  child.on('error', e => { b.err += e.message; }); child.on('close', code => { b.gone = true; b.code = code; b.ended(code); });
+  return b;
+}
+function kill(b) { if (!b || b.gone) return; try { spawnSync('taskkill', ['/PID', String(b.child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); } catch (e) {} }
+function tell(b, text, picture) {
+  const content = picture ? [{ type: 'text', text: text + '\n(The picture is my screen just now, 1280x800, the same as from `screenshot`.)' }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: picture } }] : text;
+  b.child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n');
+}
+// The screen comes along with a task, so that Claude needn't ask for it first. Not if the task begins with opening something.
+const OPENS = /^((okay|ok|so|and|um|uh|please|can you|could you|now|hey),? )*((open|play|search|google|quit|close|turn|find me|start|launch) |go to (the )?[a-z.]+[.!]?$)/i;
+function firstLook(task) {
+  drop('first-look.jpg'); if (OPENS.test(task) || process.env.OFFHAND_DRY_RUN || process.env.OFFHAND_FIRST_LOOK === '0') return '';
+  const l = ask({ do: 'look', pointer: false }); if (l.error) return ''; const p = ask({ do: 'picture', id: l.id, w: 1280, h: 800 }); if (p.error) return '';
+  put('first-look.jpg', JSON.stringify(l.look)); return p.data;
+}
+function freshStart() { // all that was said, without the pictures: those are what makes a conversation long
+  const said = history.slice(-12).map(h => 'I said: ' + h.you + '\nYou answered: ' + h.ai).join('\n\n'); session = ''; size = 0;
+  return said ? '(Our conversation got long, so it starts afresh. You no longer see the old screenshots, but here is what was said last. Every rule and limit from the user still counts.)\n\n' + said + '\n\n(And this is my next message.)\n' : '';
+}
+
+function run(task) {
+  return new Promise(done => {
+    let note = ''; if (size > FRESH_ABOVE) { note = freshStart(); kill(warm); warm = null; }
+    if (stoppedLast) { note += '(I had stopped you. The stop is over now, and this is my next message.) '; stoppedLast = false; }
+    ['STOP', 'question', 'reply', 'yes', 'asked-done', 'coming', 'hold'].forEach(drop); put('asked', task + '\n');
+    const b = warm && !warm.gone && warm.session === session ? warm : start(), t0 = Date.now(); if (warm && warm !== b) kill(warm); warm = null;
+    let steps = 0, last = '', ended = false, ok = false, written = {}, shownHold = false, asks = 1, answers = 0;
+    now = { task, b, say(text) { asks++; fs.appendFileSync(file('asked'), text + '\n'); tell(b, '(I say this while you are working.) ' + text); }, stop(why) { if (!has('STOP')) put('STOP', why); } };
+    const look = setInterval(() => {
+      if (has('STOP') && !ended) return finish('stopped');
+      const q = get('question'); if (q && now && now.question !== q) { now.question = q; const words = q.split('\n').slice(1).join('\n').trim(); show(C.yellow + '\u2753 ' + clean(words) + C.off + C.dim + '  yes / no' + (q.split('\n')[0].split('\t')[1] ? ' / always' : '') + ', or say what to do instead' + C.off); if (!interactive && !process.stdin.isTTY) put('reply', 'no'); }
+      if (!q && now) now.question = '';
+      if (has('hold') !== shownHold) { shownHold = !shownHold; if (shownHold) show(C.dim + '\u23F8  You are using the mouse or the keyboard, so it waits.' + C.off); }
+    }, 60);
+    function coming(name) { put('coming', Object.keys(written).length + ' ' + (String(name || '').replace(/^mcp__mac__/, '') || '-')); }
+    function finish(how) {
+      if (ended) return; ended = true; clearInterval(look); const why = get('STOP').trim(); now = null;
+      if (how === 'stopped') { stoppedLast = true; show(C.red + '\u25A0 Stopped' + (why ? ': ' + short(why, 80) : '') + C.off); kill(b); }
+      else if (how === 'error') show(C.red + '\u2716 ' + short(last || b.err || 'Claude\'s program ended without an answer.', 300) + C.off);
+      else show(C.green + '\u2705 Done' + C.off + C.dim + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s' + (steps ? ' \u00b7 ' + steps + (steps === 1 ? ' step' : ' steps') : '') + C.off);
+      if (last || how === 'stopped') history.push({ you: task, ai: how === 'stopped' ? '(stopped by the user' + (last ? ' after: ' + last : '') + ')' : last });
+      try { b.child.stdin.end(); } catch (e) {} setTimeout(() => kill(b), 3000).unref(); ['question', 'reply', 'hold', 'first-look.jpg'].forEach(drop);
+      done({ ok, how, last, steps, seconds: (Date.now() - t0) / 1000 });
+    }
+    b.on = e => {
+      if (ended) return;
+      if (e.type === 'system' && e.subtype === 'init') { session = e.session_id || session; const m = (e.mcp_servers || []).find(s => s.name === 'mac'); if (m && /fail|error/i.test(m.status)) show(C.red + '\u2716 The tools for this computer did not start.' + C.off); }
+      else if (e.type === 'stream_event') {
+        const v = e.event || {}, k = v.type === 'content_block_start' && v.content_block;
+        if (v.type === 'message_start') { put('turn', ++turns); written = {}; coming(''); } if (k && k.type === 'tool_use') { written[k.id] = true; coming(k.name); }
+      } else if (e.type === 'assistant' && e.message) {
+        const u = e.message.usage; if (u) size = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) || size;
+        (e.message.content || []).forEach(c => { if (c.type === 'text' && c.text.trim()) { last = c.text.trim(); show(C.cyan + '\u{1F4AC} ' + C.off + clean(last)); } else if (c.type === 'tool_use') { steps++; if (!/ask_user$/.test(c.name)) show('  ' + describe(c.name, c.input)); } });
+      } else if (e.type === 'user' && !e.isReplay && e.message && Array.isArray(e.message.content)) e.message.content.forEach(c => {
+        if (c.type !== 'tool_result') return; delete written[c.tool_use_id]; coming(Object.keys(written).length ? (get('coming').split(' ')[1] || '') : '');
+        if (c.is_error) { const s = typeof c.content === 'string' ? c.content : (c.content || []).map(x => x.text || '').join(' '); if (!/EMERGENCY STOP/.test(s)) show('  ' + C.yellow + '\u26A0\uFE0F  ' + short(s, 160) + C.off); }
+      });
+      else if (e.type === 'result') { if (e.is_error) { last = String(e.result || e.subtype || 'Something went wrong'); if (/log ?in|authenticat|OAuth/i.test(last)) last = 'Claude isn\'t signed in on this computer. Run:  claude auth login'; finish('error'); } else if (++answers >= 1) { ok = true; if (asks > answers && has('talking')) return; finish('done'); } }
+    };
+    b.ended = () => { if (!ended) { if (has('STOP')) finish('stopped'); else { if (/log ?in|authenticat/i.test(b.err)) last = 'Claude isn\'t signed in on this computer. Run:  claude auth login'; finish('error'); } } };
+    if (b.gone) return b.ended();
+    tell(b, note + task, firstLook(task));
+  });
+}
+let stoppedLast = false, interactive = false, rl = null;
+function show(line) { if (interactive && rl && tty) { readline.cursorTo(process.stdout, 0); readline.clearLine(process.stdout, 0); console.log(line); if (!now || now.question) rl.prompt(true); } else console.log(line); }
+
+function setUp() {
+  if (process.platform !== 'win32') { console.error('This is the Windows version. On a Mac, run ./offhand'); process.exit(1); }
+  if (!claude && !process.env.OFFHAND_CLAUDE_JS) { console.error('Claude\'s program isn\'t here yet. In PowerShell:  winget install Anthropic.ClaudeCode   and then:  claude auth login'); process.exit(1); }
+  fs.mkdirSync(RUN, { recursive: true });
+  for (const d of fs.readdirSync(STATE)) { const m = /^run-(\d+)$/.exec(d); if (m && Number(m[1]) !== process.pid) { let there = true; try { process.kill(Number(m[1]), 0); } catch (e) { there = e.code === 'EPERM'; } if (!there) fs.rmSync(path.join(STATE, d), { recursive: true, force: true }); } }   // left over from a window that was closed
+  put('prompt.md', translate(fs.readFileSync(path.join(HERE, '..', 'lib', 'prompt.md'), 'utf8').replace(/\r\n/g, '\n'), 'prompt'));
+  const h = pipe.start(helper(STATE)); pipeName = h.name; ask = pipe.connect(pipeName); ask({ do: 'stop_file', path: file('STOP') });
+  const f = ask({ do: 'front' }); if (/terminal|powershell|command prompt|visual studio code/i.test(f.app || '')) ownApp = f.pid;
+  process.on('exit', () => { kill(warm); if (now) kill(now.b); try { h.child.kill(); } catch (e) {} try { fs.rmSync(RUN, { recursive: true, force: true }); } catch (e) {} });
+}
+async function main() {
+  const words = process.argv.slice(2);
+  if (words[0] === '--help') { console.log('offhand                  type tasks, one after the other\noffhand "open Notepad"   one task\n\nWhile it works: hold Esc to stop, or type something to say it. /new starts a new conversation, /quit ends.'); return; }
+  setUp();
+  if (words.length) { process.on('SIGINT', () => { if (now) now.stop('you pressed Ctrl+C'); }); const r = await run(words.join(' ')); process.exit(r.ok ? 0 : r.how === 'stopped' ? 130 : 1); }
+  interactive = true; warm = start(); const queue = []; let busy = false;
+  console.log(C.cyan + 'Offhand' + C.off + C.dim + ' for Windows. Tell me what to do. Hold Esc to stop, /quit to end.' + C.off);
+  rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: '\n' + C.cyan + '\u203A ' + C.off, terminal: tty }); rl.prompt();
+  async function next() { if (busy) return; busy = true; while (queue.length) { await run(queue.shift()); warm = warm && !warm.gone && warm.session === session ? warm : start(); } busy = false; rl.prompt(); }
+  rl.on('line', line => {
+    line = line.trim(); if (!line) return now ? undefined : rl.prompt();
+    if (now && now.question) { put('reply', line); now.question = ''; return; }
+    if (/^\/(quit|exit)$/i.test(line)) return process.exit(0);
+    if (now) { if (/^(stop|cancel|halt|never ?mind)[ .!]*$/i.test(line)) now.stop('you typed "' + line + '"'); else now.say(line); return; }
+    if (/^\/new$/i.test(line)) { session = ''; size = 0; history = []; kill(warm); warm = start(); console.log(C.dim + 'A new conversation.' + C.off); return rl.prompt(); }
+    if (/^\//.test(line)) { console.log(C.dim + 'There are /new and /quit.' + C.off); return rl.prompt(); }
+    queue.push(line); next();
+  });
+  rl.on('SIGINT', () => { if (now) now.stop('you pressed Ctrl+C'); else process.exit(0); });
+  rl.on('close', () => { (function wait() { if (busy) setTimeout(wait, 100); else process.exit(0); })(); });
+}
+module.exports = { describe };
+if (require.main === module) main().catch(e => { console.error(C.red + '\u2716 ' + e.message + C.off); process.exit(1); });

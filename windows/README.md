@@ -1,9 +1,64 @@
-# Offhand on Windows: the plan
+# Offhand on Windows
 
-**Status on 28 December 2026: nothing of this runs on Windows yet.** This is what is known, and the order to build it in. The thinking part of Offhand has been tried in plain Node: `node windows/brain-test.js` passes all 489 checks without anything from macOS.
+Tell your computer what to do, and Claude does it with the mouse and the keyboard. This is the Windows version. The Mac version is in the folder above and stays as it is. Both share the part that thinks: `lib/mac-mcp.js` and `lib/prompt.md`.
 
-For Claude on the Windows computer: read this first, then `README.md` and `lib/prompt.md`. Run the brain test before you change anything. Build and try things **there**, because none of it can be tried on the Mac.
+**Step 1 is built (29 December 2026): typed tasks.** The button, the bubble and the voice aren't there yet.
 
+## Setting it up
+
+You need Windows 11 and a Claude plan. In PowerShell:
+
+```powershell
+winget install OpenJS.NodeJS
+```
+```powershell
+winget install Anthropic.ClaudeCode
+```
+```powershell
+claude auth login
+```
+Then, in the folder of Offhand:
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\install.ps1
+```
+
+After that, type `offhand` in a new PowerShell window, or open Offhand from the Start menu. `offhand "open Notepad and write hello"` does one task and ends.
+
+- **Stop:** hold Esc, push the mouse into the top-left corner, press Ctrl+C, or type `stop`.
+- **While it works,** you can type more: it gets there at once. If you use the mouse, it waits.
+- **It asks** before it buys, deletes, sends or changes a security setting, unless you have asked for exactly that.
+- `/new` starts a new conversation, `/quit` ends.
+
+It never uses an API key, only the official `claude` program with your own plan. Pictures of your screen go to Claude, as on the Mac. The words in a picture are read by Windows itself.
+
+## How it works
+
+| File | What it does |
+|---|---|
+| `offhand.js` | the window you type into. It starts Claude's program for each task and shows what happens |
+| `server.js` | the tools. It reads `../lib/mac-mcp.js` and puts `hands.js` behind it, so nothing in there has to change |
+| `hands.js` | replaces every function that asks macOS for something, and adds the rules that only Windows needs (PowerShell commands, Delete in File Explorer) |
+| `words.js` | the instructions and descriptions in the words of Windows: Ctrl for Cmd, File Explorer for Finder |
+| `helper.cs` | mouse, keys, windows, names of buttons, pictures, reading, clipboard. `compile.js` builds it once with the compiler that comes with Windows |
+| `pipe.js` | the connection to the helper |
+
+Measured on an HP OmniBook 5: a look at the screen 35 ms, reading all its words about 120 ms, the names of the buttons in a window 10 to 75 ms.
+
+## Tests
+
+| Command | What it does |
+|---|---|
+| `node windows/brain-test.js` | the 489 checks of the thinking part, on a pretend computer |
+| `node windows/test/rules-test.js` | the rules of Windows, on a pretend computer |
+| `node windows/test/launcher-test.js` | the window, with a stand-in for Claude |
+| `node windows/test/real-test.js` | **moves the real mouse** for about 25 seconds, in a window made for it |
+| `node windows/test/apps-test.js` | **uses the real mouse and keyboard** for about 30 seconds, in Calculator, Notepad and a browser |
+
+## Not there yet
+
+The button and the bubble, voice, `menu`, `click_when`, `keep_watch`, `read_aloud`, showing where something is, working in the background, other models, memory and setups.
+
+# The plan it was built from
 ## What stays, and what is new
 
 | Part | On the Mac | On Windows |
@@ -28,17 +83,17 @@ Keep the Mac version as it is. New files go into `windows/`. If `lib/mac-mcp.js`
 
 Each step has to work before the next one starts.
 
-1. **Typed tasks.** `offhand` in a terminal: type a task, and Claude looks, clicks by name, types, presses keys, opens apps and pages, scrolls. Esc held down, the mouse in the top-left corner, and Ctrl+C stop everything. Questions are asked in the terminal. Done when these work five times in a row: "open Notepad and write hello", "open YouTube and search for otters", "what does this page say?", "delete this file" (one that was made for it).
+1. **Typed tasks (done).** `offhand` in a terminal: type a task, and Claude looks, clicks by name, types, presses keys, opens apps and pages, scrolls. Esc held down, the mouse in the top-left corner, and Ctrl+C stop everything. Questions are asked in the terminal. Done when these work five times in a row: "open Notepad and write hello", "open YouTube and search for otters", "what does this page say?", "delete this file" (one that was made for it).
 2. **The button and the bubble.** Same states as on the Mac, questions with answers to click, a field to type into.
 3. **Hands-free.** Listening, "stop" at any time, instant commands such as "scroll down", and the voice.
 4. **The rest**, only if it is missed: "tell me when ...", setups, read aloud, restart after an update.
 
 ## Known traps
 
-- **Smart App Control.** It can block programs that nobody has signed, and there is no exception for a single one. So do as much as possible in Node, which is signed (Node 26 has `node:ffi`, which can call Windows directly). Look at its state first (Windows Security, App & browser control). Never switch it off: that is the owner's decision, after hearing what it means.
+- **Smart App Control.** It can block programs that nobody has signed, and there is no exception for a single one. So do as much as possible in Node, which is signed (Node 26 has `node:ffi`, which can call Windows directly). On the first computer it was in evaluation mode, and the helper that is built there runs. Look at its state first (Windows Security, App & browser control). Never switch it off: that is the owner's decision, after hearing what it means.
 - **Administrator windows.** A normal program can't click or type into those, nor into the "Do you want to allow this app ...?" screen. That is good. Never run Offhand as administrator. Say that the owner has to do this step.
 - **Scaling.** Laptops often run at 125 or 150 %. Be aware of that per monitor, or every click is off. Test it first, with a window of its own that says where it was clicked.
-- **Words in a picture.** Microsoft's page says that `Windows.Media.Ocr` is only for apps with a package identity, while many plain programs use it. Try it.
+- **Words in a picture.** Microsoft's page says that `Windows.Media.Ocr` is only for apps with a package identity, while many plain programs use it. Tried: it works.
 - **Speech.** Microsoft's newest recogniser for apps is experimental and wants a packaged app, so don't build on it. To compare on this computer, with the owner's voice: a streaming model in sherpa-onnx, and Whisper with Offhand's own pauses. Both have to be downloaded: ask first, with the size. What counts: words while somebody still speaks, "stop" within half a second, and nothing leaves the computer.
 - **Line ends.** Use `git config core.autocrlf input` in this folder, or the tests for the Mac get Windows line ends.
 - **"Notes", "Messages" and other Mac apps** aren't there. The words in `lib/listen.js` and in the risk check know Mac names. Add Windows ones, take none away.

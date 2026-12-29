@@ -1,0 +1,31 @@
+// What is called differently on Windows. lib/prompt.md and the descriptions in lib/mac-mcp.js are written for a Mac, and stay the only ones: this changes the
+// words on the way to the AI, so that there aren't two versions which drift apart.
+//
+// The shortcuts: the AI writes "ctrl+n", as on every Windows keyboard. Inside, that is still the "cmd" of the Mac, because all the rules about shortcuts go by
+// that name (parseCombo in hands.js turns it round), and in the answers it is "ctrl" again.
+'use strict';
+
+const NAMES = [
+  [/\bmacOS\b/g, 'Windows'], [/\bthe user's Mac\b/g, 'the user\'s Windows computer'], [/\bthis Mac\b/g, 'this computer'], [/\bon a Mac\b/g, 'on a Windows computer'], [/\bthe Mac\b/g, 'the computer'], [/\bMac\b(?!')/g, 'computer'],
+  [/\bSystem Settings\b/g, 'Settings'], [/\bSpotlight\b/g, 'the Start menu'], [/\bFinder\b/g, 'File Explorer'], [/\bSafari\b/g, 'Microsoft Edge'], [/\bGoogle Chrome\b/g, 'Google Chrome'],
+  [/"Notes"/g, '"Notepad"'], [/\bNotes\b/g, 'Notepad'], [/\bCalendar\b/g, 'Calendar'], [/\bTextEdit\b/g, 'WordPad'], [/\bTerminal\b/g, 'Windows Terminal'], [/\bMovies\b/g, 'Videos'], [/\bTrash\b/g, 'Recycle Bin'], [/\bthe Dock\b/g, 'the taskbar']
+];
+const KEYS = [[/\bcmd\+space\b/gi, 'win'], [/\bcmd\+,/g, 'ctrl+,'], [/\bCmd-click/g, 'Ctrl-click'], [/\bcmd-click/g, 'ctrl-click'], [/\bCmd\+/g, 'Ctrl+'], [/\bcmd\+/g, 'ctrl+'], [/\["cmd"\]/g, '["ctrl"]'], [/\bCmd\b/g, 'Ctrl'], [/\bcmd\b/g, 'ctrl'], [/\boption\+/g, 'alt+']];
+function all(s, list) { return list.reduce((t, [a, b]) => t.replace(a, b), s); }
+
+// Whole lines of the instructions that don't fit, or that need a sentence of their own.
+const INSTEAD = [
+  [/^- `menu` chooses.*\n/m, ''], [/^- `click_when`.*\n/m, ''], [/^- `read_aloud`.*\n/m, ''], [/^- `keep_watch`.*\n/m, ''], [/^Showing instead of doing:[\s\S]*?(?=\n- The user may use the mouse)/m, 'Showing instead of doing:\n- If the user asks where something is or how something is done, tell them in one or two plain sentences, and offer to do it.'],
+  [/an appointment: open_app "Calendar"[^.]*\. /gi, ''], [/^(You can see and act only through the `mac` tools:)$/m, 'This is a Windows computer. Shortcuts are those of Windows: "ctrl+c", "alt+f4", "win". The apps are those of Windows, too: Notepad for notes, File Explorer for files, Settings for settings, Microsoft Edge or Google Chrome for the web.\n\n$1']
+];
+
+// what: 'prompt' for lib/prompt.md, 'text' for a description. 'code' leaves everything as it is: only hands.js changes the program.
+function translate(s, what) {
+  if (what === 'code') return s;
+  if (what === 'prompt') s = all(s, INSTEAD);
+  return all(all(s, KEYS), NAMES);
+}
+// An answer of a tool, on its way to the AI, or a question to the user. Only shortcuts, and what is certainly meant: a page may well be called "Mac" or "Notes".
+const SURE = [[/\bmacOS\b/g, 'Windows'], [/\bSystem Settings\b/g, 'Settings'], [/\b[Uu]se Finder\b/g, 'use File Explorer'], [/\byour Mac\b/g, 'your computer']];
+function toTheAI(s) { return all(all(String(s), KEYS), SURE); }
+module.exports = { translate, toTheAI };

@@ -1,0 +1,42 @@
+// Offhand's tools on Windows: the same program as on the Mac, lib/mac-mcp.js, with other eyes and hands.
+//   node server.js --serve          the MCP server that Claude's program starts (the launcher gives the settings, OFFHAND_... , and the helper's OFFHAND_PIPE)
+//   node server.js --do TOOL JSON   one action without the AI
+// lib/mac-mcp.js isn't changed. It is read as text, and windows/hands.js is put behind it, so that it can replace the functions that ask macOS for
+// something. Everything that decides stays: what is risky, is it still the same place, plans, waiting, "what you asked for is your Yes".
+'use strict';
+const fs = require('fs'), path = require('path');
+const { translate, toTheAI } = require('./words.js');
+
+// Stands in for the bridge to macOS while lib/mac-mcp.js is being read. Whatever hands.js has forgotten to replace says so, and does nothing.
+function bridge(env) {
+  const nil = { isNil: () => true, js: undefined }, words = s => ({ js: String(s), isNil: () => false, toString: () => String(s) });
+  const there = {
+    NSUTF8StringEncoding: 4, NSTemporaryDirectory: () => words(require('os').tmpdir().replace(/\\/g, '/')),
+    NSFileManager: { defaultManager: { fileExistsAtPath: p => fs.existsSync(p.js) } }, NSFileHandle: { fileHandleWithStandardOutput: {} },
+    NSProcessInfo: { processInfo: { environment: { objectForKey: k => { const v = env[k.js || k]; return v === undefined ? nil : words(v); } } } }
+  };
+  const $ = new Proxy(function () {}, {
+    get: (t, name) => { if (name in there) return there[name]; throw new Error('This doesn\'t work on Windows yet ($.' + String(name) + ').'); },
+    apply: (t, self, a) => a[0] === undefined || a[0] === null ? nil : words(a[0])
+  });
+  const plain = v => v && v.isNil && v.isNil() ? undefined : v && v.js !== undefined ? v.js : v;
+  return { $, ObjC: { import() {}, bindFunction() {}, unwrap: plain, deepUnwrap: plain, castRefToObject: v => v } };
+}
+
+// ask: the connection to the helper. more: code for tests, which runs at the end inside of it all.
+function load(ask, env, more) {
+  const text = f => fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\r\n/g, '\n'), b = bridge(env), { sleep } = require('./pipe.js');
+  const code = translate(text('../lib/mac-mcp.js'), 'code') + '\n' + text('hands.js') + '\n' + (more || '') + '\n;return { run: run, handle: handle, callTool: callTool, TOOLS: TOOLS, CFG: CFG };';
+  return new Function('$', 'ObjC', 'Application', 'delay', 'Ref', 'WIN', code)(b.$, b.ObjC, () => { throw new Error('This doesn\'t work on Windows.'); }, s => sleep(s * 1000), () => [], { ask, fs, path, env, sleep, toTheAI, translate });
+}
+
+if (require.main === module) {
+  const env = Object.assign({}, process.env, { HOME: require('os').homedir().replace(/\\/g, '/'), OFFHAND_ELEMENTS: process.env.OFFHAND_ELEMENTS === '' ? '' : 'windows' });
+  let ask;
+  if (env.OFFHAND_PIPE) ask = require('./pipe.js').connect(env.OFFHAND_PIPE);
+  else { const p = require('./pipe.js'), h = p.start(require('./compile.js').helper(env.OFFHAND_STATE)); ask = p.connect(h.name); }
+  if (env.OFFHAND_STOP_FILE) env.OFFHAND_STOP_FILE = env.OFFHAND_STOP_FILE.replace(/\\/g, '/');
+  const said = load(ask, env).run(process.argv.slice(2)); if (said) console.log(said);
+  process.exit(0);
+}
+module.exports = { load };
