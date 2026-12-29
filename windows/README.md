@@ -2,7 +2,7 @@
 
 Tell your computer what to do, and Claude does it with the mouse and the keyboard. This is the Windows version. The Mac version is in the folder above and stays as it is. Both share the part that thinks: `lib/mac-mcp.js` and `lib/prompt.md`.
 
-**Step 1 is built (29 December 2026): typed tasks.** The button, the bubble and the voice aren't there yet. Tried with the real Claude on the same day: a sum in Calculator 8 s, a search on YouTube 10 s, a new note in Notepad 10 s, a question about the page 3 s.
+**Step 1 is built (29 December 2026): typed tasks.** You can also just talk to it. The button and the bubble aren't there yet. Tried with the real Claude on the same day: a sum in Calculator 8 s, a search on YouTube 10 s, a new note in Notepad 10 s, a question about the page 3 s.
 
 ## Setting it up
 
@@ -27,6 +27,7 @@ After that, type `offhand` in a new PowerShell window, or open Offhand from the 
 - **Stop:** hold Esc, push the mouse into the top-left corner, press Ctrl+C, or type `stop`.
 - **While it works,** you can type more: it gets there at once. If you use the mouse, it waits.
 - **It asks** before it buys, deletes, sends or changes a security setting, unless you have asked for exactly that.
+- **Talk:** it listens from the start, as soon as the speech model is there. `/mic` switches the microphone off and on, "stop listening" switches it off, and "stop" ends a task. What you say is turned into words on this computer, and no sound is kept. `Scroll down`, `louder`, `next song` and the like need no Claude.
 - `/new` starts a new conversation, `/quit` ends.
 - **Alt + the Copilot key** opens Offhand, or stops it while it works. The Copilot key alone stays as it is. Switch it on with `powershell -ExecutionPolicy Bypass -File windows\install.ps1 -Key` (it then starts with Windows), and off with `-NoKey`. While a window of an administrator is in front, Windows doesn't let it see the key.
 
@@ -43,6 +44,8 @@ It never uses an API key, only the official `claude` program with your own plan.
 | `helper.cs` | mouse, keys, windows, names of buttons, pictures, reading, clipboard. `compile.js` builds it once with the compiler that comes with Windows |
 | `pipe.js` | the connection to the helper |
 | `key.cs` | Alt + the Copilot key |
+| `ears.js`, `mic.cs` | listening: pauses, "stop", short commands. The model is Parakeet Unified in `.offhand\speech` |
+| `meant.js` | was that for Offhand? With the rules of `../lib/listen.js` |
 
 Measured on an HP OmniBook 5: a look at the screen 35 ms, reading all its words about 120 ms, the names of the buttons in a window 10 to 75 ms.
 
@@ -53,12 +56,13 @@ Measured on an HP OmniBook 5: a look at the screen 35 ms, reading all its words 
 | `node windows/brain-test.js` | the 489 checks of the thinking part, on a pretend computer |
 | `node windows/test/rules-test.js` | the rules of Windows, on a pretend computer |
 | `node windows/test/launcher-test.js` | the window, with a stand-in for Claude |
+| `node windows/test/ears-test.js` | the ears, with a computer voice from files. The microphone stays off |
 | `node windows/test/real-test.js` | **moves the real mouse** for about 25 seconds, in a window made for it |
 | `node windows/test/apps-test.js` | **uses the real mouse and keyboard** for about 30 seconds, in Calculator, Notepad and a browser |
 
 ## Not there yet
 
-The button and the bubble, voice, `menu`, `click_when`, `keep_watch`, `read_aloud`, showing where something is, working in the background, other models, memory and setups.
+The button and the bubble, Offhand's own voice, an installer for the speech model, `menu`, `click_when`, `keep_watch`, `read_aloud`, showing where something is, working in the background, other models, memory and setups.
 
 # The plan it was built from
 ## What stays, and what is new

@@ -121,6 +121,27 @@ function run(task) {
     tell(b, note + task, firstLook(task));
   });
 }
+// ---- the ears, see ears.js and meant.js. They begin with the window, and end with it
+let ears = null, meant = null, heard = () => {};
+const NOT_ME = /^that wasn.t for me, i think\.?$/i;
+function order(line) { if (ears) try { ears.stdin.write(line + '\n'); } catch (e) {} }
+function listen(on) {
+  if (!on) { if (ears) { const e = ears; ears = null; try { e.stdin.end(); } catch (x) {} setTimeout(() => { if (e.exitCode === null) e.kill(); }, 1500).unref(); show(C.dim + '\u{1F507} The microphone is off. /mic switches it on.' + C.off); } return; }
+  if (ears) return; const e = spawn(process.execPath, [path.join(HERE, process.env.OFFHAND_EARS_JS || 'ears.js')], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, env: Object.assign({}, process.env, { OFFHAND_STATE: STATE }) }); ears = e; let rest = '';
+  e.stdin.on('error', () => {}); e.on('error', () => {}); e.on('exit', () => { if (ears === e) { ears = null; show(C.dim + '\u{1F507} The microphone is off. /mic switches it on.' + C.off); } });
+  e.stdout.on('data', d => { rest += d; for (let i; (i = rest.indexOf('\n')) >= 0;) { const l = rest.slice(0, i); rest = rest.slice(i + 1); let v; try { v = JSON.parse(l); } catch (x) { continue; } if (ears === e) heard(v); } });
+}
+// What needs no Claude: done at once. Returns false if it is none of these.
+const MEDIA = [[/^(pause|play)$/, 0xB3], [/^next( song| one)?$/, 0xB0], [/^previous( song)?$/, 0xB1], [/^(louder|turn it up( a (bit|little))?)$/, 0xAF, 4], [/^(quieter|turn it down( a (bit|little))?)$/, 0xAE, 4], [/^(mute|unmute)$/, 0xAD]];
+const KEYS = [[/^(go )?back$/, 'alt+left'], [/^zoom in$/, 'ctrl+='], [/^zoom out$/, 'ctrl+-'], [/^close this tab$/, 'ctrl+w'], [/^new tab$/, 'ctrl+t']];
+let hands = null, lastInstant = null;
+function instant(text) {
+  const s = text.toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^((okay|ok|please|can you|and|now|just|um+|uh+) )+/, '').replace(/ please$/, ''); if (s === 'again' && lastInstant) return lastInstant();
+  const m = MEDIA.find(x => x[0].test(s)); if (m) { lastInstant = () => { for (let i = 0; i < (m[2] || 1); i++) { ask({ do: 'key', vk: m[1], down: true }); ask({ do: 'key', vk: m[1], down: false }); } return true; }; return process.env.OFFHAND_DRY_RUN ? true : lastInstant(); }
+  const k = KEYS.find(x => x[0].test(s)), way = /^scroll (up|down)/.exec(s); if (!k && !way) return false;
+  if (!hands) hands = require('./server.js').load(ask, { HOME: os.homedir().replace(/\\/g, '/'), OFFHAND_ELEMENTS: 'windows', OFFHAND_STOP_FILE: file('STOP').replace(/\\/g, '/'), OFFHAND_LOG: file('actions.log'), OFFHAND_STATE: STATE, OFFHAND_APP_RULES: path.join(STATE, 'apps'), OFFHAND_DRY_RUN: process.env.OFFHAND_DRY_RUN || '', OFFHAND_OWN_APP: String(ownApp || '') });
+  lastInstant = () => { drop('STOP'); hands.CFG.instant = true; const r = way ? hands.callTool({ name: 'scroll', arguments: { direction: way[1], amount: /a lot/.test(s) ? 12 : /a (bit|little)/.test(s) ? 3 : 6 } }) : hands.callTool({ name: 'press_key', arguments: { keys: k[1] } }); return !r.isError; }; return lastInstant();
+}
 let stoppedLast = false, interactive = false, rl = null;
 function show(line) { if (interactive && rl && tty) { readline.cursorTo(process.stdout, 0); readline.clearLine(process.stdout, 0); console.log(line); if (!now || now.question) rl.prompt(true); } else console.log(line); }
 
@@ -137,24 +158,35 @@ function setUp() {
   for (let i = 0; tty && !own && i < 25; i++) { own = (ask({ do: 'windows' }).windows || []).find(w => TERMINAL.test(w.app) && /^(Administrator: )?Offhand$/.test(w.title.trim())); if (!own) pipe.sleep(40); }
   if (!own) { const f = ask({ do: 'front' }); if (TERMINAL.test(f.app || '')) own = f; }
   if (own) { ownApp = own.pid; put('window', own.id); }
-  process.on('exit', () => { if (process.env.OFFHAND_KEEP_LOG) try { fs.appendFileSync(process.env.OFFHAND_KEEP_LOG, get('actions.log')); } catch (e) {} kill(warm); if (now) kill(now.b); try { h.child.kill(); } catch (e) {} try { fs.rmSync(RUN, { recursive: true, force: true }); } catch (e) {} });
+  process.on('exit', () => { if (ears) try { ears.stdin.end(); ears.kill(); } catch (e) {} if (process.env.OFFHAND_KEEP_LOG) try { fs.appendFileSync(process.env.OFFHAND_KEEP_LOG, get('actions.log')); } catch (e) {} kill(warm); if (now) kill(now.b); try { h.child.kill(); } catch (e) {} try { fs.rmSync(RUN, { recursive: true, force: true }); } catch (e) {} });
 }
 async function main() {
   const words = process.argv.slice(2);
   if (words[0] === '--help') { console.log('offhand                  type tasks, one after the other\noffhand "open Notepad"   one task\n\nWhile it works: hold Esc to stop, or type something to say it. /new starts a new conversation, /quit ends.'); return; }
   setUp();
   if (words.length) { process.on('SIGINT', () => { if (now) now.stop('you pressed Ctrl+C'); }); const r = await run(words.join(' ')); process.exit(r.ok ? 0 : r.how === 'stopped' ? 130 : 1); }
-  interactive = true; warm = start(); const queue = []; let busy = false;
+  interactive = true; warm = start(); const queue = []; let busy = false; const { there } = require('./ears.js'), { Meant } = require('./meant.js'); meant = new Meant(path.join(STATE, 'loudness'));
   console.log(C.cyan + 'Offhand' + C.off + C.dim + ' for Windows. Tell me what to do. Hold Esc to stop, /quit to end.' + C.off);
   rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: '\n' + C.cyan + '\u203A ' + C.off, terminal: tty }); rl.prompt();
-  async function next() { if (busy) return; busy = true; while (queue.length) { await run(queue.shift()); warm = warm && !warm.gone && warm.session === session ? warm : start(); } busy = false; rl.prompt(); }
+  async function next() { if (busy) return; busy = true; while (queue.length) { order('working on'); const r = await run(queue.shift()); order('working off'); meant.over(NOT_ME.test(r.last || '') && !r.steps, Date.now()); warm = warm && !warm.gone && warm.session === session ? warm : start(); } busy = false; rl.prompt(); }
+  heard = e => {
+    const t = Date.now();
+    if (e.on === 'ready') return show(C.dim + '\u{1F3A4} Listening. Just talk. /mic switches the microphone off.' + C.off); if (e.on === 'problem') return show(C.yellow + '\u26A0\uFE0F  ' + short(e.why, 200) + C.off); if (e.on === 'silent') return show(C.yellow + '\u26A0\uFE0F  The microphone gives no sound at all. Is the microphone key switched off?' + C.off);
+    if (e.on === 'stop') { if (now) now.stop('you said "stop"'); return; } if (e.on !== 'prompt') return;
+    if (now && now.question) { if (meant.answers(e, t)) { show('\u{1F3A4} ' + clean(e.text)); put('reply', e.text); now.question = ''; } else show(C.dim + 'Was that you? Say it again, or type it.' + C.off); return; }
+    if (!meant.is(e, t, !!now)) { if (meant.leftOut(e, t)) show(C.dim + '\u201C' + short(e.text, 60) + '\u201D  Was that for me? Say it again.' + C.off); return; }
+    meant.taken(e, t, !!now); show('\u{1F3A4} ' + clean(e.text)); if (/^(?:(?:okay|ok|please)[ ,]+)*(?:stop listening|(?:turn|switch) (?:off )?(?:the |your )?(?:mic|microphone)(?: off)?|microphone off)[ .!]*$/i.test(e.text)) return listen(false);
+    if (/^hello\?$/i.test(e.text)) return show(C.cyan + '\u{1F4AC} ' + C.off + 'I\u2019m listening. What can I do?'); if (now) return now.say(e.text); if (instant(e.text)) { meant.over(false, Date.now()); return show(C.green + '\u26A1 Done' + C.off); } queue.push(e.text); next();
+  };
+  if ((there() || process.env.OFFHAND_EARS_JS) && process.env.OFFHAND_LISTEN !== '0') listen(true);
   rl.on('line', line => {
     line = line.trim(); if (!line) return now ? undefined : rl.prompt();
     if (now && now.question) { put('reply', line); now.question = ''; return; }
     if (/^\/(quit|exit)$/i.test(line)) return process.exit(0);
     if (now) { if (/^(stop|cancel|halt|never ?mind)[ .!]*$/i.test(line)) now.stop('you typed "' + line + '"'); else now.say(line); return; }
     if (/^\/new$/i.test(line)) { session = ''; size = 0; history = []; kill(warm); warm = start(); console.log(C.dim + 'A new conversation.' + C.off); return rl.prompt(); }
-    if (/^\//.test(line)) { console.log(C.dim + 'There are /new and /quit.' + C.off); return rl.prompt(); }
+    if (/^\/mic\b/i.test(line)) { if (!ears && !there() && !process.env.OFFHAND_EARS_JS) show(C.yellow + 'The speech program isn\'t there yet, see windows/README.md.' + C.off); else listen(/off$/i.test(line) ? false : /on$/i.test(line) ? true : !ears); return rl.prompt(); }
+    if (/^\//.test(line)) { console.log(C.dim + 'There are /new, /mic and /quit.' + C.off); return rl.prompt(); }
     queue.push(line); next();
   });
   rl.on('SIGINT', () => { if (now) now.stop('you pressed Ctrl+C'); else process.exit(0); });
