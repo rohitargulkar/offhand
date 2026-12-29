@@ -69,6 +69,6 @@ for (const [what, words, name] of [['stop', /EMERGENCY STOP/, 'the stop file (Es
   r = aim({ mode: 'aim', left: 999, what, after: 900 }, { times: 100 }); check('in the middle of the game, ' + name + ' ends it, ' + (r.ms - 900) + ' ms later', words.test(r.said) && r.did.length > 2 && r.did.length < 40 && r.ms - 900 < 500, r.said + ' ' + r.did.length + ' ' + r.ms);
 }
 // your mouse at any moment, also at those few milliseconds when it is about to move the pointer itself
-{ const late = []; for (let i = 0; i < 12; i++) { r = aim({ mode: 'aim', left: 999, what: 'mouse', after: 400 + i * 7 }, { times: 100 }); late.push(/user is using the computer/.test(r.said) ? r.ms - 400 - i * 7 : 9999); } check('your mouse ends it whenever it comes: 12 times, at most ' + Math.max(...late) + ' ms later', Math.max(...late) < 500, late); }
+{ const late = []; for (let i = 0; i < 24; i++) { r = aim({ mode: 'aim', left: 999, what: 'mouse', after: 300 + i * 3 }, { times: 100 }); late.push(/user is using the computer/.test(r.said) ? r.ms - 300 - i * 3 : 9999); } check('your mouse ends it whenever it comes: 24 times, at most ' + Math.max(...late) + ' ms later', Math.max(...late) < 500, late); }
 ask.close(); h.child.kill(); pipe.sleep(200); try { fs.rmSync(D, { recursive: true, force: true }); } catch (e) {}
 console.log((bad ? 'FAIL: ' : 'PASS: ') + ok + ' checks' + (bad ? ', ' + bad + ' failed' : '')); process.exit(bad ? 1 : 0);

@@ -22,15 +22,16 @@ function clickAlike(p, area, times, most, safeAt) {
     try { return safeAt(q); } finally { atClick = null; }
   }
   function pushed() { var at = mousePos(); return Math.abs(at.x - pointer.x) + Math.abs(at.y - pointer.y) > 4; } // is the pointer somewhere else than where it was put? Then you have moved it
-  // It goes from one to the next many times a second, and each time the pointer is put somewhere else. So your mouse has to be noticed right before that, and while the button is down.
-  function press(q) {
-    if (pushed()) return ENDED.user;
-    var yours = false;
-    moveTo(q); pointer = q; delay(0.008);
-    if (pushed()) return ENDED.user;
-    try { mouse(EV.ldown, q, 0, 1); delay(0.02); yours = pushed(); } finally { mouse(EV.lup, q, 0, 1); }
-    clicks++;
-    return yours ? ENDED.user : '';
+  function press(q) { // the pointer is put somewhere else many times a second. So at each step, the helper looks whether it is still where it was, see `stays` in hands.js
+    var down = false;
+    wasPushed = false;
+    try {
+      stays = pointer; moveTo(q); if (wasPushed) return ENDED.user;
+      stays = pointer = q; delay(0.008);
+      try { mouse(EV.ldown, q, 0, 1); down = !wasPushed; if (down) delay(0.02); } finally { if (down) mouse(EV.lup, q, 0, 1); }
+    } finally { stays = null; }
+    if (down) clicks++;
+    return wasPushed ? ENDED.user : '';
   }
   var l = ask({ do: 'watch', like: 'learn', x: Math.round(p.x), y: Math.round(p.y), area: area });
   if (l.error) throw new Error('Nothing was clicked: ' + l.error + '. Give the middle of one of them, and an area with all of them in it, or use click.');

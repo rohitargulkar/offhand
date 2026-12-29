@@ -115,8 +115,8 @@ static class Test {
       case "screen": return new Dict { { "w", 1920 }, { "h", 1200 } }; case "front": case "under": return Window(); case "windows": return new Dict { { "windows", new[] { Window() } } };
       case "state": return State(); case "look": return new Dict { { "id", "look-1" }, { "look", Enumerable.Repeat(100, 2432).ToArray() } }; case "picture": return new Dict { { "data", "AAAA" } };
       case "names": return ((System.Collections.IEnumerable)q["args"]).Cast<object>().First().ToString() == "at" ? At(Number(q, 2), Number(q, 3), "") : new Dict { { "role", "AXWebArea" }, { "name", "" }, { "window", "Human Benchmark" }, { "x", 5 }, { "y", 5 } };
-      case "move": x = Program.I(q, "x"); y = Program.I(q, "y"); Own(); return new Dict();
-      case "button":
+      case "move": case "button": if (q.ContainsKey("from")) { var f = ((System.Collections.IEnumerable)q["from"]).Cast<object>().Select(Convert.ToInt32).ToArray(); if (Math.Abs(x - f[0]) + Math.Abs(y - f[1]) > 4) return new Dict { { "pushed", true } }; } if (Program.S(q, "do") == "button") goto case "press"; x = Program.I(q, "x"); y = Program.I(q, "y"); Own(); return new Dict();
+      case "press":
         x = Program.I(q, "x"); y = Program.I(q, "y"); Own(); if (!Program.B(q, "down")) return new Dict(); if (mode != "") { did.Add(x + "," + y); Hit(); return new Dict(); } did.Add(x + "," + y + (colour == GREEN ? " green" : colour == RED ? " red" : " blue"));
         if (colour == GREEN) { times.Add(Math.Round(clock.Elapsed.TotalMilliseconds - green, 1)); Paint(BLUE); } else if (colour == BLUE) { Paint(RED); Later(wait, delegate { Paint(GREEN); }); } return new Dict();
       case "game": {                                    // for the test: how it begins, and what happens after a while

@@ -43,6 +43,29 @@ function describe(name, a) {
   }
 }
 
+// ---- a new version. Each new commit in this folder is live in an open window within seconds, as on the Mac: the window begins again by itself, in the same place and in the same
+// conversation. On 29 December 2026 it didn't: a window kept its old helper, while the tools for the next task were already the new ones, and those didn't understand each other.
+// Without git (a copy from a zip), there is nothing to watch.
+function version() {
+  if (process.env.OFFHAND_VERSION_FILE) try { return fs.readFileSync(process.env.OFFHAND_VERSION_FILE, 'utf8').trim(); } catch (e) { return ''; }
+  const text = f => fs.readFileSync(f, 'utf8').trim();
+  try {
+    let git = path.join(HERE, '..', '.git'); if (fs.statSync(git).isFile()) git = path.resolve(path.dirname(git), text(git).replace(/^gitdir: /, ''));
+    const head = text(path.join(git, 'HEAD')); if (!/^ref: /.test(head)) return head; const ref = head.slice(5); let all = git; try { all = path.resolve(git, text(path.join(git, 'commondir'))); } catch (e) {}
+    try { return text(path.join(all, ref)); } catch (e) { return (text(path.join(all, 'packed-refs')).split('\n').find(l => l.endsWith(' ' + ref)) || '').split(' ')[0]; }
+  } catch (e) { return ''; }
+}
+const born = version(), isNew = () => { const v = version(); return !!v && !!born && v !== born; };
+let leaving = false, tidy = () => {};
+// This process stays only to wait for the new one, or tells the one that already waits above it to start the next (exit code 75).
+function beginAgain(queue) {
+  const note = process.env.OFFHAND_AGAIN || path.join(STATE, 'again-' + process.pid); fs.writeFileSync(note, JSON.stringify({ session, history: history.slice(-12), size, queue, mic: !!ears || micWanted }));
+  leaving = true; tidy(); if (rl) rl.close(); if (process.env.OFFHAND_AGAIN) process.exit(75);
+  process.stdin.pause(); process.removeAllListeners('SIGINT'); process.on('SIGINT', () => {});                       // Ctrl+C is for the new one
+  (function go() { spawn(process.execPath, [__filename], { stdio: 'inherit', env: Object.assign({}, process.env, { OFFHAND_AGAIN: note }) }).on('exit', code => { if (code === 75) return go(); try { fs.unlinkSync(note); } catch (e) {} process.exit(code || 0); }); })();
+}
+function fromBefore() { const f = process.env.OFFHAND_AGAIN; if (!f) return null; try { const a = JSON.parse(fs.readFileSync(f, 'utf8')); fs.unlinkSync(f); return a; } catch (e) { return null; } }
+
 // ---- one task needs one run of Claude's program. The next one is started right after the last, so that it is ready before you have finished typing
 const claude = findClaude(); let ask, pipeName, ownApp = 0, session = '', history = [], size = 0, warm = null, now = null, turns = 0;
 function start() {
@@ -126,7 +149,7 @@ function run(task) {
   });
 }
 // ---- the ears, see ears.js and meant.js. They begin with the window, and end with it
-let ears = null, meant = null, heard = () => {};
+let ears = null, micWanted = false, meant = null, heard = () => {};   // micWanted: it should listen, even if it doesn't just now
 const NOT_ME = /^that wasn.t for me, i think\.?$/i;
 function order(line) { if (ears) try { ears.stdin.write(line + '\n'); } catch (e) {} }
 // Only one window listens, or each would do what you say, and one could take the voice of the other for yours. The file has the process of the window that does.
@@ -134,6 +157,7 @@ const LISTENS = path.join(STATE, 'listens');
 function other() { let id = 0; try { id = Number(fs.readFileSync(LISTENS, 'utf8')); } catch (e) {} if (!id || id === process.pid || !fs.existsSync(path.join(STATE, 'run-' + id))) return false; try { process.kill(id, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
 function quits() { try { if (Number(fs.readFileSync(LISTENS, 'utf8')) === process.pid) fs.unlinkSync(LISTENS); } catch (e) {} }
 function listen(on) {
+  micWanted = on;
   if (!on) { if (ears) { const e = ears; ears = null; try { e.stdin.end(); } catch (x) {} setTimeout(() => { if (e.exitCode === null) e.kill(); }, 1500).unref(); } return; }
   if (ears) return; if (other()) return show(C.dim + '\u{1F507} Another Offhand window is listening already, so this one doesn\u2019t. Close that one, and then type /mic here.' + C.off); fs.writeFileSync(LISTENS, String(process.pid)); const e = spawn(process.execPath, [path.join(HERE, process.env.OFFHAND_EARS_JS || 'ears.js')], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, env: Object.assign({}, process.env, { OFFHAND_STATE: STATE }) }); ears = e; bubble.mic(e); let rest = '';
   e.stdin.on('error', () => {}); e.on('error', () => {}); e.on('exit', () => { if (ears === e) ears = null; if (!ears) { quits(); show(C.dim + '\u{1F507} The microphone is off. /mic switches it on.' + C.off); } });   // only now is it really off
@@ -157,7 +181,7 @@ let stoppedLast = false, interactive = false, rl = null;
 // it again, and wipes from there. On 29 December 2026 that took away every line shown between two tasks: what you had said, "Listening", and that the microphone is muted.
 let live = false;
 function wipe() { if (rl.prevRows) readline.moveCursor(process.stdout, 0, -rl.prevRows); readline.cursorTo(process.stdout, 0); readline.clearScreenDown(process.stdout); rl.prevRows = 0; live = false; }
-function show(line) { if (interactive && rl && tty) { wipe(); console.log(line); if (!now || now.question || rl.line) rl.prompt(true); } else console.log(line); }
+function show(line) { if (leaving) return; if (interactive && rl && tty) { wipe(); console.log(line); if (!now || now.question || rl.line) rl.prompt(true); } else console.log(line); }
 // The words while you are still talking, in place of the prompt. Without words, the prompt comes back.
 function showLive(text) { if (!interactive || !rl || !tty) return; if (text && !now && !rl.line) { wipe(); live = true; const s = clean(text).replace(/\s+/g, ' '), n = (process.stdout.columns || 80) - 6; process.stdout.write(C.dim + '\u{1F3A4} ' + (s.length > n ? '\u2026' + s.slice(1 - n) : s) + C.off); } else if (live) { wipe(); rl.prompt(true); } }
 
@@ -174,7 +198,8 @@ function setUp() {
   for (let i = 0; tty && !own && i < 25; i++) { own = (ask({ do: 'windows' }).windows || []).find(w => TERMINAL.test(w.app) && /^(Administrator: )?Offhand$/.test(w.title.trim())); if (!own) pipe.sleep(40); }
   if (!own) { const f = ask({ do: 'front' }); if (TERMINAL.test(f.app || '')) own = f; }
   if (own) { ownApp = own.pid; put('window', own.id); }
-  process.on('exit', () => { quits(); voice.close(); if (ears) try { ears.stdin.end(); ears.kill(); } catch (e) {} if (process.env.OFFHAND_KEEP_LOG) try { fs.appendFileSync(process.env.OFFHAND_KEEP_LOG, get('actions.log')); } catch (e) {} kill(warm); if (now) kill(now.b); try { h.child.kill(); } catch (e) {} try { fs.rmSync(RUN, { recursive: true, force: true }); } catch (e) {} });
+  tidy = () => { quits(); voice.close(); bubble.close(); if (ears) try { ears.stdin.end(); ears.kill(); } catch (e) {} if (process.env.OFFHAND_KEEP_LOG) try { fs.appendFileSync(process.env.OFFHAND_KEEP_LOG, get('actions.log')); } catch (e) {} kill(warm); if (now) kill(now.b); try { h.child.kill(); } catch (e) {} try { fs.rmSync(RUN, { recursive: true, force: true }); } catch (e) {} };
+  process.on('exit', tidy);
 }
 async function main() {
   const words = process.argv.slice(2);
@@ -183,14 +208,15 @@ async function main() {
   // What you click or type on the screen takes the same way as what you type here.
   const hand = typed => bubble.start(RUN, { build: () => button(STATE), listen, show: t => show(C.dim + t + C.off), stop: why => { if (now) now.stop(why); }, answer: t => { if (now && now.question) { show(C.cyan + '\u203A ' + C.off + clean(t)); typed(t); } }, say: t => { show(C.cyan + '\u203A ' + C.off + clean(t)); typed(t); } });
   if (words.length) { process.on('SIGINT', () => { if (now) now.stop('you pressed Ctrl+C'); }); hand(t => { if (now && now.question) { put('reply', t); now.question = ''; } else if (now) now.say(t); }); const r = await run(words.join(' ')); process.exit(r.ok ? 0 : r.how === 'stopped' ? 130 : 1); }
-  interactive = true; warm = start(); const queue = []; let busy = false; const { there } = require('./ears.js'), { Meant } = require('./meant.js'); meant = new Meant(path.join(STATE, 'loudness')); voice.open();
-  console.log(C.cyan + 'Offhand' + C.off + C.dim + ' for Windows. Tell me what to do. Hold Esc to stop, /quit to end.' + C.off);
+  const before = fromBefore(); if (before) { session = before.session || ''; history = before.history || []; size = before.size || 0; }
+  interactive = true; warm = start(); const queue = []; let busy = false, talked = 0; const { there } = require('./ears.js'), { Meant } = require('./meant.js'); meant = new Meant(path.join(STATE, 'loudness')); voice.open();
+  console.log(before ? C.dim + '\u2728 This is a new version of Offhand. Go on where you were.' + C.off : C.cyan + 'Offhand' + C.off + C.dim + ' for Windows. Tell me what to do. Hold Esc to stop, /quit to end.' + C.off);
   rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: C.cyan + '\u203A ' + C.off, terminal: !!tty }); rl.prompt();
-  async function next() { if (busy) return; busy = true; while (queue.length) { order('working on'); voice.begins(queue[0]); const r = await run(queue.shift()); order('working off'); voice.finished(r); meant.over(NOT_ME.test(r.last || '') && !r.steps, Date.now()); warm = warm && !warm.gone && warm.session === session ? warm : start(); } busy = false; if (tty) { wipe(); console.log(''); } rl.prompt(); }
+  async function next() { if (busy || leaving) return; busy = true; while (queue.length) { if (isNew()) return beginAgain(queue); order('working on'); voice.begins(queue[0]); const r = await run(queue.shift()); order('working off'); voice.finished(r); meant.over(NOT_ME.test(r.last || '') && !r.steps, Date.now()); warm = warm && !warm.gone && warm.session === session ? warm : start(); } busy = false; if (tty) { wipe(); console.log(''); } rl.prompt(); }
   // For "it doesn't hear me": what came from the ears, and what became of it. It goes with the window. Words only if they were meant for Offhand.
   const noted = (e, what) => { try { fs.appendFileSync(file('heard'), new Date().toISOString() + ' ' + e.on + ' loud ' + (e.bars || 0) + ' ' + what + '\n'); } catch (x) {} };
   heard = e => {
-    const t = Date.now(), part = e.on === 'words' || e.on === 'early'; if (voice.hears(e, t)) { if (!part) noted(e, 'not counted: while it was speaking itself'); bubble.heard({ on: 'words', text: '' }); return showLive(''); }   // it heard itself, or that was only for the voice
+    const t = Date.now(), part = e.on === 'words' || e.on === 'early'; if (part) talked = e.text ? t : 0; else if (e.on === 'prompt') talked = 0; if (leaving) return; if (voice.hears(e, t)) { if (!part) noted(e, 'not counted: while it was speaking itself'); bubble.heard({ on: 'words', text: '' }); return showLive(''); }   // it heard itself, or that was only for the voice
     bubble.heard(e, () => meant.is(e, t, !!now)); if (part) return showLive(e.text); if (e.on !== 'prompt') noted(e, e.why || '');
     if (e.on === 'ready') return show(C.dim + '\u{1F3A4} Listening. Just talk. /mic switches the microphone off.' + C.off); if (e.on === 'problem') return show(C.yellow + '\u26A0\uFE0F  ' + short(e.why, 200) + C.off); if (e.on === 'silent') return show(C.yellow + '\u26A0\uFE0F  I can\u2019t hear you: the microphone is muted in Windows. Press the key with the microphone on your keyboard.' + C.off); if (e.on === 'sound') return show(C.green + '\u{1F3A4} Now I can hear you.' + C.off);
     if (e.on === 'stop') { if (now) now.stop('you said "stop"'); return; } if (e.on !== 'prompt') return;
@@ -211,9 +237,11 @@ async function main() {
     if (/^\//.test(line)) { console.log(C.dim + 'There are /new, /mic, /speak and /quit.' + C.off); return rl.prompt(); }
     queue.push(line); next();
   };
-  rl.on('line', typed); hand(typed); if ((there() || process.env.OFFHAND_EARS_JS) && process.env.OFFHAND_LISTEN !== '0') listen(true);
+  rl.on('line', typed); hand(typed); if ((there() || process.env.OFFHAND_EARS_JS) && process.env.OFFHAND_LISTEN !== '0' && (!before || before.mic)) listen(true);
+  if (before && (before.queue || []).length) { queue.push(...before.queue); next(); }                                      // what you had said while it was changing
+  setInterval(() => { if (!busy && !now && !leaving && !queue.length && !rl.line && !voice.sounds && Date.now() - talked > 8000 && !has('typing') && isNew()) beginAgain([]); }, Number(process.env.OFFHAND_LOOK_EVERY) || 3000).unref();   // never in the middle of a task, or of what you say or type
   rl.on('SIGINT', () => { if (now) now.stop('you pressed Ctrl+C'); else if (!voice.hush()) process.exit(0); });
-  rl.on('close', () => { (function wait() { if (busy) setTimeout(wait, 100); else process.exit(0); })(); });
+  rl.on('close', () => { if (leaving) return; (function wait() { if (busy) setTimeout(wait, 100); else process.exit(0); })(); });
 }
 module.exports = { describe };
 if (require.main === module) main().catch(e => { console.error(C.red + '\u2716 ' + e.message + C.off); process.exit(1); });

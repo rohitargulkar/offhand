@@ -87,10 +87,13 @@ mouse = function (type, p, button, clickState, flags) {
   if (!last) trail.push(now); else if (!trail.some(late)) undone = { x: undone.x + now.x - last.x, y: undone.y + now.y - last.y };
   trail.push(p); if (type !== EV.move) touched = true;
   var at = { x: Math.round(p.x), y: Math.round(p.y) };
-  if (type === EV.move || type === EV.ldrag) said(Object.assign({ do: 'move' }, at));
-  else said(Object.assign({ do: 'button', which: type === EV.rdown || type === EV.rup ? 'right' : type === EV.odown || type === EV.oup ? 'middle' : 'left', down: type === EV.ldown || type === EV.rdown || type === EV.odown }, at));
-  mine = Date.now();
+  if (stays) at.from = [Math.round(stays.x), Math.round(stays.y)];
+  var r = type === EV.move || type === EV.ldrag ? said(Object.assign({ do: 'move' }, at)) : said(Object.assign({ do: 'button', which: type === EV.rdown || type === EV.rup ? 'right' : type === EV.odown || type === EV.oup ? 'middle' : 'left', down: type === EV.ldown || type === EV.rdown || type === EV.odown }, at));
+  mine = Date.now(); if (r.pushed) wasPushed = true;
 };
+// For many clicks a second (click-targets.js): where the pointer has to be when the next thing is done with it. Looking first and then moving it leaves a gap in which your own movement
+// would go unnoticed, so the helper does both in one. wasPushed: it was somewhere else, so that was you.
+var stays = null, wasPushed = false;
 var clickWithout = clickAt;
 clickAt = function (p, button, count, flags) { // Windows has no clicks that carry a key along: the key is really held down for a moment
   var held = Object.keys(MOD).map(function (m) { return MOD[m]; }).filter(function (m) { return (flags || 0) & m[1]; });

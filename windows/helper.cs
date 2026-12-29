@@ -815,6 +815,7 @@ static class Program {
   public static string S(Dict d, string k) { object v; return d.TryGetValue(k, out v) && v != null ? v.ToString() : ""; }
   public static bool B(Dict d, string k) { object v; return d.TryGetValue(k, out v) && v is bool && (bool)v; }
   public static Func<Dict, object> Else = Do;          // a test puts a pretend computer here
+  static bool Pushed(Dict q) { object o; if (!q.TryGetValue("from", out o)) return false; var f = ((System.Collections.IEnumerable)o).Cast<object>().Select(Convert.ToInt32).ToArray(); Native.POINT p; return Native.GetCursorPos(out p) && Math.Abs(p.X - f[0]) + Math.Abs(p.Y - f[1]) > 4; }
   static object Do(Dict q) {
     switch (S(q, "do")) {
       case "state": return Hands.State();
@@ -822,8 +823,9 @@ static class Program {
       case "windows": return new Dict { { "windows", Win.List(B(q, "all")).Select(w => w.Say()).ToList() } };
       case "under": { var h = Native.GetAncestor(Native.WindowFromPoint(new Native.POINT { X = I(q, "x"), Y = I(q, "y") }), 2); return h == IntPtr.Zero ? Names.Error("nothing") : Win.Of(h).Say(); }
       case "front": { var h = Native.GetForegroundWindow(); return h == IntPtr.Zero ? Names.Error("nothing") : Win.Of(h).Say(); }
-      case "move": Hands.Move(I(q, "x"), I(q, "y")); return Done();
-      case "button": Hands.Button(S(q, "which"), B(q, "down"), I(q, "x"), I(q, "y")); return Done();
+      // from: only if the pointer is still where it was put. If you have moved it meanwhile, nothing is done, and a button that is down is let go where you are
+      case "move": if (Pushed(q)) return new Dict { { "pushed", true } }; Hands.Move(I(q, "x"), I(q, "y")); return Done();
+      case "button": if (Pushed(q)) { if (!B(q, "down")) { Native.POINT p; Native.GetCursorPos(out p); Hands.Button(S(q, "which"), false, p.X, p.Y); } return new Dict { { "pushed", true } }; } Hands.Button(S(q, "which"), B(q, "down"), I(q, "x"), I(q, "y")); return Done();
       case "wheel": Hands.Wheel(I(q, "dx"), I(q, "dy")); return Done();
       case "key": Hands.Key(I(q, "vk"), B(q, "down"), false); return Done();
       case "type": Hands.Type(S(q, "text")); return Done();

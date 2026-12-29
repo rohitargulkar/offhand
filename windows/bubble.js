@@ -85,6 +85,8 @@ class Bubble {
     if (now) return this.hint('This question came first. Please answer it, and then say it again.'); o.say(text);
   }
 
+  close() { const c = this.child; this.on = false; this.send = this.child = null; Object.keys(this.clocks).forEach(k => clearTimeout(this.clocks[k])); if (c) try { c.kill(); } catch (e) {} }
+
   // ---- the program. It comes before the microphone, or it wouldn't know that it is on. run: the folder of this window. o: {say, answer, stop, listen, show}, and `build`, which gives the path of the program
   start(run, o) {
     const js = process.env.OFFHAND_BUTTON_JS; this.o = o; if (!js && (!process.stdout.isTTY || process.env.OFFHAND_DRY_RUN || process.env.OFFHAND_BUTTON === '0')) return;   // never in a test: it would be on your screen

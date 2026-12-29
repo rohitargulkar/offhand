@@ -311,17 +311,19 @@ class Keeper {
       if (a.B >= i.all.B - 2 && a.L >= i.all.L && a.R <= i.all.R && a.R - a.L >= 200 * s && a.B - a.T >= 40 * s && a.B - a.T <= 200 * s && a.T < low) low = a.T; return true;
     }, IntPtr.Zero); r.B = low; return r;
   }
-  void LoadPlace() { try { var p = File.ReadAllText(PlaceFile).Split(new[] { '\t', '\n' }); var c = System.Globalization.CultureInfo.InvariantCulture; double x = double.Parse(p[0], c), y = double.Parse(p[1], c); gapX = x; gapY = y; device = p[2].Trim(); } catch (Exception) { } }
+  // Where you have put it yourself, it may be anywhere on the screen, also where a dock comes up. Only as long as nobody has moved it, it keeps clear of that.
+  bool own; Native.RECT Room(IntPtr m, double s) { return own ? Info(m).work : Free(m, s); }
+  void LoadPlace() { try { var p = File.ReadAllText(PlaceFile).Split(new[] { '\t', '\n' }); var c = System.Globalization.CultureInfo.InvariantCulture; double x = double.Parse(p[0], c), y = double.Parse(p[1], c); gapX = x; gapY = y; device = p[2].Trim(); own = p.Length > 3 && p[3].Trim() == "own"; } catch (Exception) { } }
   string PlaceFile { get { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(run), "button-place"); } }
   // Another Offhand window may have its button at the same place: then this one goes above it, or Stop would reach the wrong one.
   void Elsewhere() {
-    string all = System.IO.Path.GetDirectoryName(run); var others = new List<int[]>(); IntPtr m = Named(device); double s = Scale(m); var a = Free(m, s);
+    string all = System.IO.Path.GetDirectoryName(run); var others = new List<int[]>(); IntPtr m = Named(device); double s = Scale(m); var a = Room(m, s);
     foreach (var d in Directory.GetDirectories(all, "run-*")) try { if (System.IO.Path.GetFullPath(d) == run) continue; var n = File.ReadAllText(System.IO.Path.Combine(d, "button")).Trim().Split(' ').Select(int.Parse).ToArray(); if (n.Length == 5) using (Process.GetProcessById(n[0])) others.Add(n); } catch (IOException) { } catch (ArgumentException) { } catch (FormatException) { } catch (UnauthorizedAccessException) { }
     for (int i = 0; i < 6 && others.Any(n => Math.Abs(a.R - gapX * s - n[1] - n[3]) < 40 * s && Math.Abs(a.B - gapY * s - n[2] - n[4]) < 40 * s); i++) gapY += 52;
   }
   static int Between(double v, double low, double most) { return (int)Math.Round(Math.Max(low, Math.Min(v, Math.Max(low, most)))); }
   void Fit() {
-    IntPtr m = Named(device); double s = Scale(m); var a = Free(m, s); double e = Scene.SIZE, r = Scene.ROOM;
+    IntPtr m = Named(device); double s = Scale(m); var a = Room(m, s); double e = Scene.SIZE, r = Scene.ROOM;
     anchor = new Native.POINT { X = Between(a.R - gapX * s, a.L + (e + 4) * s, a.R - 4 * s), Y = Between(a.B - gapY * s, a.T + (e + 4) * s, a.B - 4 * s) };   // always whole on the screen
     bool right = anchor.X - (e + Scene.GAP + Scene.LONG) * s < a.L, top = anchor.Y - (Scene.H - r) * s < a.T; if (right != scene.right || top != scene.top) { scene.right = right; scene.top = top; Paint(); }
     double x = right ? anchor.X - (e + r) * s : anchor.X + (r - Scene.W) * s, y = top ? anchor.Y - (e + r) * s : anchor.Y + (r - Scene.H) * s;
@@ -352,11 +354,11 @@ class Keeper {
       }
       case 0x200: {
         if (from == null) break; handled = true; var n = OnScreen(lp); var f = from.Value; IntPtr m = Native.MonitorFromPoint(n, 2); double s = Scale(m); if (!dragged && Math.Abs(n.X - f.X) + Math.Abs(n.Y - f.Y) < 5 * s) break;
-        dragged = true; var a = Free(m, s); device = Info(m).name; gapX = (a.R - anchor.X - (n.X - f.X)) / s; gapY = (a.B - anchor.Y - (n.Y - f.Y)) / s; var was = anchor; Fit(); from = new Native.POINT { X = f.X + anchor.X - was.X, Y = f.Y + anchor.Y - was.Y }; break;   // at an edge it stays behind, and is taken along again when the pointer comes back
+        dragged = own = true; var a = Room(m, s); device = Info(m).name; gapX = (a.R - anchor.X - (n.X - f.X)) / s; gapY = (a.B - anchor.Y - (n.Y - f.Y)) / s; var was = anchor; Fit(); from = new Native.POINT { X = f.X + anchor.X - was.X, Y = f.Y + anchor.Y - was.Y }; break;   // at an edge it stays behind, and is taken along again when the pointer comes back
       }
       case 0x202: {
         if (down == null) break; handled = true; string act = down; down = null; bool moved = dragged; if (from != null) { from = null; dragged = false; if (!unseen) Native.ReleaseCapture(); } if (scene.pressed != "") { scene.pressed = ""; Paint(); }
-        if (moved) { IntPtr m = Named(device); double s = Scale(m); var a = Free(m, s); gapX = (a.R - anchor.X) / s; gapY = (a.B - anchor.Y) / s; KeepPlace(); } else if (act != "" && !Injected() && scene.Act(Spot(lp)) == act) Do(act); break;
+        if (moved) { IntPtr m = Named(device); double s = Scale(m); var a = Room(m, s); gapX = (a.R - anchor.X) / s; gapY = (a.B - anchor.Y) / s; KeepPlace(); } else if (act != "" && !Injected() && scene.Act(Spot(lp)) == act) Do(act); break;
       }
       case 0x204: case 0x205: handled = true; break;
       case 0x215: if (from != null && lp != h) { from = null; down = null; } break;
@@ -365,7 +367,7 @@ class Keeper {
     }
     return IntPtr.Zero;
   }
-  void KeepPlace() { try { File.WriteAllText(PlaceFile, string.Join("\t", new[] { gapX, gapY }.Select(v => v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))) + "\t" + device + "\n"); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+  void KeepPlace() { try { File.WriteAllText(PlaceFile, string.Join("\t", new[] { gapX, gapY }.Select(v => v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))) + "\t" + device + "\town\n"); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
 
   // ---- what a click does
   void Do(string act) {
