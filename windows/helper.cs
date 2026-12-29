@@ -329,7 +329,8 @@ static class Spot {
   // What it asks of the computer. A test puts a picture in memory and a pretend mouse here (test/click-when.cs), so that it needs no screen.
   public static Func<IntPtr> Screen = delegate { return GetDC(IntPtr.Zero); };
   public static Func<Dict> State = Hands.State;
-  public static Func<int, int, object> At = delegate(int x, int y) { return Names.Answer(new[] { "at", "0", x.ToString(), y.ToString() }); };
+  public static Func<int, int, object> At = delegate(int x, int y) { return Names.Answer(new[] { "at", "0", x.ToString(), y.ToString(), "recent" }); };
+  public static Action<int, int> Ahead = Names.Ahead;
   public static Func<IntPtr> Window = Native.GetForegroundWindow;
   public static Func<IntPtr, int> Owner = delegate(IntPtr h) { return Win.Of(h).pid; };
 
@@ -400,6 +401,7 @@ static class Spot {
     int x = Program.I(q, "x"), y = Program.I(q, "y"); string colour = Program.S(q, "colour"); if (colour == "") return new Dict { { "there", There(x, y, Program.I(q, "ms")) } };
     int mine = Interlocked.Increment(ref newest), pid = Program.I(q, "pid"), looks; string stop = Program.S(q, "stop"), asked = Program.S(q, "asked"); long size = Convert.ToInt64(q["size"]); bool share = Program.B(q, "share"), keys = Program.B(q, "keys"); IntPtr front = IntPtr.Zero;
     if (stop == "") stop = Esc.StopFile; double scale, saw; var screen = Monitor(x, y, out scale); var place = new Point(x, y); var t = Stopwatch.StartNew(); IntPtr dc = Screen(); timeBeginPeriod(1);   // without this, a sleep of 1 ms takes up to 16
+    bool waiting = true; new Thread(delegate() { while (waiting) { var s = Stopwatch.StartNew(); try { Ahead(x, y); } catch { } int rest = (int)Math.Max(100, 2 * s.ElapsedMilliseconds); for (int i = 0; waiting && i < rest; i += 20) Thread.Sleep(20); } }) { IsBackground = true }.Start();   // at most a third of the time, because the app has to answer that itself
     try {
       using (var piece = new Piece(dc, Dots(x, y, scale, screen))) {
         string why = Watch(piece.Look, delegate {
@@ -408,12 +410,12 @@ static class Spot {
           var hand = Hand(place, now, Monitor(now.X, now.Y, out none).Location, share, unchecked((int)((uint)Environment.TickCount - Hands.LastOwn)) - (int)((double)s["idle"] * 1000), keys && ((int[])s["held"]).Length > 0); if (hand != "") return hand;
           if (asked != "" && Size(asked) != size) return "said";
           var h = Window(); if (h != front && h != IntPtr.Zero) { int p; lock (Program.turn) p = Owner(h); if (p != pid) return "front"; front = h; } return "";
-        }, colour, Program.I(q, "ms"), t, out looks, out saw);
+        }, colour, Program.I(q, "ms"), t, out looks, out saw); waiting = false;
         var said = new Dict { { "why", why }, { "looks", looks }, { "each", Math.Round(t.Elapsed.TotalMilliseconds / Math.Max(1, looks), 1) } };
         if (why == "seen") { double was = t.Elapsed.TotalMilliseconds; said["there"] = There(x, y, 250); said["check"] = Math.Round(t.Elapsed.TotalMilliseconds - was, 1); said["took"] = Math.Round(t.Elapsed.TotalMilliseconds - saw, 1); }
         return said;
       }
-    } finally { timeEndPeriod(1); ReleaseDC(IntPtr.Zero, dc); }
+    } finally { waiting = false; timeEndPeriod(1); ReleaseDC(IntPtr.Zero, dc); }
   }
 }
 // ---------------------------------------------------------------- the clipboard is only lent
@@ -550,16 +552,27 @@ static class Names {
   static AutomationElement Page(IntPtr h) {
     try { using (Ask(false).Activate()) return AutomationElement.FromHandle(h).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document)).Cast<AutomationElement>().Where(d => IsPage(d) && Seen(d.Cached.BoundingRectangle)).OrderByDescending(d => d.Cached.BoundingRectangle.Width * d.Cached.BoundingRectangle.Height * (Value(d) == "" ? 0.01 : 1)).FirstOrDefault(); } catch { return null; }
   }
-  static void About(Dict d, IntPtr h, List<AutomationElement> way) {
+  // The words of a window take by far the longest, because all of it is searched. While click_when is waiting, they are read ahead again and again. At the moment of the click,
+  // the button, all that it is in, the window and the page are asked anew, and only if those are still the same, the words that were read last count.
+  public class Read { public IntPtr h; public string of, words; public int at; }
+  static volatile Read read;
+  public static string Recent(Read k, IntPtr h, string of, int now) { return k != null && k.h == h && k.of == of && unchecked(now - k.at) < 700 ? k.words : null; }
+  static string Which(Dict d, AutomationElement part) { object url; return d["window"] + "|" + (d.TryGetValue("url", out url) ? url : "") + "|" + (part == null ? "" : string.Join(".", part.GetRuntimeId())); }
+  public static void Ahead(int x, int y) {
+    AutomationElement hit; using (Ask(false).Activate()) hit = AutomationElement.FromPoint(new System.Windows.Point(x, y)); if (hit == null) return;
+    About(new Dict(), Native.GetAncestor(Native.WindowFromPoint(new Native.POINT { X = x, Y = y }), 2), Way(hit), "keep");
+  }
+  static void About(Dict d, IntPtr h, List<AutomationElement> way, string how = "") {
     if (h == IntPtr.Zero) return; d["window"] = Cut(Win.Text(h), 200); AutomationElement page = way == null ? Page(h) : way.FirstOrDefault(IsPage), sheet = null;
     if (way != null) sheet = way.FirstOrDefault(e => e.Cached.ControlType == ControlType.Window && e.Cached.ClassName == "#32770" || Regex.IsMatch(e.Cached.ClassName ?? "", "Dialog"));
     if (sheet == null && Win.Class(h) == "#32770") sheet = From(h);
     if (page != null) { string url = Value(page); d["page"] = Cut(Name(page) + " " + url, 400); d["url"] = Cut(url, 2000); }
-    d["dialog"] = sheet != null; d["words"] = Cut(string.Join(" | ", Texts(sheet ?? page ?? From(h), 40)), 1500);
+    d["dialog"] = sheet != null; string of = how == "" ? "" : Which(d, sheet ?? page), words = how == "recent" ? Recent(read, h, of, Environment.TickCount) : null; int began = Environment.TickCount;
+    d["words"] = words = words ?? Cut(string.Join(" | ", Texts(sheet ?? page ?? From(h), 40)), 1500); if (how == "keep") read = new Read { h = h, of = of, words = words, at = began };
   }
   static List<AutomationElement> Way(AutomationElement e) {
-    var out_ = new List<AutomationElement>(); var walk = TreeWalker.ControlViewWalker;
-    using (Ask(false).Activate()) for (int i = 0; i < 40 && e != null; i++) { var u = e.GetUpdatedCache(CacheRequest.Current); out_.Add(u); if (u.Cached.ControlType == ControlType.Window && walk.GetParent(e) == AutomationElement.RootElement) break; e = walk.GetParent(e); if (e == AutomationElement.RootElement) break; }
+    var out_ = new List<AutomationElement>(); var ask = Ask(false);   // e has been read just now. One question for each step up; #32769 is the desktop, above all windows
+    for (int i = 0; i < 40 && e != null && e.Cached.ClassName != "#32769"; i++) { out_.Add(e); e = TreeWalker.ControlViewWalker.GetParent(e, ask); }
     return out_;
   }
   static AutomationElement Focused(int pid) {
@@ -577,7 +590,7 @@ static class Names {
           string r = Role(way[i]), n = Name(way[i]); if (i > 0 && !Press(r) && !Field(r)) continue;
           if (n == "" && !Field(r) && r != "AXWindow" && (Press(r) || i == 0)) n = Cut(string.Join(" ", Texts(way[i], 6)), 200); chain.Add(new Dict { { "role", r }, { "name", n }, { "secure", way[i].Cached.IsPassword } });
         }
-        var d = new Dict { { "chain", chain }, { "pid", pid == 0 ? Win.Of(h).pid : pid } }; About(d, h, way); return d;
+        var d = new Dict { { "chain", chain }, { "pid", pid == 0 ? Win.Of(h).pid : pid } }; About(d, h, way, a.Length > 4 ? a[4] : ""); return d;
       }
       case "focus": {
         var d = new Dict(); var f = Focused(pid); var h = Main(pid);

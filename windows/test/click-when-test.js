@@ -36,8 +36,8 @@ r = play({ begin: 'red', green: 900 }, { target: 'Buy now' }); check('never for 
 { // whoever asked has ended
   const code = 'const p = require(process.argv[1]), a = p.connect(process.argv[2]); a({ do: "watch", x: 960, y: 600, colour: "green", ms: 30000, pid: 42, share: false, stop: "", asked: "", size: 0 });';
   ask({ do: 'game', begin: 'red' }); ask({ do: 'move', x: 960, y: 600 }); const c = spawn(process.execPath, ['-e', code, path.join(__dirname, '..', 'pipe.js'), h.name], { stdio: 'ignore', windowsHide: true }); pipe.sleep(700); c.kill(); pipe.sleep(150);
-  const before = ask({ do: 'did' }).asked; pipe.sleep(300); const after = ask({ do: 'did' }).asked;   // it asks for the mouse every 20 ms, as long as it is watching
-  check('if whoever asked is gone, it doesn\'t go on watching', before > 20 && after === before, before + ' ' + after);
+  const { asked: before, ahead: first } = ask({ do: 'did' }); pipe.sleep(300); const { asked: after, ahead: last } = ask({ do: 'did' });   // it asks for the mouse every 20 ms, as long as it is watching
+  check('if whoever asked is gone, it doesn\'t go on watching', before > 20 && after === before, before + ' ' + after); check('the words are read ahead only while it is watching', first > 5 && last === first, first + ' ' + last);
 }
 ask.close(); h.child.kill(); pipe.sleep(200); try { fs.rmSync(D, { recursive: true, force: true }); } catch (e) {}
 console.log((bad ? 'FAIL: ' : 'PASS: ') + ok + ' checks' + (bad ? ', ' + bad + ' failed' : '')); process.exit(bad ? 1 : 0);

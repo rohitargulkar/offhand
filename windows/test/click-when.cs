@@ -42,6 +42,8 @@ static class Test {
     Check("a change is a change of any colour, but not a slight one", Spot.Fits(mix(24, RED, 0), mix(24, GREEN, 0), "change") && Spot.Fits(mix(24, 0x202020, 0), mix(24, 0x202060, 0), "change") && !Spot.Fits(mix(24, 0x202020, 0), mix(24, 0x404040, 0), "change"), "");
 
     // The waiting: with colours that change after a while
+    var known = new Names.Read { h = new IntPtr(7), of = "Game|https://a.b|1.2", words = "Click when it is green", at = 1000 }; Func<int, string, int, string> recent = (h, of, now) => Names.Recent(known, new IntPtr(h), of, now);
+    Check("the words that were read ahead count for the same window and page", recent(7, known.of, 1300) == known.words, recent(7, known.of, 1300)); Check("but not for another window, title, page or dialog, and not for long", recent(8, known.of, 1300) == null && recent(7, "Delete?|https://a.b|1.2", 1300) == null && recent(7, "Game|https://a.b|1.3", 1300) == null && recent(7, known.of, 1800) == null && Names.Recent(null, known.h, known.of, 1300) == null, "");
     int looks; double saw; Func<int, int, Func<int[]>> turns = (after, to) => { var t0 = Stopwatch.StartNew(); return () => mix(24, t0.ElapsedMilliseconds < after ? RED : to, 0); }; Func<string> no = () => ""; Stopwatch t;
     t = Stopwatch.StartNew(); string r = Spot.Watch(turns(150, GREEN), no, "green", 3000, t, out looks, out saw); Check("it sees that it is green: after " + Math.Round(saw - 150, 1) + " ms", r == "seen" && saw >= 149 && saw < 200, r + saw);
     t = Stopwatch.StartNew(); r = Spot.Watch(turns(100, BLUE), no, "change", 3000, t, out looks, out saw); Check("or that it has changed", r == "seen" && saw >= 99 && saw < 160, r + saw);
@@ -59,7 +61,7 @@ static class Test {
 
   // ---- the pretend computer
   static readonly Paper screen = new Paper(1920, 1200, 0, 0); static readonly Rectangle GAME = new Rectangle(400, 300, 1000, 600); static readonly Stopwatch clock = Stopwatch.StartNew();
-  static int x = 50, y = 700, colour = BLUE, wait = 300, front = 42, slow, game, asked; static uint input = (uint)Environment.TickCount - 60000; static bool held; static string name = "Game"; static double green; static readonly List<object> times = new List<object>(), did = new List<object>();
+  static int x = 50, y = 700, colour = BLUE, wait = 300, front = 42, slow, game, asked, ahead; static uint input = (uint)Environment.TickCount - 60000; static bool held; static string name = "Game"; static double green; static readonly List<object> times = new List<object>(), did = new List<object>();
   static void Paint(int c) { colour = c; if (c == GREEN) green = clock.Elapsed.TotalMilliseconds; screen.Fill(c, GAME); }
   static void Later(int ms, Action what) { int mine = game; new Thread(delegate() { Thread.Sleep(ms); if (mine == game) what(); }) { IsBackground = true }.Start(); }   // not in the next game any more
   static void Yours(int nx, int ny) { x = nx; y = ny; input = (uint)Environment.TickCount; }
@@ -78,14 +80,14 @@ static class Test {
         game++; wait = q.ContainsKey("wait") ? Program.I(q, "wait") : 300; front = 42; slow = 0; held = false; name = "Game"; times.Clear(); did.Clear(); x = 50; y = 700; input = (uint)Environment.TickCount - 60000; Paint(Program.S(q, "begin") == "red" ? RED : BLUE); if (q.ContainsKey("green")) Later(Program.I(q, "green"), delegate { Paint(GREEN); });
         string what = Program.S(q, "what"), file = Program.S(q, "file"); if (what != "") Later(Program.I(q, "after"), delegate {
           switch (what) { case "corner": Yours(0, 0); break; case "mouse": Yours(x + 40, y); break; case "key": Yours(x, y); break; case "held": held = true; break; case "file": File.AppendAllText(file, "x\n"); break; case "front": front = 99; break; case "slow": slow = 700; break; case "name": name = "Delete"; break; } }); return new Dict(); }
-      case "did": return new Dict { { "did", did.ToArray() }, { "times", times.ToArray() }, { "asked", asked } };
+      case "did": return new Dict { { "did", did.ToArray() }, { "times", times.ToArray() }, { "asked", asked }, { "ahead", ahead } };
       default: return Names.Error("the pretend computer doesn't know " + Program.S(q, "do"));
     }
   }
   static void Own() { Hands.LastOwn = input = (uint)Environment.TickCount; }
   static Dict State() { asked++; return new Dict { { "x", x }, { "y", y }, { "idle", (double)unchecked((uint)Environment.TickCount - input) / 1000 }, { "held", held ? new[] { 17 } : new int[0] } }; }
   static void Serve(string pipe, int pid) {
-    Spot.Screen = delegate { return screen.dc; }; Spot.State = State; Spot.At = delegate { return At(); }; Spot.Window = delegate { return new IntPtr(front); }; Spot.Owner = delegate(IntPtr h) { return h.ToInt32(); }; Program.Else = Do; Paint(BLUE);
+    Spot.Screen = delegate { return screen.dc; }; Spot.State = State; Spot.At = delegate { return At(); }; Spot.Ahead = delegate { ahead++; }; Spot.Window = delegate { return new IntPtr(front); }; Spot.Owner = delegate(IntPtr h) { return h.ToInt32(); }; Program.Else = Do; Paint(BLUE);
     var only = new PipeSecurity(); only.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User, PipeAccessRights.FullControl, AccessControlType.Allow));
     for (int i = 0; i < 4; i++) new Thread(delegate() { Program.Serve(pipe, only); }) { IsBackground = true }.Start(); try { Process.GetProcessById(pid).WaitForExit(); } catch { }
   }
