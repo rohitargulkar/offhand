@@ -400,8 +400,8 @@ static partial class Spot {
     int mine = Interlocked.Increment(ref newest), pid = Program.I(q, "pid"); string stop = Program.S(q, "stop"), asked = Program.S(q, "asked"); long size = Convert.ToInt64(q["size"]); bool share = Program.B(q, "share"), keys = Program.B(q, "keys"); IntPtr front = IntPtr.Zero; if (stop == "") stop = Esc.StopFile;
     return delegate {
       if (mine != newest || gone()) return "gone"; if (stop != "" && File.Exists(stop)) return "stop";
-      var s = State(); double none; var now = new Point((int)s["x"], (int)s["y"]);
-      var hand = Hand(place, now, Monitor(now.X, now.Y, out none).Location, share, unchecked((int)((uint)Environment.TickCount - Hands.LastOwn)) - (int)((double)s["idle"] * 1000), keys && ((int[])s["held"]).Length > 0); if (hand != "") return hand;
+      uint tick = (uint)Environment.TickCount; var s = State(); double none; var now = new Point((int)s["x"], (int)s["y"]);
+      var hand = Hand(place, now, Monitor(now.X, now.Y, out none).Location, share, unchecked((int)(tick - Hands.LastOwn)) - (int)((double)s["idle"] * 1000), keys && ((int[])s["held"]).Length > 0); if (hand != "") return hand;
       if (asked != "" && Size(asked) != size) return "said";
       var h = Window(); if (h != front && h != IntPtr.Zero) { int p; lock (Program.turn) p = Owner(h); if (p != pid) return "front"; front = h; } return "";
     };

@@ -70,5 +70,6 @@ for (const [what, words, name] of [['stop', /EMERGENCY STOP/, 'the stop file (Es
 }
 // your mouse at any moment, also at those few milliseconds when it is about to move the pointer itself
 { const late = []; for (let i = 0; i < 24; i++) { r = aim({ mode: 'aim', left: 999, what: 'mouse', after: 300 + i * 3 }, { times: 100 }); late.push(/user is using the computer/.test(r.said) ? r.ms - 300 - i * 3 : 9999); } check('your mouse ends it whenever it comes: 24 times, at most ' + Math.max(...late) + ' ms later', Math.max(...late) < 500, late); }
+{ const late = []; for (let i = 0; i < 16; i++) { r = aim({ mode: 'aim', left: 999, what: 'corner', after: 300 + i * 4 }, { times: 100 }); late.push(/EMERGENCY STOP \(mouse moved to the top-left corner\)/.test(r.said) ? r.ms - 300 - i * 4 : 9999); } check('and the corner is the emergency stop whenever it comes: 16 times, at most ' + Math.max(...late) + ' ms later', Math.max(...late) < 500, late); }
 ask.close(); h.child.kill(); pipe.sleep(200); try { fs.rmSync(D, { recursive: true, force: true }); } catch (e) {}
 console.log((bad ? 'FAIL: ' : 'PASS: ') + ok + ' checks' + (bad ? ', ' + bad + ' failed' : '')); process.exit(bad ? 1 : 0);

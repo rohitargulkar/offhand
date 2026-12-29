@@ -26,7 +26,9 @@ onlyATest = function () { return !!CFG.fakeScreen; };
 var size0 = null;
 screen = function () { if (!size0) { var r = said({ do: 'screen' }); size0 = { w: r.w, h: r.h }; } return size0; };
 mousePos = function () { var r = said({ do: 'state' }); return { x: r.x, y: r.y }; };
-inCorner = function (p) { return p.x >= 0 && p.y >= 0 && p.x <= 2 && p.y <= 2; };
+// p: where you have pushed the pointer, without the movements of the AI. real: where it is. If it really is in the corner, that was you: the AI never goes there (offCorner()). In a
+// target game, with many movements a second, the sum of yours alone isn't certain, and the corner went unnoticed.
+inCorner = function (p, real) { return [p, real].some(function (q) { return !!q && q.x >= 0 && q.y >= 0 && q.x <= 2 && q.y <= 2; }); };
 idleFor = function () { return said({ do: 'state' }).idle; };
 lastInput = function () { return Date.now() - 1000 * idleFor(); };
 keyHeld = function () { return said({ do: 'state' }).held.length > 0; };

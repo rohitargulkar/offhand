@@ -27,8 +27,9 @@ After that, type `offhand` in a new PowerShell window, or open Offhand from the 
 - **Stop:** hold Esc, push the mouse into the top-left corner, press Ctrl+C, or type `stop`.
 - **While it works,** you can type more: it gets there at once. If you use the mouse, it waits.
 - **It asks** before it buys, deletes, sends or changes a security setting, and before it loses unsaved work or replaces a file, unless you have asked for exactly that. "Close Notepad without saving" is enough, "close Notepad" isn't.
-- **Talk:** it listens from the start, as soon as the speech model is there. `/mic` switches the microphone off and on, "stop listening" switches it off, and "stop" ends a task. What you say is turned into words on this computer, and no sound is kept. `Scroll down`, `louder`, `next song` and the like need no Claude. Only one Offhand window listens at a time. Questions about money, security and dangerous commands take no spoken yes: click or type it.
+- **Talk:** it listens from the start, as soon as the speech model is there. `/mic` switches the microphone off and on, "stop listening" switches it off, and "stop" ends a task. What you say is turned into words on this computer, and no sound is kept. While you pause, Claude already thinks about what you have said so far, but its hands do nothing until you have finished. Only one Offhand window listens at a time. Questions about money, security and dangerous commands take no spoken yes: click or type it.
 - **It talks back.** What you have spoken is answered aloud, in one or two sentences, and so are its questions. What you type is only answered in writing. "Stop", "quiet" or Esc silences it, and so does "Offhand, ...": it is quiet at once, and does what you say then. "Stop talking to me", "be quiet" while it says nothing, or `/speak off`: it only shows its answers. "Talk to me" or `/speak on` brings the voice back. Ask it to read something out, and it does, up to 8,000 characters. It never says passwords, codes, paths, links or program code aloud.
+- **At once, without Claude:** "open Notepad", "quit Spotify", "open YouTube and search for sea otters", "scroll down", "volume 30", "pause", "next song", "next tab", "what's my battery?", "how much storage do I have?", "what time is it?", "again". Only if that is all you say, and only if it is certain what you mean. Claude hears about it with your next task. If you say "open Notepad and ...", it opens while you are still talking.
 - `/new` starts a new conversation, `/quit` ends.
 - **A new version** is live in an open window within seconds: after a new commit in this folder, the window begins again by itself, in the same place and the same conversation. Never in the middle of a task, or while you say or type something.
 - **The hand on the screen** shows what is going on: a hand (ready), an orange microphone (it listens), turning lines (it works), a question mark, a pause (you are using the mouse). A bubble beside it has the words, the answers, and questions with buttons. Click the hand to type something, or for Stop; `/mic`, `/new` and `/quit` work there, too. Drag it wherever you like, also down where a dock comes up: it remembers the place. It never takes the keyboard away while you don't type into it. `OFFHAND_BUTTON=0` starts Offhand without it, and everything works in the terminal as before.
@@ -49,6 +50,7 @@ It never uses an API key, only the official `claude` program with your own plan.
 | `words.js` | the instructions and descriptions in the words of Windows: Ctrl for Cmd, File Explorer for Finder |
 | `helper.cs` | mouse, keys, windows, names of buttons, pictures, reading, clipboard. `compile.js` builds it once with the compiler that comes with Windows |
 | `pipe.js` | the connection to the helper |
+| `instant.js` | what needs no Claude: which sentences those are. The same as `instant()` in `../offhand` |
 | `click-when.js` | the instant click, for reaction tests: `helper.cs` watches one place and answers once, this checks what is there and clicks. The order and the checks are those of `clickEach()` in `lib/mac-mcp.js`: what changes there has to change here |
 | `click-targets.js` | many things that look alike, one after another: a target game, or equal boxes to tick. Claude shows one of them, `helper.cs` finds the others by their look, and this checks each before it clicks. Only on Windows |
 | `key.cs` | Alt + the Copilot key |
@@ -81,6 +83,7 @@ On Human Benchmark in Chrome, 29 December 2026: the reaction test took about 150
 |---|---|
 | `node windows/brain-test.js` | the 489 checks of the thinking part, on a pretend computer |
 | `node windows/test/rules-test.js` | the rules of Windows, on a pretend computer |
+| `node windows/test/instant-test.js` | which sentences need no Claude, and which must go to it. A moment |
 | `node windows/test/click-when-test.js` | the instant click and the target game, with a picture in memory for a screen and a pretend mouse. About 1 minute |
 | `node windows/test/launcher-test.js` | the window, with a stand-in for Claude |
 | `node windows/test/console-test.js` | the window in a real terminal that nobody sees: does all that you type arrive, also when it begins again? About 40 seconds |

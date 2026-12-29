@@ -22,16 +22,17 @@ function clickAlike(p, area, times, most, safeAt) {
     try { return safeAt(q); } finally { atClick = null; }
   }
   function pushed() { var at = mousePos(); return Math.abs(at.x - pointer.x) + Math.abs(at.y - pointer.y) > 4; } // is the pointer somewhere else than where it was put? Then you have moved it
+  function yours() { return checkStop() ? 'stop' : ENDED.user; } // you have moved the mouse. Into the top-left corner? That is more than "I need it": it stops everything
   function press(q) { // the pointer is put somewhere else many times a second. So at each step, the helper looks whether it is still where it was, see `stays` in hands.js
     var down = false;
     wasPushed = false;
     try {
-      stays = pointer; moveTo(q); if (wasPushed) return ENDED.user;
+      stays = pointer; moveTo(q); if (wasPushed) return yours();
       stays = pointer = q; delay(0.008);
       try { mouse(EV.ldown, q, 0, 1); down = !wasPushed; if (down) delay(0.02); } finally { if (down) mouse(EV.lup, q, 0, 1); }
     } finally { stays = null; }
     if (down) clicks++;
-    return wasPushed ? ENDED.user : '';
+    return wasPushed ? yours() : '';
   }
   var l = ask({ do: 'watch', like: 'learn', x: Math.round(p.x), y: Math.round(p.y), area: area });
   if (l.error) throw new Error('Nothing was clicked: ' + l.error + '. Give the middle of one of them, and an area with all of them in it, or use click.');
