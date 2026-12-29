@@ -2,11 +2,19 @@
 // and answers once, together with what is there at that moment (Spot in helper.cs). All the rest is as in clickEach(): the order, the checks right before each click, and what
 // they say. So what changes there has to change here. server.js puts this text behind hands.js.
 var watching = false, clickNow = TOOLS.filter(function (t) { return t.name === 'click_when'; })[0], runClickNow = clickNow.run;
-clickNow.run = function (a) { watching = !CFG.dryRun; try { return runClickNow(a); } finally { watching = false; } };
+clickNow.run = function (a) { watching = !CFG.dryRun; target = String(a.target || ''); try { return runClickNow(a); } finally { watching = false; } };
 feeding = function () { var is = watching; watching = false; return is; }; // the tool asks once whether the screen can be watched. For everything else there is no feed here
 quickLook = function (p) { return CFG.elements ? { ask: function (ms) { return ask({ do: 'watch', x: Math.round(p.x), y: Math.round(p.y), colour: '', ms: ms || 250 }).there || { error: 'no answer' }; }, end: function () {} } : null; };
 
 var ENDED = { user: 'the user is using the computer', said: 'the user has just said something, and their words come next', front: 'another app is in front now', dark: 'the screen can\'t be seen just now', gone: 'the watching was ended', stop: 'stop', corner: 'stop' };
+// Do the names alone say what a click there does? The words around it are from before the waiting (Names.Read in helper.cs). "Continue" may have become the last step of a
+// payment since then. target: what the AI calls it. That is checked like a name, so it counts here, too.
+var target = '';
+function clear(is, target) {
+  var chain = is.chain || [], names = chain.map(function (e) { return e.name; }).concat(target || '').map(clean).filter(Boolean);
+  if (is.dialog || !names.length || names.some(function (n) { return VAGUE.test(n) || /\b(yes|no|continue|confirm|proceed|complete|finish|leave|discard)\b/.test(n); })) return false;
+  return !chain.some(function (e) { return /^AX(CheckBox|Switch|PopUpButton|RadioButton)$/.test(e.role); }) || !/^system settings$/i.test(frontWindow().app); // a switch in the settings is judged by the words, too
+}
 clickEach = function (p, colour, times, first, most, safe, quick) {
   var until = Date.now() + most * 1000, clicks = 0, why = '', took = 0, pid = frontPid(), there = quick && quick.ask(2000), size = askedSize(), looks = []; // the first answer of all takes longer
   if (quick && (there.error || !there.pid)) quick = null; // an app that tells nothing: then only the app itself counts
@@ -17,17 +25,12 @@ clickEach = function (p, colour, times, first, most, safe, quick) {
     var at = mousePos();
     return checkStop() ? 'stop' : saidSomething() || askedSize() !== size ? ENDED.said : userIsBusy() || Math.abs(at.x - p.x) + Math.abs(at.y - p.y) > 4 ? ENDED.user : '';
   }
-  // Does the name alone say what a click there does? The words around it were read up to 0.7 seconds ago. "Continue" may have become the last step of a payment since then.
-  function clear(is) {
-    var names = (is.chain || []).map(function (e) { return clean(e.name); });
-    return !is.dialog && names.some(Boolean) && names.every(function (n) { return !VAGUE.test(n) && !/\b(yes|no|continue|confirm|proceed|complete|finish|leave|discard)\b/.test(n); }) && !is.chain.some(function (e) { return /^AX(CheckBox|Switch|PopUpButton|RadioButton)$/.test(e.role); });
-  }
   function wrong(is) { // right before each click: all that may have changed while it was waiting. '' if it may be clicked
     var no = Date.now() > until ? tooLate() : trouble();
     if (no) return no;
     if (frontPid() !== pid) return ENDED.front;
     if (!quick) return safe();
-    if (is && is.recent && !clear(is)) is = null; // then the words around it decide, so they have to be those of this moment, even if that takes longer
+    if (is && is.recent && !clear(is, target)) is = null; // then the words around it decide, so they have to be those of this moment, even if that takes longer
     is = is || quick.ask();
     if (is.error || !is.pid) return 'it isn\'t certain what is there now';
     if (is.pid !== there.pid) return ENDED.front;

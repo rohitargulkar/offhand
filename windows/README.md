@@ -49,6 +49,7 @@ It never uses an API key, only the official `claude` program with your own plan.
 | `helper.cs` | mouse, keys, windows, names of buttons, pictures, reading, clipboard. `compile.js` builds it once with the compiler that comes with Windows |
 | `pipe.js` | the connection to the helper |
 | `click-when.js` | the instant click, for reaction tests: `helper.cs` watches one place and answers once, this checks what is there and clicks. The order and the checks are those of `clickEach()` in `lib/mac-mcp.js`: what changes there has to change here |
+| `click-targets.js` | many things that look alike, one after another: a target game, or equal boxes to tick. Claude shows one of them, `helper.cs` finds the others by their look, and this checks each before it clicks. Only on Windows |
 | `key.cs` | Alt + the Copilot key |
 | `button.cs` | the hand and the bubble (WPF). It draws, and says what was clicked. `button.cs --draw` draws into files, `--unseen` runs without showing its window |
 | `bubble.js` | what the hand and the bubble show, and what a click does. The only connection between `offhand.js` and the button |
@@ -69,7 +70,9 @@ Measured on an HP OmniBook 5: a look at the screen 35 ms, reading all its words 
 
 **It must not hear itself.** The ears are told before the first sound (`speaking on`), and again 0.3 seconds after the last one (`speaking off`, which forgets what was heard meanwhile). In between, only "stop", "quiet" and a sentence with its name count, and not if it says those words itself. Anything else that you say then makes it quiet, but isn't done: it asks you to say it again. A "yes" while it speaks approves nothing. There is no echo cancelling as on the Mac, so without headphones it hears you better when its voice isn't loud.
 
-The instant click: of its own it needs 2 to 12 ms (measured with a picture in memory). On top come a look at the small piece of the screen, about one frame of the display (16 ms, estimated), and asking the app what is there (10 to 75 ms, from the numbers above). So expect 40 to 110 ms, where a person needs about 250. `real-test.js` measures it for real, and the log has a line `WATCHED` for each use. If a look turns out to take 16 ms or more, Desktop Duplication could save about one frame; it isn't built, because nobody has measured yet that it helps. It watches one place, so it is for reaction tests, and no help where the target moves, as in an aim trainer. That is the same on the Mac.
+**The instant click** (`click_when`) and **many alike** (`click_targets`) work without Claude between the clicks. The first knows where, and waits for the moment: 24 dots around the place, once for each picture of the display. The second doesn't know where: it learns how the thing looks that Claude shows it, and looks for that in the area. Before every click, both ask the app what is there. The words of the page are read once, before the waiting. At the moment of the click, only the button, the two things around it, and the address are asked, and old words decide nothing (`clear()` in `click-when.js`).
+
+On Human Benchmark in Chrome, 29 December 2026: the reaction test took about 150 ms a round, 41 to 139 of them for asking Chrome what is there. After that the check was made shorter: 15 ms instead of 53 for a button in nine layers, in a window that is never shown. The aim trainer took about 2.2 seconds a target, as long as Claude had to find each one. In a pretend game, `click_targets` needs about 50 ms a target; a real browser takes longer. The log has a line `WATCHED` or `ALIKE` for each use, with the times.
 
 ## Tests
 
@@ -77,7 +80,7 @@ The instant click: of its own it needs 2 to 12 ms (measured with a picture in me
 |---|---|
 | `node windows/brain-test.js` | the 489 checks of the thinking part, on a pretend computer |
 | `node windows/test/rules-test.js` | the rules of Windows, on a pretend computer |
-| `node windows/test/click-when-test.js` | the instant click, with a picture in memory for a screen and a pretend mouse. About 25 seconds |
+| `node windows/test/click-when-test.js` | the instant click and the target game, with a picture in memory for a screen and a pretend mouse. About 1 minute |
 | `node windows/test/launcher-test.js` | the window, with a stand-in for Claude |
 | `node windows/test/voice-test.js` | its voice, into files. Nothing is heard. About 1 minute |
 | `node windows/test/bubble-test.js [FOLDER]` | the hand and the bubble: draws all states into files (kept in FOLDER), and clicks everything in a window that is never shown. About 40 seconds |

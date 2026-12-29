@@ -309,7 +309,7 @@ static class Eyes {
 // click_when: click one place the moment it gets a colour. Only the waiting is here, next to the pixels: one question over the pipe, and one answer once it has
 // happened, together with what is there at that moment. Nothing here clicks. Whether it may be clicked is decided in lib/mac-mcp.js, see click-when.js.
 
-static class Spot {
+static partial class Spot {
   [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int size; public Native.RECT all, work; public int flags; }
   [StructLayout(LayoutKind.Sequential)] struct BITMAPINFO { public int size, w, h; public short planes, bits; public int packed, bytes, px, py, used, needed, first; }
   [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
@@ -329,8 +329,7 @@ static class Spot {
   // What it asks of the computer. A test puts a picture in memory and a pretend mouse here (test/click-when.cs), so that it needs no screen.
   public static Func<IntPtr> Screen = delegate { return GetDC(IntPtr.Zero); };
   public static Func<Dict> State = Hands.State;
-  public static Func<int, int, string, object> At = delegate(int x, int y, string how) { return Names.Answer(new[] { "at", "0", x.ToString(), y.ToString(), how }); };   // how: "recent" may take the words that were read ahead
-  public static Action<int, int> Ahead = Names.Ahead;
+  public static Func<int, int, string, object> At = delegate(int x, int y, string how) { return Names.Answer(new[] { "at", "0", x.ToString(), y.ToString(), how }); };   // how: "keep" or "recent", see Names.Read
   public static Func<IntPtr> Window = Native.GetForegroundWindow;
   public static Func<IntPtr, int> Owner = delegate(IntPtr h) { return Win.Of(h).pid; };
 
@@ -396,29 +395,123 @@ static class Spot {
   }
 
   static int newest;                                   // a new one ends the last
-  // gone: has whoever asked ended? pid: the app in front, asked: the file with the words of the user, and how long it was. Without a colour, it only says what is there.
+  // All that ends the waiting. place: where the pointer has to stay. gone: has whoever asked ended? pid: the app in front, asked: the file with the words of the user, and how long it was.
+  static Func<string> Ender(Dict q, Func<bool> gone, Point place) {
+    int mine = Interlocked.Increment(ref newest), pid = Program.I(q, "pid"); string stop = Program.S(q, "stop"), asked = Program.S(q, "asked"); long size = Convert.ToInt64(q["size"]); bool share = Program.B(q, "share"), keys = Program.B(q, "keys"); IntPtr front = IntPtr.Zero; if (stop == "") stop = Esc.StopFile;
+    return delegate {
+      if (mine != newest || gone()) return "gone"; if (stop != "" && File.Exists(stop)) return "stop";
+      var s = State(); double none; var now = new Point((int)s["x"], (int)s["y"]);
+      var hand = Hand(place, now, Monitor(now.X, now.Y, out none).Location, share, unchecked((int)((uint)Environment.TickCount - Hands.LastOwn)) - (int)((double)s["idle"] * 1000), keys && ((int[])s["held"]).Length > 0); if (hand != "") return hand;
+      if (asked != "" && Size(asked) != size) return "said";
+      var h = Window(); if (h != front && h != IntPtr.Zero) { int p; lock (Program.turn) p = Owner(h); if (p != pid) return "front"; front = h; } return "";
+    };
+  }
+  // With a colour: waits until the place has it (click_when). like: "learn" how the thing at this place looks, or "find" another one (click_targets). Without both, it only says what is there.
   public static Dict Answer(Dict q, Func<bool> gone) {
-    int x = Program.I(q, "x"), y = Program.I(q, "y"); string colour = Program.S(q, "colour"); if (colour == "") return new Dict { { "there", There(x, y, Program.I(q, "ms"), "") } };
-    int mine = Interlocked.Increment(ref newest), pid = Program.I(q, "pid"), looks; string stop = Program.S(q, "stop"), asked = Program.S(q, "asked"); long size = Convert.ToInt64(q["size"]); bool share = Program.B(q, "share"), keys = Program.B(q, "keys"); IntPtr front = IntPtr.Zero;
-    if (stop == "") stop = Esc.StopFile; double scale, saw; var screen = Monitor(x, y, out scale); var place = new Point(x, y); var t = Stopwatch.StartNew(); IntPtr dc = Screen(); timeBeginPeriod(1);   // without this, a sleep of 1 ms takes up to 16
-    bool waiting = true; new Thread(delegate() { while (waiting) { var s = Stopwatch.StartNew(); try { Ahead(x, y); } catch { } int rest = (int)Math.Max(100, 2 * s.ElapsedMilliseconds); for (int i = 0; waiting && i < rest; i += 20) Thread.Sleep(20); } }) { IsBackground = true }.Start();   // at most a third of the time, because the app has to answer that itself
+    int x = Program.I(q, "x"), y = Program.I(q, "y"), looks; string colour = Program.S(q, "colour"), like = Program.S(q, "like"); if (like == "learn") return Learned(q, x, y); if (like == "end") { if (field != null) field.Dispose(); field = null; kind = null; return new Dict(); } if (like == "" && colour == "") return new Dict { { "there", There(x, y, Program.I(q, "ms"), "keep") } };
+    double scale, saw; var screen = Monitor(x, y, out scale); var over = Ender(q, gone, new Point(x, y)); var t = Stopwatch.StartNew(); IntPtr dc = Screen(); string why; timeBeginPeriod(1);   // without this, a sleep of 1 ms takes up to 16
     try {
-      using (var piece = new Piece(dc, Dots(x, y, scale, screen))) {
-        string why = Watch(piece.Look, delegate {
-          if (mine != newest || gone()) return "gone"; if (stop != "" && File.Exists(stop)) return "stop";
-          var s = State(); double none; var now = new Point((int)s["x"], (int)s["y"]);
-          var hand = Hand(place, now, Monitor(now.X, now.Y, out none).Location, share, unchecked((int)((uint)Environment.TickCount - Hands.LastOwn)) - (int)((double)s["idle"] * 1000), keys && ((int[])s["held"]).Length > 0); if (hand != "") return hand;
-          if (asked != "" && Size(asked) != size) return "said";
-          var h = Window(); if (h != front && h != IntPtr.Zero) { int p; lock (Program.turn) p = Owner(h); if (p != pid) return "front"; front = h; } return "";
-        }, colour, Program.I(q, "ms"), t, out looks, out saw); waiting = false;
-        var said = new Dict { { "why", why }, { "looks", looks }, { "each", Math.Round(t.Elapsed.TotalMilliseconds / Math.Max(1, looks), 1) } };
-        if (why == "seen") { double was = t.Elapsed.TotalMilliseconds; said["there"] = There(x, y, 250, "recent"); said["check"] = Math.Round(t.Elapsed.TotalMilliseconds - was, 1); said["took"] = Math.Round(t.Elapsed.TotalMilliseconds - saw, 1); }
-        return said;
-      }
-    } finally { waiting = false; timeEndPeriod(1); ReleaseDC(IntPtr.Zero, dc); }
+      if (like == "") using (var piece = new Piece(dc, Dots(x, y, scale, screen))) why = Watch(piece.Look, over, colour, Program.I(q, "ms"), t, out looks, out saw);
+      else { var hit = Search(dc, over, Program.I(q, "ms"), t, out why, out looks, out saw); if (why == "seen") { x = hit.X; y = hit.Y; } }
+      var said = new Dict { { "why", why }, { "looks", looks }, { "each", Math.Round(t.Elapsed.TotalMilliseconds / Math.Max(1, looks), 1) }, { "x", x }, { "y", y } };
+      if (why == "seen") { double was = t.Elapsed.TotalMilliseconds; said["there"] = There(x, y, 250, "recent"); said["check"] = Math.Round(t.Elapsed.TotalMilliseconds - was, 1); said["took"] = Math.Round(t.Elapsed.TotalMilliseconds - saw, 1); }
+      return said;
+    } finally { timeEndPeriod(1); ReleaseDC(IntPtr.Zero, dc); }
   }
 }
-// ---------------------------------------------------------------- the clipboard is only lent
+
+// ---------------------------------------------------------------- things that look alike
+// click_targets: the AI shows one of them, and the others are found here by their look, wherever they come up. Nothing here clicks.
+
+static partial class Spot {
+  public class Field : IDisposable {                   // a part of the screen, copied anew for each look, and the sums of its colours from the top left corner to each dot
+    readonly IntPtr dc, map, old, bits; public readonly Rectangle r; public readonly int[] px, red, green, blue;
+    public Field(Rectangle r) {
+      this.r = r; var i = new BITMAPINFO { size = 40, w = r.Width, h = -r.Height, planes = 1, bits = 32 }; dc = CreateCompatibleDC(IntPtr.Zero); map = CreateDIBSection(dc, ref i, 0, out bits, IntPtr.Zero, 0); if (map == IntPtr.Zero) { DeleteDC(dc); throw new Exception("no memory for a picture"); } old = SelectObject(dc, map);
+      px = new int[r.Width * r.Height]; int n = (r.Width + 1) * (r.Height + 1); red = new int[n]; green = new int[n]; blue = new int[n];
+    }
+    public bool Look(IntPtr from) { if (!BitBlt(dc, 0, 0, r.Width, r.Height, from, r.X, r.Y, 0xCC0020)) return false; GdiFlush(); Marshal.Copy(bits, px, 0, px.Length); return true; }
+    public void Add() {
+      int w = r.Width, s = w + 1;
+      for (int y = 0, i = 0; y < r.Height; y++) { int a = 0, b = 0, c = 0, p = (y + 1) * s + 1; for (int x = 0; x < w; x++, i++, p++) { int v = px[i]; a += v >> 16 & 255; b += v >> 8 & 255; c += v & 255; red[p] = red[p - s] + a; green[p] = green[p - s] + b; blue[p] = blue[p - s] + c; } }
+    }
+    public void Dispose() { SelectObject(dc, old); Native.DeleteObject(map); DeleteDC(dc); }
+  }
+  // How a thing looks: a small picture of it, and the same in up to 100 squares, those first that stand out the most. middle: where to click
+  public class Kind { public int w, h, cw, ch, step; public Point middle; public int[] px, x, y, red, green, blue; }
+
+  static int Far(int a, int b) { return Math.Max(Math.Abs((a >> 16 & 255) - (b >> 16 & 255)), Math.Max(Math.Abs((a >> 8 & 255) - (b >> 8 & 255)), Math.Abs((a & 255) - (b & 255)))); }
+
+  // What belongs to the thing at x, y? All that isn't the colour of the ground and hangs together, with small gaps. If there is more on all four sides, those are its outer rings.
+  static Rectangle Shape(int[] px, int W, Rectangle near, int x, int y, int ground, double scale) {
+    int c = Math.Max(2, (int)Math.Round(2.4 * scale)), nx = (near.Width + c - 1) / c, ny = (near.Height + c - 1) / c; var on = new bool[nx * ny]; var mine = new bool[nx * ny];
+    for (int j = near.Top; j < near.Bottom; j++) for (int i = near.Left; i < near.Right; i++) if (Far(px[j * W + i], ground) > 24) on[(j - near.Top) / c * nx + (i - near.Left) / c] = true;
+    int sx = (x - near.Left) / c, sy = (y - near.Top) / c, best = -1; double least = 14 * scale / c; for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) if (on[j * nx + i]) { double d = Math.Sqrt((i - sx) * (i - sx) + (j - sy) * (j - sy)); if (d <= least) { least = d; best = j * nx + i; } }
+    if (best < 0) return Rectangle.Empty; int l = nx, t = ny, r = -1, b = -1;
+    Action<int> flood = delegate(int from) { var s = new Stack<int>(); if (!mine[from]) { mine[from] = true; s.Push(from); } while (s.Count > 0) { int p = s.Pop(), i = p % nx, j = p / nx; l = Math.Min(l, i); r = Math.Max(r, i); t = Math.Min(t, j); b = Math.Max(b, j); for (int v = Math.Max(0, j - 1); v <= Math.Min(ny - 1, j + 1); v++) for (int u = Math.Max(0, i - 1); u <= Math.Min(nx - 1, i + 1); u++) { int q = v * nx + u; if (on[q] && !mine[q]) { mine[q] = true; s.Push(q); } } } };
+    flood(best); int reach = (int)(16 * scale / c);
+    for (int ring = 0; ring < 5; ring++) {
+      int mx = (l + r) / 2, my = (t + b) / 2; var out_ = new int[4]; for (int k = 0; k < 4; k++) { out_[k] = -1; for (int d = 1; d <= reach && out_[k] < 0; d++) { int i = k == 0 ? l - d : k == 1 ? r + d : mx, j = k == 2 ? t - d : k == 3 ? b + d : my; if (i < 0 || j < 0 || i >= nx || j >= ny) break; if (on[j * nx + i]) out_[k] = j * nx + i; } }
+      if (out_.Any(o => o < 0)) break; foreach (int o in out_) flood(o);
+    }
+    int L = int.MaxValue, T = int.MaxValue, R = -1, B = -1; for (int j = near.Top; j < near.Bottom; j++) for (int i = near.Left; i < near.Right; i++) if (mine[(j - near.Top) / c * nx + (i - near.Left) / c] && Far(px[j * W + i], ground) > 24) { L = Math.Min(L, i); R = Math.Max(R, i); T = Math.Min(T, j); B = Math.Max(B, j); }
+    return Rectangle.FromLTRB(L, T, R + 1, B + 1);
+  }
+  public static Kind Learn(int[] px, int W, int H, int x, int y, double scale, out string why) {
+    why = ""; int far = (int)Math.Round(80 * scale), edge = far / 4; var all = new Rectangle(0, 0, W, H); var near = Rectangle.Intersect(all, new Rectangle(x - far, y - far, 2 * far + 1, 2 * far + 1)); var many = new Dictionary<int, int>(); int sum = 0;
+    for (int j = near.Top; j < near.Bottom; j++) for (int i = near.Left; i < near.Right; i++) if (i < near.Left + edge || i >= near.Right - edge || j < near.Top + edge || j >= near.Bottom - edge) { int v = px[j * W + i] & 0xFFFFFF, n; many.TryGetValue(v, out n); many[v] = n + 1; sum++; }
+    int ground = many.OrderByDescending(k => k.Value).First().Key; bool even = many.Where(k => Far(k.Key, ground) <= 12).Sum(k => k.Value) * 5 >= sum * 2; var box = even ? Shape(px, W, near, x, y, ground, scale) : Rectangle.Empty;
+    if (even && box.IsEmpty) { why = "nothing stands out at that place"; return null; }
+    bool cut = box.Left <= near.Left && near.Left > 0 || box.Top <= near.Top && near.Top > 0 || box.Right >= near.Right && near.Right < W || box.Bottom >= near.Bottom && near.Bottom < H; int half = (int)Math.Round(22 * scale);
+    if (!even || cut) box = Rectangle.Intersect(all, new Rectangle(x - half, y - half, 2 * half, 2 * half));           // too large, or on a picture: then only the piece around that place counts
+    if (box.Width < 6 || box.Height < 6) { why = "what is at that place is too small to be found again"; return null; }
+    var m = new Point(box.X + box.Width / 2, box.Y + box.Height / 2); int air = Math.Max(2, (int)Math.Round(2 * scale)); var p = Rectangle.Intersect(all, Rectangle.Inflate(box, air, air)); var kind = new Kind { w = p.Width, h = p.Height, middle = new Point(m.X - p.X, m.Y - p.Y), px = new int[p.Width * p.Height] };
+    for (int j = 0; j < p.Height; j++) for (int i = 0; i < p.Width; i++) kind.px[j * p.Width + i] = px[(p.Y + j) * W + p.X + i] & 0xFFFFFF;
+    int mean = ground; if (!even) { long a = 0, b = 0, c = 0; foreach (int v in kind.px) { a += v >> 16 & 255; b += v >> 8 & 255; c += v & 255; } int z = kind.px.Length; mean = (int)(a / z) << 16 | (int)(b / z) << 8 | (int)(c / z); }
+    if (kind.px.Count(v => Far(v, mean) > 24) * 100 < kind.px.Length * 8) { why = "nothing stands out at that place"; return null; }
+    int side = Math.Max(2, Math.Min(p.Width, p.Height) / 6), nx = Math.Max(1, Math.Min(10, p.Width / side)), ny = Math.Max(1, Math.Min(10, p.Height / side)); kind.cw = p.Width / nx; kind.ch = p.Height / ny; kind.step = Math.Min(kind.cw, kind.ch) >= 8 ? 2 : 1;
+    var cells = new List<int[]>(); for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) { int a = 0, b = 0, c = 0, n = kind.cw * kind.ch; for (int v = 0; v < kind.ch; v++) for (int u = 0; u < kind.cw; u++) { int z = kind.px[(j * kind.ch + v) * p.Width + i * kind.cw + u]; a += z >> 16 & 255; b += z >> 8 & 255; c += z & 255; } cells.Add(new[] { i * kind.cw, j * kind.ch, a, b, c, Far((a / n) << 16 | (b / n) << 8 | (c / n), mean) }); }
+    cells = cells.OrderByDescending(c => c[5]).ToList(); kind.x = cells.Select(c => c[0]).ToArray(); kind.y = cells.Select(c => c[1]).ToArray(); kind.red = cells.Select(c => c[2]).ToArray(); kind.green = cells.Select(c => c[3]).ToArray(); kind.blue = cells.Select(c => c[4]).ToArray(); return kind;
+  }
+  // Is it really the same picture at x, y? A few dots of 100 may be different: another ground at the edge, or letters drawn a little differently
+  static int Unlike(int[] px, int W, int x, int y, Kind k, int s) {
+    int sum = 0, bad = 0, n = 0; for (int j = s / 2; j < k.h; j += s) for (int i = s / 2; i < k.w; i += s) { int d = Far(px[(y + j) * W + x + i], k.px[j * k.w + i]); sum += d; n++; if (d > 56) bad++; } return sum >= 16 * n || bad * 100 >= 14 * n ? 9999 : 100 * sum / n;
+  }
+  static bool Near(Point a, Point b, Kind k) { return Math.Abs(a.X - b.X) * 2 < k.w && Math.Abs(a.Y - b.Y) * 2 < k.h; }
+  public static List<Point> Find(Field f, Kind k) {      // the middles of all that look like it, from the top to the bottom and from the left to the right
+    f.Add(); int W = f.r.Width, H = f.r.Height, s = W + 1, n = k.x.Length, cw = k.cw, down = k.ch * s, area = cw * k.ch, most = (k.step == 2 ? 56 : 72) * area; int[] R = f.red, G = f.green, B = f.blue; var maybe = new List<int[]>();
+    for (int y = 0; y <= H - k.h; y += k.step) for (int x = 0; x <= W - k.w; x += k.step) {
+      int sum = 0, i = 0; for (; i < n; i++) {
+        int p = (y + k.y[i]) * s + x + k.x[i], q = p + down, d = Math.Abs(R[q + cw] - R[q] - R[p + cw] + R[p] - k.red[i]); if (d > most) break; int e = Math.Abs(G[q + cw] - G[q] - G[p + cw] + G[p] - k.green[i]); if (e > most) break; if (e > d) d = e; e = Math.Abs(B[q + cw] - B[q] - B[p + cw] + B[p] - k.blue[i]); if (e > most) break; if (e > d) d = e;
+        sum += d / area; if (sum > 22 * (i + 1) + 40) break;
+      }
+      if (i == n) maybe.Add(new[] { sum, x, y });
+    }
+    var found = new List<Point>(); int tries = 0, dots = Math.Max(1, Math.Min(k.w, k.h) / 20);
+    foreach (var c in maybe.OrderBy(c => c[0])) {
+      if (found.Any(p => Near(p, new Point(c[1] + k.middle.X, c[2] + k.middle.Y), k))) continue; if (++tries > 200) break; int best = 9999, bx = 0, by = 0;
+      for (int y = Math.Max(0, c[2] - 3); y <= Math.Min(H - k.h, c[2] + 3); y++) for (int x = Math.Max(0, c[1] - 3); x <= Math.Min(W - k.w, c[1] + 3); x++) { int u = Unlike(f.px, W, x, y, k, dots); if (u < best) { best = u; bx = x; by = y; } }
+      if (best < 9999) found.Add(new Point(bx + k.middle.X, by + k.middle.Y));
+    }
+    return found.OrderBy(p => p.Y / Math.Max(1, k.h)).ThenBy(p => p.X).ToList();
+  }
+
+  static Field field; static Kind kind; static readonly List<Point> done = new List<Point>();   // done: where it has been clicked. Those count again once they have been gone in between
+  static Dict Learned(Dict q, int x, int y) {
+    var a = ((System.Collections.IEnumerable)q["area"]).Cast<object>().Select(Convert.ToInt32).ToArray(); double scale; Monitor(x, y, out scale); string why; if (field != null) field.Dispose(); field = null; kind = null; done.Clear(); var r = new Rectangle(a[0], a[1], a[2], a[3]); if (!r.Contains(x, y)) return Names.Error("that place isn't in the area");
+    field = new Field(r); IntPtr dc = Screen(); try { if (!field.Look(dc)) return Names.Error("the screen can't be seen just now"); } finally { ReleaseDC(IntPtr.Zero, dc); }
+    kind = Learn(field.px, r.Width, r.Height, x - r.X, y - r.Y, scale, out why); if (kind == null) return Names.Error(why); var all = Find(field, kind); var me = new Point(x - r.X, y - r.Y); var hit = all.Where(p => Near(p, me, kind)).ToList(); if (hit.Count == 0) return Names.Error("it can't be told from what is around it"); done.Add(hit[0]);
+    return new Dict { { "x", hit[0].X + r.X }, { "y", hit[0].Y + r.Y }, { "w", kind.w }, { "h", kind.h }, { "all", all.Count } };
+  }
+  static Point Search(IntPtr dc, Func<string> over, int ms, Stopwatch t, out string why, out int looks, out double saw) {
+    double next = 0; looks = 0; saw = 0; if (field == null || kind == null) { why = "gone"; return Point.Empty; }
+    for (;; Thread.Sleep(1)) {
+      saw = t.Elapsed.TotalMilliseconds; if (!field.Look(dc)) { why = "dark"; return Point.Empty; } looks++; var all = Find(field, kind); done.RemoveAll(d => !all.Any(p => Near(p, d, kind))); var free = all.Where(p => !done.Any(d => Near(p, d, kind))).ToList();
+      if (free.Count > 0) { done.Add(free[0]); why = "seen"; return new Point(free[0].X + field.r.X, free[0].Y + field.r.Y); }
+      if (saw >= ms) { why = all.Count > 0 ? "same" : "late"; return Point.Empty; } if (saw >= next) { why = over(); if (why != "") return Point.Empty; next = saw + 20; }
+    }
+  }
+}// ---------------------------------------------------------------- the clipboard is only lent
 // The text is put there as a promise: Windows asks for it at the moment when an app pastes. So it is known when the app has taken it, and what the user had
 // copied is back right after that. The history of the clipboard is told to leave it alone.
 
@@ -552,30 +645,38 @@ static class Names {
   static AutomationElement Page(IntPtr h) {
     try { using (Ask(false).Activate()) return AutomationElement.FromHandle(h).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document)).Cast<AutomationElement>().Where(d => IsPage(d) && Seen(d.Cached.BoundingRectangle)).OrderByDescending(d => d.Cached.BoundingRectangle.Width * d.Cached.BoundingRectangle.Height * (Value(d) == "" ? 0.01 : 1)).FirstOrDefault(); } catch { return null; }
   }
-  // The words of a window take by far the longest, because all of it is searched. While click_when is waiting, they are read ahead again and again. At the moment of the click,
-  // the button, all that it is in, the window and the page are asked anew, and only if those are still the same, the words that were read last count.
-  public class Read { public IntPtr h; public string of, words; public int at; }
+  // The words of a window take by far the longest, because all of it is searched. So click_when and click_targets have them read once, before they wait ("keep"). At the moment of
+  // the click ("recent"), only the button is asked, the two things around it, what can be pressed further up, and the address of the page. If window, address and page are the same,
+  // the words from before are given again, and "recent" says so: then they are old, and click-when.js lets them decide nothing.
+  public class Read { public IntPtr h; public string of, words; public int at; public List<AutomationElement> way; }
   static volatile Read read;
-  public static string Recent(Read k, IntPtr h, string of, int now) { return k != null && k.h == h && k.of == of && unchecked(now - k.at) < 700 ? k.words : null; }
-  static string Which(Dict d, AutomationElement part) { object url; return d["window"] + "|" + (d.TryGetValue("url", out url) ? url : "") + "|" + (part == null ? "" : string.Join(".", part.GetRuntimeId())); }
-  public static void Ahead(int x, int y) {
-    AutomationElement hit; using (Ask(false).Activate()) hit = AutomationElement.FromPoint(new System.Windows.Point(x, y)); if (hit == null) return;
-    About(new Dict(), Native.GetAncestor(Native.WindowFromPoint(new Native.POINT { X = x, Y = y }), 2), Way(hit), "keep");
+  public static string Recent(Read k, IntPtr h, string of, int now) { return k != null && k.h == h && k.of == of && unchecked(now - k.at) < 70000 ? k.words : null; }
+  public static CacheRequest AskWho() { var c = Ask(false); c.Add(AutomationElement.RuntimeIdProperty); return c; }
+  public static string Who(AutomationElement e) { try { var id = e.GetCachedPropertyValue(AutomationElement.RuntimeIdProperty) as int[]; return id == null ? "" : string.Join(".", id); } catch { return ""; } }
+  static string Which(Dict d, AutomationElement part) { object url; string who = part == null ? "" : Who(part); return d["window"] + "|" + (d.TryGetValue("url", out url) ? url : "") + "|" + (part == null || who != "" ? who : string.Join(".", part.GetRuntimeId())); }
+  public static void Address(Dict d, AutomationElement page) {     // name and address of a page, with one question
+    string url = "", name = Name(page); try { var c = new CacheRequest { TreeScope = TreeScope.Element }; c.Add(AutomationElement.NameProperty); c.Add(ValuePattern.ValueProperty); var p = page.GetUpdatedCache(c); name = Name(p); url = p.GetCachedPropertyValue(ValuePattern.ValueProperty) as string ?? ""; } catch (InvalidOperationException) { }
+    if (url == "") url = Value(page); d["page"] = Cut(name + " " + url, 400); d["url"] = Cut(url, 2000);
   }
   static void About(Dict d, IntPtr h, List<AutomationElement> way, string how = "") {
     if (h == IntPtr.Zero) return; d["window"] = Cut(Win.Text(h), 200); AutomationElement page = way == null ? Page(h) : way.FirstOrDefault(IsPage), sheet = null;
     if (way != null) sheet = way.FirstOrDefault(e => e.Cached.ControlType == ControlType.Window && e.Cached.ClassName == "#32770" || Regex.IsMatch(e.Cached.ClassName ?? "", "Dialog"));
     if (sheet == null && Win.Class(h) == "#32770") sheet = From(h);
-    if (page != null) { string url = Value(page); d["page"] = Cut(Name(page) + " " + url, 400); d["url"] = Cut(url, 2000); }
+    if (page != null) Address(d, page);
     d["dialog"] = sheet != null; string of = how == "" ? "" : Which(d, sheet ?? page), words = how == "recent" ? Recent(read, h, of, Environment.TickCount) : null; int began = Environment.TickCount; if (words != null) d["recent"] = true;
-    d["words"] = words = words ?? Cut(string.Join(" | ", Texts(sheet ?? page ?? From(h), 40)), 1500); if (how == "keep") read = new Read { h = h, of = of, words = words, at = began };
+    d["words"] = words = words ?? Cut(string.Join(" | ", Texts(sheet ?? page ?? From(h), 40)), 1500); if (how == "keep") read = new Read { h = h, of = of, words = words, at = began, way = way };
   }
-  static List<AutomationElement> Way(AutomationElement e) {
-    var out_ = new List<AutomationElement>(); var ask = Ask(false);   // e has been read just now. One question for each step up; #32769 is the desktop, above all windows
-    for (int i = 0; i < 40 && e != null && e.Cached.ClassName != "#32769"; i++) { out_.Add(e); e = TreeWalker.ControlViewWalker.GetParent(e, ask); }
+  // All that a thing is in, up to its window. One question for each step up; #32769 is the desktop, above all windows. known: the same from a moment ago. As soon as the
+  // two meet, the rest is taken from there, and only what can be pressed is asked again: those names count.
+  public static List<AutomationElement> Way(AutomationElement e, List<AutomationElement> known = null) {
+    var out_ = new List<AutomationElement>(); var ask = AskWho(); var ids = known == null ? null : known.Select(Who).ToList();
+    for (int i = 0; i < 40 && e != null && e.Cached.ClassName != "#32769"; i++) {
+      out_.Add(e); string who = ids == null || i < 2 ? "" : Who(e); int at = who == "" ? -1 : ids.IndexOf(who);
+      if (at >= 0) { for (int k = at + 1; k < known.Count; k++) out_.Add(out_.Count < 6 && Press(Role(known[k])) ? known[k].GetUpdatedCache(ask) : known[k]); break; }
+      e = TreeWalker.ControlViewWalker.GetParent(e, ask);
+    }
     return out_;
-  }
-  static AutomationElement Focused(int pid) {
+  }  static AutomationElement Focused(int pid) {
     try { using (Ask(false).Activate()) { var f = AutomationElement.FocusedElement; if (f == null) return null; var front = Native.GetForegroundWindow(); return front != IntPtr.Zero && Win.Of(front).pid == pid ? f : null; } } catch { return null; }
   }
 
@@ -584,8 +685,8 @@ static class Names {
     switch (a[0]) {
       case "at": {
         var p = new Native.POINT { X = (int)double.Parse(a[2]), Y = (int)double.Parse(a[3]) }; var h = Native.GetAncestor(Native.WindowFromPoint(p), 2); AutomationElement hit;
-        using (Ask(false).Activate()) hit = AutomationElement.FromPoint(new System.Windows.Point(p.X, p.Y)); if (hit == null) return Error("nothing there");
-        var way = Way(hit); var chain = new List<object>();
+        using (AskWho().Activate()) hit = AutomationElement.FromPoint(new System.Windows.Point(p.X, p.Y)); if (hit == null) return Error("nothing there"); var k = a.Length > 4 && a[4] == "recent" ? read : null;
+        var way = Way(hit, k != null && k.h == h ? k.way : null); var chain = new List<object>();
         for (int i = 0; i < way.Count && i < 6; i++) {
           string r = Role(way[i]), n = Name(way[i]); if (i > 0 && !Press(r) && !Field(r)) continue;
           if (n == "" && !Field(r) && r != "AXWindow" && (Press(r) || i == 0)) n = Cut(string.Join(" ", Texts(way[i], 6)), 200); chain.Add(new Dict { { "role", r }, { "name", n }, { "secure", way[i].Cached.IsPassword } });

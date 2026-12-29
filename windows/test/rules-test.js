@@ -74,6 +74,8 @@ p = pc('Notepad', { list: [{ role: 'AXButton', name: 'Bold', x: 300, y: 50, enab
 // ---- the instant click. The watching itself is in click-when-test.js
 const GAME = { at: { chain: [{ role: 'AXButton', name: 'Game' }], window: 'Human Benchmark', words: '' } }, GO = { x: 640, y: 400, target: 'start of the reaction test', colour: 'green' };
 function instant(more, args) { const p = pc('Google Chrome', Object.assign({}, GAME, more)); p.said = p.call('click_when', Object.assign({}, GO, args)); p.downs = p.did.filter(d => /down/.test(d)).length; p.waits = p.watched.filter(q => q.colour); return p; }
+check('so is click_targets', tools.some(t => t.name === 'click_targets' && t.inputSchema.required.join() === 'x,y,target,times') && /`click_targets` clicks things that look alike/.test(prompt));
+r = require('../offhand.js').describe('mcp__mac__click_targets', { x: 1, y: 2, target: 'aim target', times: 30 }); check('and this is what you see of it', r === '\u26A1 click each "aim target", up to 30 times', r);
 check('the instant click is offered, and the instructions name it', tools.some(t => t.name === 'click_when' && t.inputSchema.required.join() === 'x,y,target,colour') && /`click_when` clicks a place the moment it gets a colour/.test(prompt));
 p = instant(); check('it clicks once it is green', p.did.join(' ') === 'move 960,600 left down 960,600 left up 960,600' && /^Done: clicked\s+the moment it was green/.test(p.said), p.did + ' ' + p.said);
 { const q = p.waits[0]; check('one question to the helper, with all that can end it', p.waits.length === 1 && q.x === 960 && q.y === 600 && q.ms > 55000 && q.ms <= 60000 && q.pid === 42 && q.share === true && /\/STOP$/.test(q.stop) && /\/asked$/.test(q.asked) && q.size > 0, JSON.stringify(p.waits)); }

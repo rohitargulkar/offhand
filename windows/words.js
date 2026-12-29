@@ -15,7 +15,7 @@ function all(s, list) { return list.reduce((t, [a, b]) => t.replace(a, b), s); }
 
 // Whole lines of the instructions that don't fit, or that need a sentence of their own.
 const INSTEAD = [
-  [/^- `menu` chooses.*\n/m, ''], [/^- `keep_watch`.*\n/m, ''], [/^Showing instead of doing:[\s\S]*?(?=\n- The user may use the mouse)/m, 'Showing instead of doing:\n- If the user asks where something is or how something is done, tell them in one or two plain sentences, and offer to do it.'],
+  [/^- `menu` chooses.*\n/m, ''], [/^(- `click_when` .*)$/m, '$1\n- `click_targets` clicks things that look alike, one after another, by itself, wherever they come up: a target game, or many equal boxes to tick. One call for all of them, never one `click` after the other.'], [/^- `keep_watch`.*\n/m, ''], [/^Showing instead of doing:[\s\S]*?(?=\n- The user may use the mouse)/m, 'Showing instead of doing:\n- If the user asks where something is or how something is done, tell them in one or two plain sentences, and offer to do it.'],
   [/an appointment: open_app "Calendar"[^.]*\. /gi, ''], [/^(You can see and act only through the `mac` tools:)$/m, 'This is a Windows computer. Shortcuts are those of Windows: "ctrl+c", "alt+f4", "win". The apps are those of Windows, too: Notepad for notes, File Explorer for files, Settings for settings, Microsoft Edge or Google Chrome for the web.\n\n$1']
 ];
 
