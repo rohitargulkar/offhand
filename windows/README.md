@@ -26,7 +26,7 @@ After that, type `offhand` in a new PowerShell window, or open Offhand from the 
 
 - **Stop:** hold Esc, push the mouse into the top-left corner, press Ctrl+C, or type `stop`.
 - **While it works,** you can type more: it gets there at once. If you use the mouse, it waits.
-- **It asks** before it buys, deletes, sends or changes a security setting, unless you have asked for exactly that.
+- **It asks** before it buys, deletes, sends or changes a security setting, and before it loses unsaved work or replaces a file, unless you have asked for exactly that. "Close Notepad without saving" is enough, "close Notepad" isn't.
 - **Talk:** it listens from the start, as soon as the speech model is there. `/mic` switches the microphone off and on, "stop listening" switches it off, and "stop" ends a task. What you say is turned into words on this computer, and no sound is kept. `Scroll down`, `louder`, `next song` and the like need no Claude.
 - `/new` starts a new conversation, `/quit` ends.
 - **Alt + the Copilot key** opens Offhand, or stops it while it works. The Copilot key alone stays as it is. Switch it on with `powershell -ExecutionPolicy Bypass -File windows\install.ps1 -Key` (it then starts with Windows), and off with `-NoKey`. While a window of an administrator is in front, Windows doesn't let it see the key.
@@ -40,6 +40,7 @@ It never uses an API key, only the official `claude` program with your own plan.
 | `offhand.js` | the window you type into. It starts Claude's program for each task and shows what happens |
 | `server.js` | the tools. It reads `../lib/mac-mcp.js` and puts `hands.js` behind it, so nothing in there has to change |
 | `hands.js` | replaces every function that asks macOS for something, and adds the rules that only Windows needs (PowerShell commands, Delete in File Explorer) |
+| `unsaved.js` | what counts as "close it without saving" or "replace the old one", and which buttons need that |
 | `words.js` | the instructions and descriptions in the words of Windows: Ctrl for Cmd, File Explorer for Finder |
 | `helper.cs` | mouse, keys, windows, names of buttons, pictures, reading, clipboard. `compile.js` builds it once with the compiler that comes with Windows |
 | `pipe.js` | the connection to the helper |
