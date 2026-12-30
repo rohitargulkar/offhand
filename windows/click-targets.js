@@ -23,14 +23,14 @@ function clickAlike(p, area, times, most, safeAt) {
   }
   function pushed() { var at = mousePos(); return Math.abs(at.x - pointer.x) + Math.abs(at.y - pointer.y) > 4; } // is the pointer somewhere else than where it was put? Then you have moved it
   function yours() { return checkStop() ? 'stop' : ENDED.user; } // you have moved the mouse. Into the top-left corner? That is more than "I need it": it stops everything
-  function press(q) { // the pointer is put somewhere else many times a second. So at each step, the helper looks whether it is still where it was, see `stays` in hands.js
+  function press(q) { // the pointer is put somewhere else many times a second. So at each step, the helper looks whether it is still where it was, see `itWas` in hands.js
     var down = false;
     wasPushed = false;
     try {
-      stays = pointer; moveTo(q); if (wasPushed) return yours();
-      stays = pointer = q; delay(0.008);
+      itWas = pointer; moveTo(q); if (wasPushed) return yours();
+      itWas = pointer = q; delay(0.008);
       try { mouse(EV.ldown, q, 0, 1); down = !wasPushed; if (down) delay(0.02); } finally { if (down) mouse(EV.lup, q, 0, 1); }
-    } finally { stays = null; }
+    } finally { itWas = null; }
     if (down) clicks++;
     return wasPushed ? yours() : '';
   }

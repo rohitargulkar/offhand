@@ -120,8 +120,8 @@ function run(task, woke) { // woke: what it had been waiting for has happened, s
     now = { task, b, say(text) { asks++; fs.appendFileSync(file('asked'), text + '\n'); tell(b, '(I say this while you are working.) ' + text); }, stop(why) { if (!has('STOP')) put('STOP', why); } };
     const look = setInterval(() => {
       if (has('STOP') && !ended) return finish('stopped');
-      const q = get('question'); bubble.look(q, has('hold')); if (q && now && now.question !== q) { now.question = q; const words = q.split('\n').slice(1).join('\n').trim(); show(C.yellow + '\u2753 ' + clean(words) + C.off + C.dim + '  yes / no' + (q.split('\n')[0].split('\t')[1] ? ' / always' : '') + ', or say what to do instead' + C.off); if (!interactive && !process.stdin.isTTY) put('reply', 'no'); }
-      if (!q && now) now.question = '';
+      const q = get('question'); bubble.look(q, has('hold')); if (q && now && now.question !== q && now.answered !== q) { now.question = q; const words = q.split('\n').slice(1).join('\n').trim(); show(C.yellow + '\u2753 ' + clean(words) + C.off + C.dim + '  yes / no' + (q.split('\n')[0].split('\t')[1] ? ' / always' : '') + ', or say what to do instead' + C.off); if (!interactive && !process.stdin.isTTY) put('reply', 'no'); }
+      if (!q && now) now.question = now.answered = '';
       if (has('hold') !== shownHold) { shownHold = !shownHold; if (shownHold) show(C.dim + '\u23F8  You are using the mouse or the keyboard, so it waits.' + C.off); }
     }, 60);
     function coming(name) { put('coming', Object.keys(written).length + ' ' + (String(name || '').replace(/^mcp__mac__/, '') || '-')); }
@@ -239,7 +239,7 @@ async function main() {
   setUp();
   // What you click or type on the screen takes the same way as what you type here.
   const hand = typed => bubble.start(RUN, { build: () => button(STATE), listen, show: t => show(C.dim + t + C.off), stop: why => { if (now) return now.stop(why); voice.hush(); watching.stop(); }, answer: t => { if (now && now.question) { show(C.cyan + '\u203A ' + C.off + clean(t)); typed(t); } }, say: t => { show(C.cyan + '\u203A ' + C.off + clean(t)); typed(t); } });
-  if (words.length) { process.on('SIGINT', () => { if (now) now.stop('you pressed Ctrl+C'); }); hand(t => { if (now && now.question) { put('reply', t); now.question = ''; } else if (now) now.say(t); }); const r = await run(words.join(' ')); process.exit(r.ok ? 0 : r.how === 'stopped' ? 130 : 1); }
+  if (words.length) { process.on('SIGINT', () => { if (now) now.stop('you pressed Ctrl+C'); }); hand(t => { if (now && now.question) { put('reply', t); now.answered = now.question; now.question = ''; } else if (now) now.say(t); }); const r = await run(words.join(' ')); process.exit(r.ok ? 0 : r.how === 'stopped' ? 130 : 1); }
   const before = fromBefore(); if (before) { session = before.session || ''; history = before.history || []; size = before.size || 0; }
   interactive = true; warm = start(); const queue = []; let busy = false, talked = 0; const { there } = require('./ears.js'), { Meant } = require('./meant.js'); meant = new Meant(path.join(STATE, 'loudness')); voice.open();
   console.log(before ? C.dim + '\u2728 This is a new version of Offhand. Go on where you were.' + C.off : C.cyan + 'Offhand' + C.off + C.dim + ' for Windows. Tell me what to do. Hold Esc to stop, /quit to end.' + C.off);
@@ -256,7 +256,7 @@ async function main() {
     if (e.on === 'stop') { if (now) now.stop('you said "stop"'); else watching.hears(e, meant, t); return; } if (e.on !== 'prompt') return;
     // Money, security, dangerous commands ("careful"): a voice in the room must never allow that, not even a loud one. The same as on the Mac.
     if (now && /^careful/.test(now.question) && !/^(?:no|nope|no thanks?|don.t)[ .!]*$/i.test(e.text)) { noted(e, 'not taken: this question needs a click'); bubble.hint('Please click the answer for this one.'); show(C.dim + 'For this one, please click the answer or type it.' + C.off); return; }
-    if (now && now.question) { if (meant.answers(e, t)) { show('\u{1F3A4} ' + clean(e.text)); put('reply', e.text); now.question = ''; } else { bubble.hint('Was that you? Say it again, or click.'); show(C.dim + 'Was that you? Say it again, or type it.' + C.off); } return; }
+    if (now && now.question) { if (meant.answers(e, t)) { show('\u{1F3A4} ' + clean(e.text)); put('reply', e.text); now.answered = now.question; now.question = ''; } else { bubble.hint('Was that you? Say it again, or click.'); show(C.dim + 'Was that you? Say it again, or type it.' + C.off); } return; }
     if (!meant.is(e, t, !!now)) { noted(e, 'left out'); if (meant.leftOut(e, t)) bubble.note('Was that for me? Say it again.'), show(C.dim + '\u201C' + short(e.text, 60) + '\u201D  Was that for me? Say it again.' + C.off); else showLive(''); return; }
     noted(e, 'taken: ' + short(e.text, 200)); meant.taken(e, t, !!now); show('\u{1F3A4} ' + clean(e.text)); if (voice.takes(e.text) || watching.typed(e.text)) return; if (/^(?:(?:okay|ok|please)[ ,]+)*(?:stop listening|(?:turn|switch) (?:off )?(?:the |your )?(?:mic|microphone)(?: off)?|microphone off)[ .!]*$/i.test(e.text)) return listen(false);
     if (/^hello\?$/i.test(e.text)) return bubble.note('I\u2019m listening. What can I do?'), show(C.cyan + '\u{1F4AC} ' + C.off + 'I\u2019m listening. What can I do?'); if (now) return now.say(e.text); let rest = e.text; if (!busy) { const r = doInstantly(e.text, true, e.named || e.bars >= meant.near()); if (r === true) { meant.over(false, Date.now()); return; } if (r) rest = r; } queue.push(rest); next();
@@ -274,7 +274,7 @@ async function main() {
   };
   const typed = line => {
     line = line.trim(); if (!line) return now ? undefined : rl.prompt(); forget();
-    if (now && now.question) { put('reply', line); now.question = ''; return; }
+    if (now && now.question) { put('reply', line); now.answered = now.question; now.question = ''; return; }
     if (/^\/(quit|exit)$/i.test(line)) return process.exit(0); if (voice.typed(line) || watching.typed(line)) return now ? undefined : rl.prompt();
     if (now) { if (/^(stop|cancel|halt|never ?mind)[ .!]*$/i.test(line)) now.stop('you typed "' + line + '"'); else now.say(line); return; }
     if (/^\/new$/i.test(line)) { session = ''; size = 0; history = []; kill(warm); warm = start(); console.log(C.dim + 'A new conversation.' + C.off); return rl.prompt(); }
