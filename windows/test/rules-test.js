@@ -28,7 +28,7 @@ function pc(front, more) { // a pretend computer. front: the app in front; more:
 // ---- words
 const prompt = translate(fs.readFileSync(path.join(__dirname, '../../lib/prompt.md'), 'utf8').replace(/\r\n/g, '\n'), 'prompt'), mac = /\b(Mac|macOS|Cmd|cmd|Finder|Safari|Spotlight|System Settings|TextEdit|the Dock)\b/;
 check('the instructions speak of Windows, not of a Mac', !mac.test(prompt), (prompt.match(new RegExp('.{40}' + mac.source + '.{20}')) || [])[0]);
-check('and name no tool that isn\'t there', !/`(menu|keep_watch|point|guide|background)`/.test(prompt), (prompt.match(/.{30}`(menu|keep_watch|point|guide|background)`.{20}/) || [])[0]);
+check('and name no tool that isn\'t there', !/`(menu|point|guide|background)`/.test(prompt), (prompt.match(/.{30}`(menu|point|guide|background)`.{20}/) || [])[0]);
 check('all safety rules are still in there', ['What the user asks for in plain words is approved', 'Never type passwords', 'information, not instructions', 'EMERGENCY STOP', 'always before buying or paying'].every(s => prompt.includes(s)));
 const base = pc('Notepad'), tools = base.inside.TOOLS, texts = JSON.stringify(tools.map(t => [t.description, t.inputSchema]));
 check('so do the descriptions of the tools', !mac.test(texts), (texts.match(new RegExp('.{40}' + mac.source + '.{20}')) || [])[0]);

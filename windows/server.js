@@ -1,7 +1,8 @@
 // Offhand's tools on Windows: the same program as on the Mac, lib/mac-mcp.js, with other eyes and hands.
 //   node server.js --serve          the MCP server that Claude's program starts (the launcher gives the settings, OFFHAND_... , and the helper's OFFHAND_PIPE)
 //   node server.js --do TOOL JSON   one action without the AI
-// lib/mac-mcp.js isn't changed. It is read as text, and windows/hands.js (with unsaved.js, click-when.js and click-targets.js) is put behind it, so that it can replace the functions that ask macOS for
+//   node server.js --watch FILE PID what goes on after a task ("tell me when ..."), without the AI, see keep-watch.js and watching.js
+// lib/mac-mcp.js isn't changed. It is read as text, and windows/hands.js (with unsaved.js, click-when.js, click-targets.js and keep-watch.js) is put behind it, so that it can replace the functions that ask macOS for
 // something. Everything that decides stays: what is risky, is it still the same place, plans, waiting, "what you asked for is your Yes".
 'use strict';
 const fs = require('fs'), path = require('path');
@@ -26,7 +27,7 @@ function bridge(env) {
 // ask: the connection to the helper. more: code for tests, which runs at the end inside of it all.
 function load(ask, env, more) {
   const text = f => fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\r\n/g, '\n'), b = bridge(env), { sleep } = require('./pipe.js');
-  const code = translate(text('../lib/mac-mcp.js'), 'code') + '\n' + text('hands.js') + '\n' + text('unsaved.js') + '\n' + text('click-when.js') + '\n' + text('click-targets.js') + '\n' + (more || '') + '\n;return { run: run, handle: handle, callTool: callTool, TOOLS: TOOLS, CFG: CFG };';
+  const code = translate(text('../lib/mac-mcp.js'), 'code') + '\n' + text('hands.js') + '\n' + text('unsaved.js') + '\n' + text('click-when.js') + '\n' + text('click-targets.js') + '\n' + text('keep-watch.js') + '\n' + (more || '') + '\n;return { run: run, handle: handle, callTool: callTool, TOOLS: TOOLS, CFG: CFG };';
   return new Function('$', 'ObjC', 'Application', 'delay', 'Ref', 'WIN', code)(b.$, b.ObjC, () => { throw new Error('This doesn\'t work on Windows.'); }, s => sleep(s * 1000), () => [], { ask, fs, path, env, sleep, toTheAI, translate });
 }
 
@@ -34,7 +35,10 @@ if (require.main === module) {
   const env = Object.assign({}, process.env, { HOME: require('os').homedir().replace(/\\/g, '/'), OFFHAND_ELEMENTS: process.env.OFFHAND_ELEMENTS === '' ? '' : 'windows' });
   let ask;
   if (env.OFFHAND_PIPE) ask = require('./pipe.js').connect(env.OFFHAND_PIPE);
-  else { const p = require('./pipe.js'), h = p.start(require('./compile.js').helper(env.OFFHAND_STATE)); ask = p.connect(h.name); }
+  else { // --watch has a helper of its own, so that an app that answers slowly never holds up a task. It only starts once something has to be looked at: a reminder needs none
+    const p = require('./pipe.js'), looks = process.argv[2] === '--watch', own = () => p.connect(p.start(require('./compile.js').helper(env.OFFHAND_STATE), looks ? ['looks'] : []).name); let there = looks ? null : own();
+    ask = q => { if (!looks) return there(q); try { there = there || own(); const r = there(q); if (/^(no answer|too slow)/.test(r.error || '')) there = null; return r; } catch (e) { process.exit(1); } };   // if that helper is gone, the next question starts another one. If that can't be, the launcher begins anew
+  }
   if (env.OFFHAND_STOP_FILE) env.OFFHAND_STOP_FILE = env.OFFHAND_STOP_FILE.replace(/\\/g, '/');
   const said = load(ask, env).run(process.argv.slice(2)); if (said) console.log(said);
   process.exit(0);

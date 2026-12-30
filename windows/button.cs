@@ -133,6 +133,8 @@ class Scene {
     if (name == "mic") { c.Children.Add(Fill("M 6.3 4.5 A 2.7 2.7 0 0 1 11.7 4.5 V 8.7 A 2.7 2.7 0 0 1 6.3 8.7 Z", Voice)); c.Children.Add(Line("M 3.9 8 V 8.7 A 5.1 5.1 0 0 0 14.1 8.7 V 8 M 9 13.9 V 16.1 M 6.4 16.2 H 11.6", Voice, 1.3)); }
     else if (name == "pause") c.Children.Add(Fill("M 5.6 3.4 H 6.9 A 0.8 0.8 0 0 1 7.7 4.2 V 13.8 A 0.8 0.8 0 0 1 6.9 14.6 H 5.6 A 0.8 0.8 0 0 1 4.8 13.8 V 4.2 A 0.8 0.8 0 0 1 5.6 3.4 Z M 11.1 3.4 H 12.4 A 0.8 0.8 0 0 1 13.2 4.2 V 13.8 A 0.8 0.8 0 0 1 12.4 14.6 H 11.1 A 0.8 0.8 0 0 1 10.3 13.8 V 4.2 A 0.8 0.8 0 0 1 11.1 3.4 Z", ink));
     else if (name == "question") { c.Children.Add(new Ellipse { Width = 16.2, Height = 16.2, Stroke = ink, StrokeThickness = 1.3, Margin = new Thickness(0.9, 0.9, 0, 0) }); c.Children.Add(Line("M 6.9 7.1 C 6.9 4.3 11.2 4.3 11.2 7 C 11.2 8.7 9 8.7 9 10.4", ink, 1.35)); c.Children.Add(new Ellipse { Width = 1.8, Height = 1.8, Fill = ink, Margin = new Thickness(8.1, 12, 0, 0) }); }
+    else if (name == "eye") { c.Children.Add(Line("M 1.2 9 C 4.4 3.6 13.6 3.6 16.8 9 C 13.6 14.4 4.4 14.4 1.2 9 Z", ink, 1.35)); c.Children.Add(new Ellipse { Width = 5, Height = 5, Fill = ink, Margin = new Thickness(6.5, 6.5, 0, 0) }); }
+    else if (name == "bell") { c.Children.Add(Fill("M 9 1.4 A 1.1 1.1 0 0 1 10.1 2.5 V 3 C 12.4 3.5 13.9 5.4 13.9 7.8 V 10.4 L 15.2 12.3 A 0.8 0.8 0 0 1 14.5 13.5 H 3.5 A 0.8 0.8 0 0 1 2.8 12.3 L 4.1 10.4 V 7.8 C 4.1 5.4 5.6 3.5 7.9 3 V 2.5 A 1.1 1.1 0 0 1 9 1.4 Z M 6.9 14.6 H 11.1 A 2.1 2.1 0 0 1 6.9 14.6 Z", ink)); }
     else if (name == "progress") {
       wheel = new RotateTransform(0, 9, 9); c.RenderTransform = wheel;
       for (int i = 0; i < 8; i++) { var l = new Line { X1 = 9, X2 = 9, Y1 = 1.9, Y2 = 4.3, StrokeThickness = 1.55, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Stroke = B(Ink, 1 - (8 - i) % 8 * 0.075), RenderTransform = new RotateTransform(45 * i, 9, 9) }; c.Children.Add(l); }
@@ -239,8 +241,9 @@ class Scene {
     return f.Length > 1 && f[1].Contains(p) && (open || Asks || look.act != "" || look.icon != "mic");
   }
   public string Act(Point p) {                         // what a click there would do
+    // The field that you type into keeps its place when it is closed. Once it had been open, it lay unseen above Stop, and a click there did nothing (until 29 December 2026)
     if (!Solid(p)) return ""; if (Filled()[0].Contains(p)) return "hand"; string act = ""; Root.UpdateLayout();   // something may have just been painted anew
-    VisualTreeHelper.HitTest(Root, null, delegate(HitTestResult r) { for (DependencyObject e = r.VisualHit; e != null; e = VisualTreeHelper.GetParent(e)) { var f = e as FrameworkElement; if (f != null && f.Tag is string) { act = (string)f.Tag; return HitTestResultBehavior.Stop; } } return HitTestResultBehavior.Continue; }, new PointHitTestParameters(p));
+    VisualTreeHelper.HitTest(Root, null, delegate(HitTestResult r) { for (DependencyObject e = r.VisualHit; e != null; e = VisualTreeHelper.GetParent(e)) { var f = e as FrameworkElement; if (f != null && f.Tag is string) { if (!f.IsVisible) break; act = (string)f.Tag; return HitTestResultBehavior.Stop; } } return HitTestResultBehavior.Continue; }, new PointHitTestParameters(p));
     return act == "hand" ? "" : act;
   }
   public Point? Find(string act) { FrameworkElement hit = null; Action<DependencyObject> into = null; into = delegate(DependencyObject e) { var f = e as FrameworkElement; if (f != null && f.Visibility != Visibility.Visible) return; if (f != null && f.Tag as string == act) hit = f; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(e); i++) into(VisualTreeHelper.GetChild(e, i)); }; into(Root); if (hit == null) return null; return hit.TransformToAncestor(Root).Transform(new Point(hit.ActualWidth / 2, hit.ActualHeight / 2)); }
@@ -372,7 +375,7 @@ class Keeper {
   // ---- what a click does
   void Do(string act) {
     if (act == "hand") { if (scene.open) Close(true); else Open(); return; } if (act == "send") { Submit(); return; }
-    if (act == "stop") { if (File.Exists(At("busy")) && !File.Exists(At("STOP"))) Put("STOP", "you clicked Stop"); Say("stop"); given = look.act; again.Stop(); again.Start(); Close(true); Paint(); Fit(); return; }   // like every other stop
+    if (act == "stop") { if ((File.Exists(At("busy")) || File.Exists(At("watching"))) && !File.Exists(At("STOP"))) Put("STOP", "you clicked Stop"); Say("stop"); given = look.act; again.Stop(); again.Start(); Close(true); Paint(); Fit(); return; }   // like every other stop
     if (act == "off") { given = act; again.Stop(); again.Start(); Paint(); Fit(); Say("off"); return; }
     if (!scene.Asks || downAt < readyAt) return; if (act == "other") { Open(); return; }
     answered = look.id; Close(true); Paint(); Fit(); Say("answer", "id", answered, "text", act);

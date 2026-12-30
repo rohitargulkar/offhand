@@ -2,7 +2,7 @@
 //   node ears.js              hears the microphone (windows/mic.cs) until its input closes
 //   node ears.js FILE.wav     hears a file instead, for tests
 // It writes one line of JSON for each thing: {on: "ready"}, "words" (so far), "early" (you pause, so this may have been all), "prompt", "stop", "dropped", "problem". Each has
-// `bars` (how loud, 0 to 15) and `named` (it began with "Offhand"). It takes lines, too: "working on|off", "speaking on|off|cut" (Offhand's own voice), "mute on|off", "pause 1.5".
+// `bars` (how loud, 0 to 15) and `named` (it began with "Offhand"). It takes lines, too: "working on|off", "watching on|off" (for something after a task: "stop" ends that, too), "speaking on|off|cut" (Offhand's own voice), "mute on|off", "pause 1.5".
 // While Offhand speaks, the microphone hears that, too. Then only the last seconds are looked at, more often, and each event says "over": windows/voice.js finds out whether it was you.
 // "speaking off" forgets what was heard meanwhile. "speaking cut" keeps it, because it was cut short for you, and you are still talking.
 // The numbers are those of lib/ears.swift on the Mac, where they were tried out for days.
@@ -20,9 +20,9 @@ const NOTHING = /^[\s.,!?-]*$|^(?:um+|uh+|hmm+|mm+|yeah|mhm|okay|ok|oh|huh)[\s.,
 
 class Ears {
   // hear(samples) -> text; voiced(samples of WINDOW) -> is that a voice?; send(event); all times are in seconds of sound
-  constructor(o) { Object.assign(this, o); this.pause = o.pause || 1.5; this.at = 0; this.past = []; this.rest = new Float32Array(0); this.working = this.speaking = this.muted = false; this.took = 0; this.reset(); }
-  reset() { this.parts = []; this.from = -1; this.last = -1; this.asked = -1; this.text = ''; this.early = ''; this.stopped = false; this.peeked = false; this.power = []; this.over = this.speaking; }
-  order(line) { const [k, v] = line.trim().split(/\s+/); if (k === 'pause') this.pause = Math.max(0.5, Math.min(5, Number(v) || 1.5)); else if (k === 'speaking') { const was = this.speaking; this.speaking = v === 'on'; if (v === 'on') this.over = true; else if (was && v === 'off' && this.at - this.last > 0.12) { this.reset(); this.past = []; } } else if (['working', 'mute'].includes(k)) { this[k === 'mute' ? 'muted' : k] = v === 'on'; if (k === 'mute' && v === 'on') this.reset(); } }
+  constructor(o) { Object.assign(this, o); this.pause = o.pause || 1.5; this.at = 0; this.past = []; this.rest = new Float32Array(0); this.working = this.speaking = this.watching = this.muted = false; this.took = 0; this.reset(); }
+  reset() { this.parts = []; this.from = -1; this.last = -1; this.asked = -1; this.text = ''; this.early = ''; this.stopped = false; this.peeked = 0; this.power = []; this.over = this.speaking; }
+  order(line) { const [k, v] = line.trim().split(/\s+/); if (k === 'pause') this.pause = Math.max(0.5, Math.min(5, Number(v) || 1.5)); else if (k === 'speaking') { const was = this.speaking; this.speaking = v === 'on'; if (v === 'on') this.over = true; else if (was && v === 'off' && this.at - this.last > 0.12) { this.reset(); this.past = []; } } else if (['working', 'watching', 'mute'].includes(k)) { this[k === 'mute' ? 'muted' : k] = v === 'on'; if (k === 'mute' && v === 'on') this.reset(); } }
   feed(more) { const all = new Float32Array(this.rest.length + more.length); all.set(this.rest); all.set(more, this.rest.length); let i = 0; for (; i + WINDOW <= all.length; i += WINDOW) this.window(all.slice(i, i + WINDOW)); this.rest = all.slice(i); }
   window(w) {
     this.at += WINDOW / RATE; this.past.push(w); if (this.past.length > LOOK_BACK * RATE / WINDOW) this.past.shift(); if (this.muted) return;
@@ -31,10 +31,10 @@ class Ears {
     if (this.from < 0) return; this.parts.push(w); const quiet = this.at - this.last, long = this.at - this.from;
     if (this.speaking && long > OVER + 0.7) { const n = Math.round(OVER * RATE / WINDOW); this.parts = this.parts.slice(-n); this.power = this.power.slice(-n); this.from = this.at - OVER; }
     if (long > LONGEST) { const p = this.parts.length; this.send({ on: 'dropped', why: 'someone talked for a minute without a pause' }); this.reset(); return void p; }
-    if (voice) { this.peeked = false; if (this.at - Math.max(this.asked, this.from) >= (this.speaking ? Math.max(0.25, 2 * this.took) : 0.5) && long > 0.45) this.listen('words'); return; }
-    if ((this.working || this.speaking) && quiet >= WORD_GAP && !this.peeked && this.last - this.from < 3) { this.peeked = true; if (STOP.test(this.plain(this.listen(this.speaking ? 'words' : '')))) return this.stop(); }
-    if (!this.working && !this.speaking && quiet >= WHOLE_GAP && !this.peeked && this.last - this.from < 2.2) { this.peeked = true; if (WHOLE.test(this.plain(this.listen('')))) return this.end(); }
-    if (quiet >= PHRASE_GAP && !this.early) { this.early = this.listen('') || ' '; if (STOP.test(this.plain(this.early)) && (this.working || this.speaking)) return this.stop(); if (this.early.trim() && !NOTHING.test(this.early)) this.send(this.say('early', this.early)); }
+    if (voice) { this.peeked = 0; if (this.at - Math.max(this.asked, this.from) >= (this.speaking ? Math.max(0.25, 2 * this.took) : 0.5) && long > 0.45) this.listen('words'); return; }
+    if ((this.working || this.speaking || this.watching) && quiet >= WORD_GAP && !this.peeked && this.last - this.from < 3) { this.peeked = 1; if (STOP.test(this.plain(this.listen(this.speaking ? 'words' : '')))) return this.stop(); }
+    if (!this.working && !this.speaking && quiet >= WHOLE_GAP && this.peeked < 2 && this.last - this.from < 2.2) { this.peeked = 2; if (WHOLE.test(this.plain(this.listen('')))) return this.end(); }
+    if (quiet >= PHRASE_GAP && !this.early) { this.early = this.listen('') || ' '; if (STOP.test(this.plain(this.early)) && (this.working || this.speaking || this.watching)) return this.stop(); if (this.early.trim() && !NOTHING.test(this.early)) this.send(this.say('early', this.early)); }
     if (quiet >= this.pause + (OPEN_END.test(this.text.replace(/[.!?]\s*$/, '')) ? UNFINISHED : 0)) this.end();
   }
   sound() { const a = new Float32Array(this.parts.length * WINDOW); this.parts.forEach((p, i) => a.set(p, i * WINDOW)); return a; }

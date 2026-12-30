@@ -39,12 +39,14 @@ usersPid = function () { return frontWindow().pid; };
 activePid = usersPid;
 frontPid = function () { if (atClick) return atClick.pid; var pid = usersPid(); if (!pid) throw new Error('Could not tell which app is in front, so nothing was pressed.'); return pid; };
 activeName = function () { return frontWindow().app; };
+// All windows of Windows Terminal belong to one program. So the one that Offhand itself runs in goes by its number, and Claude Code in another one can still be meant.
+function isOwn(w, own) { if (w.pid !== own) return false; var id = Number(readText(besideStop('window'))) || 0; return !id || w.id === id; }
 windowAt = function (p, not) {
   if (!not) { var u = ask({ do: 'under', x: Math.round(p.x), y: Math.round(p.y) }); return u.error ? frontWindow() : asRules(u); }
-  var w = (ask({ do: 'windows' }).windows || []).filter(function (w) { return !w.min && w.pid !== not && p.x >= w.at[0] && p.y >= w.at[1] && p.x < w.at[0] + w.at[2] && p.y < w.at[1] + w.at[3]; })[0];
+  var w = (ask({ do: 'windows' }).windows || []).filter(function (w) { return !w.min && !isOwn(w, not) && p.x >= w.at[0] && p.y >= w.at[1] && p.x < w.at[0] + w.at[2] && p.y < w.at[1] + w.at[3]; })[0];
   return w ? asRules(w) : frontWindow();
 };
-windowBehind = function (own) { var w = (ask({ do: 'windows' }).windows || []).filter(function (w) { return !w.min && w.pid !== own && w.at[2] >= 200 && w.at[3] >= 150; })[0]; return w ? asRules(w) : null; };
+windowBehind = function (own) { var w = (ask({ do: 'windows' }).windows || []).filter(function (w) { return !w.min && !isOwn(w, own) && w.at[2] >= 200 && w.at[3] >= 150; })[0]; return w ? asRules(w) : null; };
 appWindows = function () { return []; };
 isRunning = function (name) { return !!ask({ do: 'find_app', name: String(name) }).running; };
 isInstalled = function (name) { return !!ask({ do: 'find_app', name: String(name) }).installed; };
@@ -209,7 +211,7 @@ existing = function (given, what) { var p = filePath(given, what); if (!diskInfo
 var plainBad = badName; badName = function (n) { return plainBad(n) || /[<>"|?*\\]|[. ]$/.test(n) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(n); };
 
 // ---------------------------------------------------------------- the tools that there are here, in the words of Windows
-var NOT_YET = ['menu', 'keep_watch', 'point', 'guide', 'background'];
+var NOT_YET = ['menu', 'point', 'guide', 'background'];
 for (var i = TOOLS.length - 1; i >= 0; i--) if (NOT_YET.indexOf(TOOLS[i].name) >= 0) TOOLS.splice(i, 1);
 TOOLS.forEach(function (t) { var run = t.run; if (t.name === 'read_aloud') t.run = function (a) { if (exists(TMP + '/no-voice')) CFG.noVoice = true; return run(a); }; });   // written by voice.js, if this computer has no voice
 (function inWords(o) { Object.keys(o).forEach(function (k) { if (k === 'description' && typeof o[k] === 'string') o[k] = WIN.translate(o[k], 'text'); else if (o[k] && typeof o[k] === 'object') inWords(o[k]); }); })(TOOLS);

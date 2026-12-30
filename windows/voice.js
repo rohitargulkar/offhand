@@ -96,7 +96,8 @@ class Voice {
     this.on = true; this.over = this.hushed = false; this.o.order('speaking on'); this.sounds = true; this.write('say ' + (++this.id) + ' ' + text);   // first the ears, then the voice
   }
   soon(text, mode) { this.next = { text, mode, until: Date.now() + 8000 }; this.flush(); }                                       // not into your sentence: then it waits a moment
-  flush() { const n = this.next, t = Date.now(); if (!n || this.talks && t - this.talks < 1200) { if (n && t > n.until) this.next = null; return; } this.next = null; this.say(n.text, n.mode); }
+  tell(text) { if (!this.speaks()) return; const reads = this.sounds && this.mode === 'read'; this.next = { text, mode: 'tell', after: reads, until: Date.now() + (reads ? 900000 : 8000) }; this.flush(); }   // what you have waited for (watching.js): also if it doesn't listen, and after what it is reading out
+  flush() { const n = this.next, t = Date.now(); if (n && n.after && this.sounds) return; if (!n || this.talks && t - this.talks < 1200) { if (n && t > n.until) this.next = null; return; } this.next = null; this.say(n.text, n.mode); }
   answer(text) { if (this.speaks() && this.o.listening() && !(this.sounds && this.mode === 'read')) this.soon(text, 'answer'); }
   hush() { this.next = null; if (!this.sounds) return false; if (!this.hushed) { this.hushed = true; this.write('quiet'); } return true; }      // true: it was speaking
   cut() { if (this.on) { clearTimeout(this.echo); this.on = false; this.o.order('speaking cut'); } this.hush(); }                    // you are talking to it: quiet, but the ears keep what you say

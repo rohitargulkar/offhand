@@ -24,9 +24,9 @@ function connect(name, wait) {
   return ask;
 }
 // Starts the helper. It ends by itself when this process is gone.
-function start(exe) {
+function start(exe, more) {
   const name = 'offhand-' + process.pid + '-' + require('crypto').randomBytes(8).toString('hex');
-  const child = spawn(exe, [name, String(process.pid)], { stdio: 'ignore', windowsHide: true }); child.on('error', () => {}); child.unref();
+  const child = spawn(exe, [name, String(process.pid)].concat(more || []), { stdio: 'ignore', windowsHide: true }); child.on('error', () => {}); child.unref();
   return { name, child };
 }
 module.exports = { connect, start, sleep };

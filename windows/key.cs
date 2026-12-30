@@ -1,4 +1,4 @@
-// Alt + the Copilot key: starts Offhand, brings it to the front, or stops it while it is working. The Copilot key alone does what it did before.
+// Alt + the Copilot key: starts Offhand, brings it to the front, or stops it while it is working or waits for something ("tell me when ..."). The Copilot key alone does what it did before.
 //   offhand-key.exe STATE_FOLDER            stays in the background and waits for the key (windows/install.ps1 -Key)
 //   offhand-key.exe STATE_FOLDER --press    does once what the key would do, for tests
 // The Copilot key is no key of its own: it sends Win + Shift + F23. Windows gives that only to approved apps, so this looks at the keys before Windows does. It
@@ -66,7 +66,7 @@ static class Key {
     return GetForegroundWindow() == h;
   }
   static string Press() {
-    var open = Open(); var works = open.Where(d => File.Exists(Path.Combine(d, "busy"))).ToList();
+    var open = Open(); var works = open.Where(d => File.Exists(Path.Combine(d, "busy")) || File.Exists(Path.Combine(d, "watching"))).ToList();   // watching: "tell me when ...", see watching.js
     if (works.Count > 0) { foreach (var d in works) { var f = Path.Combine(d, "STOP"); if (!File.Exists(f)) File.WriteAllText(f, "you pressed Alt and the Copilot key"); } return "stopped"; }
     foreach (var d in open) { var h = Window(d); if (h != IntPtr.Zero) { Front(h); return "front"; } }
     string cmd = Environment.GetEnvironmentVariable("OFFHAND_KEY_START") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\WindowsApps\offhand.cmd"); if (!File.Exists(cmd)) return "not installed";

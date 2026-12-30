@@ -1,6 +1,6 @@
 // Offhand's hands and eyes on Windows: mouse, keys, windows, the names of buttons, pictures, and the words in them.
 // It stays while Offhand runs and answers one question per line, both in JSON, over a pipe that only this user can open:
-//   helper.exe PIPE_NAME [PID]     ends when the pipe closes, or when the process PID (the launcher) is gone
+//   helper.exe PIPE_NAME [PID [looks]]     ends when the pipe closes, or when the process PID (the launcher) is gone. looks: only for what is watched after a task
 // windows/compile.js builds it with the compiler that every Windows has (C# 5, .NET Framework), so nothing needs installing.
 // All positions are real pixels of the screen. The answers about buttons have the same form as those of lib/elements.swift on the Mac.
 using System;
@@ -20,6 +20,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Automation;
+using System.Windows.Automation.Text;
 using Dict = System.Collections.Generic.Dictionary<string, object>;
 
 static class Native {
@@ -44,6 +45,8 @@ static class Native {
   [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h, EnumProc f, IntPtr l);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr h);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -753,14 +756,20 @@ static class Names {
     if (a.Length < from + 4) return Main(pid); var n = a.Skip(from).Take(4).Select(s => double.Parse(s)).ToArray();
     var w = Win.List(false).Where(k => k.pid == pid && !k.min).OrderBy(k => Math.Abs(k.at.X - n[0]) + Math.Abs(k.at.Y - n[1]) + Math.Abs(k.at.Width - n[2]) + Math.Abs(k.at.Height - n[3])).FirstOrDefault(); return w == null ? Main(pid) : w.h;
   }
+  static string Written(TextPattern t, bool tail) {      // a terminal keeps thousands of lines, and what is new is at the end
+    if (tail) try { var r = t.DocumentRange.Clone(); r.MoveEndpointByRange(TextPatternRangeEndpoint.Start, r, TextPatternRangeEndpoint.End); if (r.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Line, -400) < 0) return r.GetText(200000); } catch { }
+    return t.DocumentRange.GetText(200000);
+  }
   static bool Side(IntPtr h, string side, double x) { if (side != "left" && side != "right") return true; var r = Win.Frame(h); return side == "left" == x < r.X + r.Width / 2.0; }
-  static object Text(int pid, string side, bool end, int most, IntPtr which) {
+  static object Text(int pid, string side, bool end, int most, IntPtr which, bool tail = false) {   // tail: the last lines are enough
     var h = which; if (h == IntPtr.Zero) return Error("no window"); var lines = new List<string>(); double y = double.MinValue, bottom = 0; bool stop = false; var now = new StringBuilder(); object t;
     var page = Page(h); var whole = side == "all" && page != null ? page : null; var b = new StringBuilder();
     if (side == "all" && page == null) {                // an editor: its whole text, also what is scrolled out of sight
       using (Ask(false).Activate()) { var d = AutomationElement.FromHandle(h).FindFirst(TreeScope.Descendants, new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document), new AndCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit), new PropertyCondition(AutomationElement.IsPasswordProperty, false))));
-        if (d != null && !d.Cached.IsPassword && d.Cached.BoundingRectangle.Height > Win.Frame(h).Height * 0.4 && d.TryGetCurrentPattern(TextPattern.Pattern, out t)) b.Append(((TextPattern)t).DocumentRange.GetText(200000)); }
+        if (d != null && !d.Cached.IsPassword && d.Cached.BoundingRectangle.Height > Win.Frame(h).Height * 0.4 && d.TryGetCurrentPattern(TextPattern.Pattern, out t)) b.Append(Written((TextPattern)t, tail)); }
     }
+    if (page == null && b.Length < 2) using (Ask(false).Activate())   // Windows Terminal calls its text neither a document nor a field. Two of them can stand side by side
+      foreach (AutomationElement e in AutomationElement.FromHandle(h).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ClassNameProperty, "TermControl"))) { var r = e.Cached.BoundingRectangle; if (Side(h, side, r.X + r.Width / 2) && e.TryGetCurrentPattern(TextPattern.Pattern, out t)) b.Append(Written((TextPattern)t, tail)).Append('\n'); }
     for (int round = 0; round < 2 && b.Length < 2; round++) {   // some apps have an empty page around the real one: then the whole window
       if (round == 1) { if (whole == null) break; whole = null; lines.Clear(); now.Clear(); b.Clear(); y = double.MinValue; }
       List<AutomationElement> all; using (Ask(false).Activate()) all = (whole ?? AutomationElement.FromHandle(h)).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.IsControlElementProperty, true)).Cast<AutomationElement>().ToList();
@@ -776,6 +785,77 @@ static class Names {
     var out_ = new Dict { { "text", text }, { "more", more }, { "stop", stop }, { "window", Win.Text(h) } }; if (page != null) out_["url"] = Cut(Value(page), 2000); return out_;
   }
   public static Dict Error(string why) { return new Dict { { "error", why } }; }
+
+  // ---- for keep-watch.js: one window by its number, also while others cover it. Everything above goes by the window in use, and all windows of a browser belong to one program
+  public static object Watched(Dict q) {
+    var h = new IntPtr(Convert.ToInt64(q["window"])); string what = Program.S(q, "what"), side = Program.S(q, "side"); if (!Native.IsWindow(h)) return Error("gone"); if (!Native.IsWindowVisible(h)) return Error("hidden");
+    if (what == "window") return Win.Of(h).Say(); if (Native.IsIconic(h)) return Error("minimized"); if (Native.IsHungAppWindow(h)) return Error("busy");   // it doesn't answer just now, and nobody should wait for it here
+    return what == "text" ? Text(0, side, true, Program.I(q, "most"), h, true) : what == "button" ? Button(h, side, q) : Error("usage");
+  }
+  static readonly Condition BUTTONS = new AndCondition(new PropertyCondition(AutomationElement.IsEnabledProperty, true), new OrCondition(new[] { ControlType.Button, ControlType.CheckBox, ControlType.RadioButton, ControlType.Hyperlink, ControlType.MenuItem, ControlType.TabItem, ControlType.SplitButton }.Select(t => (Condition)new PropertyCondition(AutomationElement.ControlTypeProperty, t)).ToArray()));
+  static readonly Condition READS = new OrCondition(new[] { ControlType.Text, ControlType.Button, ControlType.Hyperlink, ControlType.CheckBox, ControlType.RadioButton }.Select(t => (Condition)new PropertyCondition(AutomationElement.ControlTypeProperty, t)).ToArray());
+  static string Plain(string s) { return Regex.Replace(Regex.Replace(Clean(s).ToLowerInvariant().Replace('\u2019', '\'').Replace("\u2026", "").Replace("...", ""), "[\u201C\u201D\"]", ""), @"\s+", " ").Trim(); }
+  // What a button is about: the words and the other buttons beside it. "Continue" next to "Deny" is an answer to a question.
+  static string Near(List<AutomationElement> way) {
+    string best = ""; for (int i = 1; i < way.Count && i <= 8 && best.Length <= 60; i++) {
+      if (way[i].Cached.ControlType == ControlType.Window || IsPage(way[i])) break; var l = new List<string>();
+      try { using (Ask(false).Activate()) foreach (AutomationElement e in way[i].FindAll(TreeScope.Descendants, READS)) { var s = Name(e); if (s != "" && (l.Count == 0 || l[l.Count - 1] != s)) l.Add(s); if (l.Count >= 60) break; } } catch { } var all = string.Join(" | ", l); if (all.Length > best.Length) best = all;
+    } return Cut(best, 1500);
+  }
+  public static object Around(int x, int y) { AutomationElement hit; using (AskWho().Activate()) hit = AutomationElement.FromPoint(new System.Windows.Point(x, y)); return hit == null ? Error("nothing there") : new Dict { { "words", Near(Way(hit)) } }; }
+  // The one enabled button with this name, and all that the rules want to know about it. With "press", it is pressed, without the mouse: only if it is still at its place, with the same
+  // words around it (a countdown may go on), and if none of the files in "unless" is there, such as the stop file.
+  static object Button(IntPtr h, string side, Dict q) {
+    string name = Plain(Program.S(q, "name")); var area = Win.Frame(h); AutomationElement root = Program.B(q, "web") ? Page(h) : From(h), hit = null; if (root == null || name == "") return Error("none"); int found = 0, asked = 0; var at = System.Windows.Rect.Empty;
+    List<AutomationElement> all; using (Ask(false).Activate()) all = root.FindAll(TreeScope.Descendants, BUTTONS).Cast<AutomationElement>().ToList();
+    foreach (var e in all) try {
+      var r = e.Cached.BoundingRectangle; if (!Seen(r) || e.Cached.IsOffscreen || !area.Contains((int)(r.X + r.Width / 2), (int)(r.Y + r.Height / 2)) || !Side(h, side, r.X + r.Width / 2)) continue;
+      string n = Name(e); if (n == "") n = Clean(e.Cached.HelpText); if (n == "" && asked++ < 60) n = string.Join(" ", Texts(e, 6)); if (Plain(n) != name || hit != null && at.Contains(r)) continue;   // the last: a button inside of a link is the same one
+      hit = e; at = r; found++;
+    } catch (ElementNotAvailableException) { }
+    if (found != 1) return Error(found == 0 ? "none" : "several"); double x = at.X + at.Width / 2, y = at.Y + at.Height / 2; var way = Way(hit); string near = Near(way);
+    if (!Program.B(q, "press")) {
+      var chain = new List<object>(); for (int i = 0; i < way.Count && i < 6; i++) { string k = Role(way[i]), n = Name(way[i]); if (i > 0 && !Press(k)) continue; if (n == "" && i == 0) n = Cut(string.Join(" ", Texts(hit, 6)), 200); chain.Add(new Dict { { "role", k }, { "name", n }, { "secure", false } }); }
+      var d = Say(hit, Role(hit), (string)((Dict)chain[0])["name"]); About(d, h, way); d["chain"] = chain; d["around"] = near; return d;
+    }
+    if (Math.Abs(x - Convert.ToDouble(q["x"])) > 40 || Math.Abs(y - Convert.ToDouble(q["y"])) > 40 || Regex.Replace(near, @"\d+", "") != Regex.Replace(Program.S(q, "near"), @"\d+", "")) return Error("changed");
+    return Presser.Start(h, hit.Cached.ControlType.Id, hit.Cached.Name, at, Program.S(q, "needs"), ((System.Collections.IEnumerable)q["unless"]).Cast<object>().Select(f => f.ToString()));
+  }
+}
+
+// ---------------------------------------------------------------- pressing a button without the mouse, and without taking your keyboard
+
+// .NET's own way to do this (InvokePattern) also brings the window to the front, in the middle of what you type somewhere else. The newer way of Windows can be told not to, but only
+// by a program that hasn't asked that app for anything else before (tried on 29 December 2026, see test/watched.cs). So this program starts itself once more for each press. If the app
+// doesn't answer before you have closed what the button opens, only that one waits.
+[ComImport, Guid("E22AD333-B25F-460C-83D0-0581107395C9")] class Automation8 { }
+[ComImport, Guid("352FFBA8-0973-437C-A61F-F64CAFD81DF9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ICondition { }
+[ComImport, Guid("34723AFF-0C9D-49D0-9896-7AB52DF8CD8A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IAutomation2 {   // _VtblGap: so many functions that aren't needed here
+  void _VtblGap1_3(); IElement FromHandle(IntPtr h); void _VtblGap2_16(); ICondition Property(int id, [MarshalAs(UnmanagedType.Struct)] object value); void _VtblGap3_1(); ICondition And(ICondition a, ICondition b); void _VtblGap4_32(); [return: MarshalAs(UnmanagedType.Bool)] bool TakesFocus(); void TakeFocus([MarshalAs(UnmanagedType.Bool)] bool on);
+}
+[ComImport, Guid("D22108AA-8AC5-49A5-837B-37BBB3D7591E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IElement { void _VtblGap1_3(); IElements FindAll(int scope, ICondition c); void _VtblGap2_3(); [return: MarshalAs(UnmanagedType.Struct)] object Value(int id); void _VtblGap3_5(); [return: MarshalAs(UnmanagedType.IUnknown)] object Pattern(int id); }
+[ComImport, Guid("14314595-B4BC-4055-95F2-58F2E42C9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IElements { int Length(); IElement At(int i); }
+[ComImport, Guid("FB377FBE-8EA6-46D5-9C73-6499642D3059"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IInvoke { void Do(); }
+[ComImport, Guid("94CF8058-9B8D-4AB9-8BFD-4CD0A33C8C70"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IToggle { void Do(); }
+[ComImport, Guid("A8EFA66A-0FDA-421A-9194-38021F3578EA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISelect { void Do(); }
+
+static class Presser {
+  static readonly string[] SAID = { "press", "unsure", "changed", "several", "no press", "stopped" };
+  static string Pack(string s) { return "=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(s ?? "")); } static string Unpack(string s) { return Encoding.UTF8.GetString(Convert.FromBase64String(s.Substring(1))); }
+  public static Dict Start(IntPtr h, int kind, string name, System.Windows.Rect at, string needs, IEnumerable<string> unless) {
+    var a = new List<string> { "--press", h.ToInt64().ToString(), kind.ToString(), Pack(name) }; a.AddRange(new[] { at.X, at.Y, at.Width, at.Height }.Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture))); a.Add(Pack(needs)); a.AddRange(unless.Select(Pack)); string said = "unsure";
+    using (var p = Process.Start(new ProcessStartInfo(System.Reflection.Assembly.GetExecutingAssembly().Location, string.Join(" ", a)) { UseShellExecute = false, CreateNoWindow = true })) { if (p.WaitForExit(4000)) said = p.ExitCode >= 0 && p.ExitCode < SAID.Length ? SAID[p.ExitCode] : "changed"; else try { p.Kill(); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { } }
+    return said == "press" || said == "unsure" ? new Dict { { "done", said } } : Names.Error(said);   // unsure: nobody knows, so it counts as done. Never twice
+  }
+  public static int Run(string[] a) { sent = false; try { return Array.IndexOf(SAID, Press(new IntPtr(long.Parse(a[1])), int.Parse(a[2]), Unpack(a[3]), a.Skip(4).Take(4).Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray(), Unpack(a[8]), a.Skip(9).Select(Unpack).ToList())); } catch { return sent ? 1 : 2; } }
+  static bool sent;
+  // The thing of this kind and name at this place in the window. Not if one of the files in "unless" is there, such as the stop file, or if the file with the orders is gone.
+  static string Press(IntPtr h, int kind, string name, double[] at, string needs, List<string> unless) {
+    var a = (IAutomation2)new Automation8(); a.TakeFocus(false); if (a.TakesFocus()) return "no press"; var all = a.FromHandle(h).FindAll(4, a.And(a.Property(30003, kind), a.Property(30005, name))); IElement hit = null;
+    for (int i = 0; i < all.Length(); i++) { var e = all.At(i); var r = e.Value(30001) as double[]; if (r == null || r.Length < 4 || r.Zip(at, (x, y) => Math.Abs(x - y)).Sum() > 4) continue; if (hit != null) return "several"; hit = e; } if (hit == null) return "changed";
+    object p; Action press; if ((p = hit.Pattern(10000)) != null) press = ((IInvoke)p).Do; else if ((p = hit.Pattern(10015)) != null) press = ((IToggle)p).Do; else if ((p = hit.Pattern(10010)) != null) press = ((ISelect)p).Do; else return "no press";
+    if (unless.Any(File.Exists) || needs != "" && !File.Exists(needs)) return "stopped"; sent = true; press(); return "press";
+  }
 }
 
 // ---------------------------------------------------------------- opening things
@@ -892,6 +972,11 @@ static class Program {
       case "words": return Eyes.Words(S(q, "id"), I(q, "way"));
       case "colour": return new Dict { { "rgb", Eyes.Colour(I(q, "x"), I(q, "y")) } };
       case "names": return Names.Answer(((System.Collections.IEnumerable)q["args"]).Cast<object>().Select(x => x.ToString()).ToArray());
+      case "watched": {                                 // an app that never answers must not hold this up for ever. If this is the helper that only looks, another one takes its place (server.js)
+        object said = null; var t = new Thread(delegate() { try { said = Names.Watched(q); } catch (Exception e) { said = Names.Error(e.Message); } }) { IsBackground = true }; t.Start(); if (t.Join(8000)) return said;
+        if (only_looks) new Thread(delegate() { Thread.Sleep(200); Environment.Exit(2); }) { IsBackground = true }.Start(); return Names.Error("too slow");
+      }
+      case "around": return Names.Around(I(q, "x"), I(q, "y"));
       case "lend": return new Dict { { "said", Lender.Lend(S(q, "text")) } };
       case "ours": return new Dict { { "said", Lender.Ours() } };
       case "back": return new Dict { { "said", Lender.Back(I(q, "wait")) } };
@@ -914,14 +999,17 @@ static class Program {
     switch (n) { case "Desktop": return Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); case "Documents": return Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments); case "Pictures": return Environment.GetFolderPath(Environment.SpecialFolder.MyPictures); case "Music": return Environment.GetFolderPath(Environment.SpecialFolder.MyMusic); case "Videos": return Environment.GetFolderPath(Environment.SpecialFolder.MyVideos); }
     return "";
   }
+  static bool only_looks;
   static Dict Done() { return new Dict { { "done", true } }; }
-  static void Main(string[] a) {
-    Native.SetProcessDpiAwarenessContext(new IntPtr(-4)); System.Threading.Thread.CurrentThread.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;   // real pixels, on every screen
+  static int Main(string[] a) {
+    Native.SetProcessDpiAwarenessContext(new IntPtr(-4)); if (a[0] == "--press") return Presser.Run(a); System.Threading.Thread.CurrentThread.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;   // real pixels, on every screen
     if (a.Length > 1) { int pid = int.Parse(a[1]); new Thread(delegate() { try { Process.GetProcessById(pid).WaitForExit(); } catch { } Environment.Exit(0); }) { IsBackground = true }.Start(); }
-    Lender.Start(); new Thread(Esc.Watch) { IsBackground = true }.Start();
+    only_looks = a.Length > 2;                         // for what goes on after a task, see watching.js: it needs no keys, no clipboard and no list of apps
+    if (!only_looks) { Lender.Start(); new Thread(Esc.Watch) { IsBackground = true }.Start(); }
     var only = new PipeSecurity(); only.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User, PipeAccessRights.FullControl, AccessControlType.Allow));
-    Opener.Read();
+    if (!only_looks) Opener.Read();
     for (int i = 0; i < 4; i++) { var t = new Thread(delegate() { Serve(a[0], only); }); t.IsBackground = i > 0; t.Start(); }   // the launcher and the tools may ask at the same time
+    return 0;
   }
   public static readonly object turn = new object();
   [DllImport("kernel32.dll")] static extern bool PeekNamedPipe(IntPtr pipe, IntPtr to, uint size, IntPtr read, IntPtr there, IntPtr left);

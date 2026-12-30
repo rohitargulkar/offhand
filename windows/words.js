@@ -8,14 +8,14 @@
 const NAMES = [
   [/\bmacOS\b/g, 'Windows'], [/\bthe user's Mac\b/g, 'the user\'s Windows computer'], [/\bthis Mac\b/g, 'this computer'], [/\bon a Mac\b/g, 'on a Windows computer'], [/\bthe Mac\b/g, 'the computer'], [/\bMac\b(?!')/g, 'computer'],
   [/\bSystem Settings\b/g, 'Settings'], [/\bSpotlight\b/g, 'the Start menu'], [/\bFinder\b/g, 'File Explorer'], [/\bSafari\b/g, 'Microsoft Edge'], [/\bGoogle Chrome\b/g, 'Google Chrome'],
-  [/"Notes"/g, '"Notepad"'], [/\bNotes\b/g, 'Notepad'], [/\bCalendar\b/g, 'Calendar'], [/\bTextEdit\b/g, 'WordPad'], [/\bTerminal\b/g, 'Windows Terminal'], [/\bMovies\b/g, 'Videos'], [/\bTrash\b/g, 'Recycle Bin'], [/\bthe Dock\b/g, 'the taskbar']
+  [/"Notes"/g, '"Notepad"'], [/\bNotes\b/g, 'Notepad'], [/\bCalendar\b/g, 'Calendar'], [/\bTextEdit\b/g, 'WordPad'], [/\bTerminal\b/g, 'Windows Terminal'], [/\bMovies\b/g, 'Videos'], [/\bTrash\b/g, 'Recycle Bin'], [/\bthe Dock\b/g, 'the taskbar'], [/\bthe Reminders app\b/g, 'an alarm of the Clock app']
 ];
 const KEYS = [[/\bcmd\+space\b/gi, 'win'], [/\bcmd\+,/g, 'ctrl+,'], [/\bCmd-click/g, 'Ctrl-click'], [/\bcmd-click/g, 'ctrl-click'], [/\bCmd\+/g, 'Ctrl+'], [/\bcmd\+/g, 'ctrl+'], [/\["cmd"\]/g, '["ctrl"]'], [/\bCmd\b/g, 'Ctrl'], [/\bcmd\b/g, 'ctrl'], [/\boption\+/g, 'alt+']];
 function all(s, list) { return list.reduce((t, [a, b]) => t.replace(a, b), s); }
 
 // Whole lines of the instructions that don't fit, or that need a sentence of their own.
 const INSTEAD = [
-  [/^- `menu` chooses.*\n/m, ''], [/^(- `click_when` .*)$/m, '$1\n- `click_targets` clicks things that look alike, one after another, by itself, wherever they come up: a target game, or many equal boxes to tick. One call for all of them, never one `click` after the other.'], [/^- `keep_watch`.*\n/m, ''], [/^Showing instead of doing:[\s\S]*?(?=\n- The user may use the mouse)/m, 'Showing instead of doing:\n- If the user asks where something is or how something is done, tell them in one or two plain sentences, and offer to do it.'],
+  [/^- `menu` chooses.*\n/m, ''], [/^(- `click_when` .*)$/m, '$1\n- `click_targets` clicks things that look alike, one after another, by itself, wherever they come up: a target game, or many equal boxes to tick. One call for all of them, never one `click` after the other.'], [/^Showing instead of doing:[\s\S]*?(?=\n- The user may use the mouse)/m, 'Showing instead of doing:\n- If the user asks where something is or how something is done, tell them in one or two plain sentences, and offer to do it.'],
   [/an appointment: open_app "Calendar"[^.]*\. /gi, ''], [/^(You can see and act only through the `mac` tools:)$/m, 'This is a Windows computer. Shortcuts are those of Windows: "ctrl+c", "alt+f4", "win". The apps are those of Windows, too: Notepad for notes, File Explorer for files, Settings for settings, Microsoft Edge or Google Chrome for the web.\n\n$1']
 ];
 
@@ -26,6 +26,6 @@ function translate(s, what) {
   return all(all(s, KEYS), NAMES);
 }
 // An answer of a tool, on its way to the AI, or a question to the user. Only shortcuts, and what is certainly meant: a page may well be called "Mac" or "Notes".
-const SURE = [[/\bmacOS\b/g, 'Windows'], [/\bSystem Settings\b/g, 'Settings'], [/\b[Uu]se Finder\b/g, 'use File Explorer'], [/\byour Mac\b/g, 'your computer']];
+const SURE = [[/\bmacOS\b/g, 'Windows'], [/\bSystem Settings\b/g, 'Settings'], [/\b[Uu]se Finder\b/g, 'use File Explorer'], [/\byour Mac\b/g, 'your computer'], [/\bthe Reminders app\b/g, 'an alarm of the Clock app']];
 function toTheAI(s) { return all(all(String(s), KEYS), SURE); }
 module.exports = { translate, toTheAI };

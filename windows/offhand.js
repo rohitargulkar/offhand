@@ -36,6 +36,7 @@ function describe(name, a) {
     case 'click_element': return '\u{1F5B1}  click "' + short(a.name, 60) + '"'; case 'move_mouse': return '\u{1F5B1}  move the mouse'; case 'drag': return '\u{1F5B1}  drag'; case 'scroll': return '\u{1F5B1}  scroll ' + short(a.direction, 8);
     case 'type_text': return '\u2328\uFE0F  type "' + short(a.text, 60) + '"' + (a.press_return ? ' and Enter' : ''); case 'press_key': return '\u2328\uFE0F  press ' + short(a.keys, 30);
     case 'open_app': return '\u{1F680} open ' + short(a.name, 40); case 'open_url': return '\u{1F310} open ' + short(a.url, 70); case 'quit_app': return '\u{1F6AA} close ' + short([].concat(a.names || 'everything except ' + [].concat(a.except || []).join(', ')).join(', '), 60);
+    case 'keep_watch': return '\u{1F441}  keep watching' + (a.words ? ' for "' + short(a.words, 40) + '"' : { finished: ' until it is finished', download: ' for the download', time: ' the time' }[a.until] || '') + (a.then === 'click' ? ', and click it' : '');
     case 'close_tabs': return '\u{1F6AA} close tabs'; case 'wait': return '\u23F3 wait'; case 'read_text': return '\u{1F440} read the words'; case 'ask_user': return '\u2753 ask you'; case 'read_aloud': return '\u{1F50A} read it out';
     case 'find_files': return '\u{1F4C1} look for files'; case 'open_file': return '\u{1F4C1} open ' + short(a.path, 60); case 'move_files': return '\u{1F4C1} move files';
     case 'do_plan': return '\u{1F4CB} ' + (Array.isArray(a.steps) ? a.steps : []).map(s => { const k = Object.keys(s || {}).find(x => !/^(wait_for|enter|if_there)$/.test(x)) || 'wait_for'; return short(k.replace('_', ' '), 12) + ' "' + short(s[k], 24) + '"'; }).join(', ');
@@ -64,7 +65,7 @@ function works(v) {
 let leaving = false, tidy = () => {};
 // This process stays only to wait for the new one, or tells the one that already waits above it to start the next (exit code 75).
 function beginAgain(queue) {
-  const note = process.env.OFFHAND_AGAIN || path.join(STATE, 'again-' + process.pid); fs.writeFileSync(note, JSON.stringify({ session, history: history.slice(-12), size, queue, mic: !!ears }));
+  const note = process.env.OFFHAND_AGAIN || path.join(STATE, 'again-' + process.pid); fs.writeFileSync(note, JSON.stringify({ session, history: history.slice(-12), size, queue, mic: !!ears, watching: watching.keep() }));
   leaving = true; tidy(); if (rl) rl.close(); if (process.env.OFFHAND_AGAIN) process.exit(75);
   process.stdin.pause(); process.removeAllListeners('SIGINT'); process.on('SIGINT', () => {});                       // Ctrl+C is for the new one
   (function go() { spawn(process.execPath, [__filename], { stdio: 'inherit', env: Object.assign({}, process.env, { OFFHAND_AGAIN: note }) }).on('exit', code => { if (code === 75) return go(); try { fs.unlinkSync(note); } catch (e) {} process.exit(code || 0); }); })();
@@ -76,7 +77,7 @@ const claude = findClaude(); let ask, pipeName, ownApp = 0, session = '', histor
 function start() {
   const env = {
     OFFHAND_PIPE: pipeName, OFFHAND_STOP_FILE: file('STOP'), OFFHAND_LOG: file('actions.log'), OFFHAND_ASKED_FILE: file('asked'), OFFHAND_LISTENING_FILE: file('typing'), OFFHAND_STATE: STATE, OFFHAND_TIMES: path.join(STATE, 'times'),
-    OFFHAND_APP_RULES: path.join(STATE, 'apps'), OFFHAND_LOOK_FIRST: '1', OFFHAND_ASK_HERE: '1', OFFHAND_NO_VOICE: interactive ? '' : '1', OFFHAND_NO_WATCH: '1', OFFHAND_MAX_W: '1280', OFFHAND_MAX_H: '800'
+    OFFHAND_APP_RULES: path.join(STATE, 'apps'), OFFHAND_LOOK_FIRST: '1', OFFHAND_ASK_HERE: '1', OFFHAND_NO_VOICE: interactive ? '' : '1', OFFHAND_NO_WATCH: interactive ? '' : '1', OFFHAND_MAX_W: '1280', OFFHAND_MAX_H: '800'
   };
   if (ownApp) env.OFFHAND_OWN_APP = String(ownApp); if (process.env.OFFHAND_DRY_RUN) env.OFFHAND_DRY_RUN = '1';
   put('mcp.json', JSON.stringify({ mcpServers: { mac: { type: 'stdio', command: process.execPath, args: [path.join(HERE, 'server.js'), '--serve'], env } } }));
@@ -108,12 +109,12 @@ function freshStart() { // all that was said, without the pictures: those are wh
   return said ? '(Our conversation got long, so it starts afresh. You no longer see the old screenshots, but here is what was said last. Every rule and limit from the user still counts.)\n\n' + said + '\n\n(And this is my next message.)\n' : '';
 }
 
-function run(task) {
+function run(task, woke) { // woke: what it had been waiting for has happened, so it goes on by itself, and perhaps nobody is there (woken() in lib/mac-mcp.js)
   return new Promise(done => {
     let note = ''; if (size > FRESH_ABOVE) { note = freshStart(); quick = ''; kill(warm); warm = null; }
-    let early = thinks; if (early && (early.b.gone || early.full !== note + noteFor() + task)) { forget(); early = null; }                      // it only counts if it got exactly this, word for word
-    note += noteFor(); stoppedLast = half = false; quick = ''; if (early) { clearTimeout(early.late); clearInterval(early.look); thinks = null; }
-    ['STOP', 'question', 'reply', 'yes', 'asked-done', 'coming', 'hold'].forEach(drop); put('asked', task + '\n'); put('busy', process.pid); bubble.task();   // busy: Alt + the Copilot key stops it then, see key.cs
+    let early = thinks; if (early && (early.b.gone || early.full !== note + noteFor() + (woke || '') + task)) { forget(); early = null; }                      // it only counts if it got exactly this, word for word
+    note += noteFor() + (woke || ''); stoppedLast = half = false; quick = ''; if (early) { clearTimeout(early.late); clearInterval(early.look); thinks = null; }
+    ['STOP', 'question', 'reply', 'yes', 'asked-done', 'coming', 'hold', 'woken'].forEach(drop); if (woke) put('woken', process.pid); put('asked', task + '\n'); put('busy', process.pid); bubble.task();   // busy: Alt + the Copilot key stops it then, see key.cs
     const b = early ? early.b : warm && !warm.gone && warm.session === session ? warm : start(), t0 = Date.now(); if (warm && warm !== b) kill(warm); warm = null; if (early) { put('sure', process.pid + '.' + thinkId); drop('unsure'); }
     let steps = 0, last = '', ended = false, ok = false, written = {}, shownHold = false, asks = 1, taken = 0, more = null;
     now = { task, b, say(text) { asks++; fs.appendFileSync(file('asked'), text + '\n'); tell(b, '(I say this while you are working.) ' + text); }, stop(why) { if (!has('STOP')) put('STOP', why); } };
@@ -130,7 +131,7 @@ function run(task) {
       else if (how === 'error') show(C.red + '\u2716 ' + short(last || b.err || 'Claude\'s program ended without an answer.', 300) + C.off);
       else show(C.green + '\u2705 Done' + C.off + C.dim + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s' + (steps ? ' \u00b7 ' + steps + (steps === 1 ? ' step' : ' steps') : '') + C.off);
       if (last || how === 'stopped') history.push({ you: task, ai: how === 'stopped' ? '(stopped by the user' + (last ? ' after: ' + last : '') + ')' : last });
-      try { b.child.stdin.end(); } catch (e) {} setTimeout(() => kill(b), 3000).unref(); ['question', 'reply', 'hold', 'first-look.jpg'].forEach(drop);
+      try { b.child.stdin.end(); } catch (e) {} setTimeout(() => kill(b), 3000).unref(); ['question', 'reply', 'hold', 'first-look.jpg', 'woken'].forEach(drop);
       done({ ok, how, last, steps, seconds: (Date.now() - t0) / 1000 });
     }
     b.on = e => {
@@ -171,6 +172,9 @@ function listen(on) {
 }
 // ---- its own voice, see voice.js
 const voice = new (require('./voice.js').Voice)({ state: STATE, order, show: text => show(C.dim + text + C.off), hint: text => bubble.hint(text), note: text => bubble.note(text), heardElsewhere: () => !ears && other(), listening: () => !!ears, working: () => !!now, stop: why => { if (now) now.stop(why); }, meant: () => meant, get, put, has, drop });
+// ---- "tell me when ...": what goes on after a task, see watching.js
+const watching = new (require('./watching.js').Watching)({ state: STATE, file, put, get, has, drop, bubble, voice, show: (text, colour) => show((C[colour] || '') + text + C.off), ask: q => ask(q), working: () => !!now, thinks: () => !!thinks,
+  sign: on => { order('watching ' + (on ? 'on' : 'off')); if (rl) rl.setPrompt((on ? C.dim + '(watching) ' + C.off : '') + C.cyan + '\u203A ' + C.off); if (rl && tty && !now && !live && !leaving) { wipe(); rl.prompt(true); } } });
 // ---- what needs no Claude, see instant.js. It goes through the same tools as Claude's steps, with the same stop. Returns false if it is none of these, or if it didn't work
 let hands = null, quick = ''; const instants = new Instant(name => { try { return ask({ do: 'which_app', name }).app || ''; } catch (e) { return ''; } });
 const STOPPED = '(stopped)';
@@ -194,7 +198,7 @@ function doInstantly(text, spoken, clear) { // true: that was all. If one of sev
 // ---- thinking while you pause. Your words count as finished after 1.5 seconds. After half of that they are known, so Claude gets them already and begins to think. Its tools do nothing
 // until it is certain (untilSure() in lib/mac-mcp.js, with the files "unsure" and "sure"). If you go on talking, that Claude is ended, and the next one gets all your words.
 let thinks = null, thinkId = 0, half = false, stoppedWords = '';   // stoppedWords: you have stopped this sentence before it was certain, so it isn't done any more
-function halted(why) { drop('STOP'); stoppedLast = true; show(C.red + '\u25A0 Stopped' + (why ? ': ' + short(why, 80) : '') + C.off); bubble.over('stopped', '', why); }
+function halted(why) { watching.halted(why); drop('STOP'); stoppedLast = true; show(C.red + '\u25A0 Stopped' + (why ? ': ' + short(why, 80) : '') + C.off); bubble.over('stopped', '', why); }
 function noteFor() { return (stoppedLast ? '(I had stopped you. The stop is over now, and this is my next message.) ' : '') + (quick ? '(Since your last task, I also said ' + quick.trim() + ', and Offhand did that at once, without you.) ' : '') + (half ? '(You may have got the beginning of this message before. This is all of it.) ' : ''); }
 function thinkAhead(text) {
   if (process.env.OFFHAND_EARLY === '0' || leaving || now || thinks || !warm || warm.gone || warm.session !== session || size > FRESH_ABOVE || isNew()) return;
@@ -226,33 +230,35 @@ function setUp() {
   for (let i = 0; tty && !own && i < 25; i++) { own = (ask({ do: 'windows' }).windows || []).find(w => TERMINAL.test(w.app) && /^(Administrator: )?Offhand$/.test(w.title.trim())); if (!own) pipe.sleep(40); }
   if (!own) { const f = ask({ do: 'front' }); if (TERMINAL.test(f.app || '')) own = f; }
   if (own) { ownApp = own.pid; put('window', own.id); }
-  tidy = () => { if (thinks) { kill(thinks.b); thinks = null; } quits(); voice.close(); bubble.close(); if (ears) try { ears.stdin.end(); ears.kill(); } catch (e) {} if (process.env.OFFHAND_KEEP_LOG) try { fs.appendFileSync(process.env.OFFHAND_KEEP_LOG, get('actions.log')); } catch (e) {} kill(warm); if (now) kill(now.b); try { h.child.kill(); } catch (e) {} try { fs.rmSync(RUN, { recursive: true, force: true }); } catch (e) {} };
+  tidy = () => { if (thinks) { kill(thinks.b); thinks = null; } quits(); watching.close(); voice.close(); bubble.close(); if (ears) try { ears.stdin.end(); ears.kill(); } catch (e) {} if (process.env.OFFHAND_KEEP_LOG) try { fs.appendFileSync(process.env.OFFHAND_KEEP_LOG, get('actions.log')); } catch (e) {} kill(warm); if (now) kill(now.b); try { h.child.kill(); } catch (e) {} try { fs.rmSync(RUN, { recursive: true, force: true }); } catch (e) {} };
   process.on('exit', tidy);
 }
 async function main() {
   const words = process.argv.slice(2);
-  if (words[0] === '--help') { console.log('offhand                  type tasks, one after the other\noffhand "open Notepad"   one task\n\nWhile it works: hold Esc to stop, or type something to say it. /new starts a new conversation, /speak off: it only shows its answers, /quit ends.'); return; }
+  if (words[0] === '--help') { console.log('offhand                  type tasks, one after the other\noffhand "open Notepad"   one task\n\nWhile it works: hold Esc to stop, or type something to say it. /new starts a new conversation, /speak off: it only shows its answers, /watch: what it is waiting for, /quit ends.'); return; }
   setUp();
   // What you click or type on the screen takes the same way as what you type here.
-  const hand = typed => bubble.start(RUN, { build: () => button(STATE), listen, show: t => show(C.dim + t + C.off), stop: why => { if (now) now.stop(why); }, answer: t => { if (now && now.question) { show(C.cyan + '\u203A ' + C.off + clean(t)); typed(t); } }, say: t => { show(C.cyan + '\u203A ' + C.off + clean(t)); typed(t); } });
+  const hand = typed => bubble.start(RUN, { build: () => button(STATE), listen, show: t => show(C.dim + t + C.off), stop: why => { if (now) return now.stop(why); voice.hush(); watching.stop(); }, answer: t => { if (now && now.question) { show(C.cyan + '\u203A ' + C.off + clean(t)); typed(t); } }, say: t => { show(C.cyan + '\u203A ' + C.off + clean(t)); typed(t); } });
   if (words.length) { process.on('SIGINT', () => { if (now) now.stop('you pressed Ctrl+C'); }); hand(t => { if (now && now.question) { put('reply', t); now.question = ''; } else if (now) now.say(t); }); const r = await run(words.join(' ')); process.exit(r.ok ? 0 : r.how === 'stopped' ? 130 : 1); }
   const before = fromBefore(); if (before) { session = before.session || ''; history = before.history || []; size = before.size || 0; }
   interactive = true; warm = start(); const queue = []; let busy = false, talked = 0; const { there } = require('./ears.js'), { Meant } = require('./meant.js'); meant = new Meant(path.join(STATE, 'loudness')); voice.open();
   console.log(before ? C.dim + '\u2728 This is a new version of Offhand. Go on where you were.' + C.off : C.cyan + 'Offhand' + C.off + C.dim + ' for Windows. Tell me what to do. Hold Esc to stop, /quit to end.' + C.off);
   rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: C.cyan + '\u203A ' + C.off, terminal: !!tty }); rl.prompt();
-  async function next() { if (busy || leaving) return; busy = true; while (queue.length) { if (isNew()) { forget(); return beginAgain(queue); } order('working on'); voice.begins(queue[0]); const r = await run(queue.shift()); order('working off'); voice.finished(r); meant.over(NOT_ME.test(r.last || '') && !r.steps, Date.now()); warm = warm && !warm.gone && warm.session === session ? warm : start(); } busy = false; if (tty) { wipe(); console.log(''); } rl.prompt(); }
+  async function next() { if (busy || leaving) return; busy = true; while (queue.length) { if (isNew()) { forget(); return beginAgain(queue); } const job = queue.shift(), text = job.text || job; if (job.spoken) voice.said.add(text); order('working on'); voice.begins(text); watching.begins(); const r = await run(text, job.note); order('working off'); watching.over(r); voice.finished(r); meant.over(NOT_ME.test(r.last || '') && !r.steps, Date.now()); warm = warm && !warm.gone && warm.session === session ? warm : start(); } busy = false; if (tty) { wipe(); console.log(''); } rl.prompt(); }
   // For "it doesn't hear me": what came from the ears, and what became of it. It goes with the window. Words only if they were meant for Offhand.
   const noted = (e, what) => { try { fs.appendFileSync(file('heard'), new Date().toISOString() + ' ' + e.on + ' loud ' + (e.bars || 0) + ' ' + what + '\n'); } catch (x) {} };
+  // Something that it has watched for has happened, and Claude goes on with your words. Not into what you are just doing with Offhand.
+  watching.quiet = () => !busy && !now && !thinks && !leaving && !queue.length && Date.now() - talked > 3000 && !has('typing') && (!rl.line || ask({ do: 'state' }).idle > 10); watching.go = job => { queue.push(job); next(); };
   heard = e => {
     const t = Date.now(), part = e.on === 'words' || e.on === 'early'; if (part) talked = e.text ? t : 0; else if (e.on === 'prompt') talked = 0; if (leaving) return; if (voice.hears(e, t)) { if (!part) noted(e, 'not counted: while it was speaking itself'); bubble.heard({ on: 'words', text: '' }); return showLive(''); }   // it heard itself, or that was only for the voice
     bubble.heard(e, () => meant.is(e, t, !!now)); if (part) return showLive(e.text); if (e.on !== 'prompt') noted(e, e.why || '');
-    if (e.on === 'ready') return show(C.dim + '\u{1F3A4} Listening. Just talk. /mic switches the microphone off.' + C.off); if (e.on === 'problem') return show(C.yellow + '\u26A0\uFE0F  ' + short(e.why, 200) + C.off); if (e.on === 'silent') return show(C.yellow + '\u26A0\uFE0F  I can\u2019t hear you: the microphone is muted in Windows. Press the key with the microphone on your keyboard.' + C.off); if (e.on === 'sound') return show(C.green + '\u{1F3A4} Now I can hear you.' + C.off);
-    if (e.on === 'stop') { if (now) now.stop('you said "stop"'); return; } if (e.on !== 'prompt') return;
+    if (e.on === 'ready' && watching.on) order('watching on'); if (e.on === 'ready') return show(C.dim + '\u{1F3A4} Listening. Just talk. /mic switches the microphone off.' + C.off); if (e.on === 'problem') return show(C.yellow + '\u26A0\uFE0F  ' + short(e.why, 200) + C.off); if (e.on === 'silent') return show(C.yellow + '\u26A0\uFE0F  I can\u2019t hear you: the microphone is muted in Windows. Press the key with the microphone on your keyboard.' + C.off); if (e.on === 'sound') return show(C.green + '\u{1F3A4} Now I can hear you.' + C.off);
+    if (e.on === 'stop') { if (now) now.stop('you said "stop"'); else watching.hears(e, meant, t); return; } if (e.on !== 'prompt') return;
     // Money, security, dangerous commands ("careful"): a voice in the room must never allow that, not even a loud one. The same as on the Mac.
     if (now && /^careful/.test(now.question) && !/^(?:no|nope|no thanks?|don.t)[ .!]*$/i.test(e.text)) { noted(e, 'not taken: this question needs a click'); bubble.hint('Please click the answer for this one.'); show(C.dim + 'For this one, please click the answer or type it.' + C.off); return; }
     if (now && now.question) { if (meant.answers(e, t)) { show('\u{1F3A4} ' + clean(e.text)); put('reply', e.text); now.question = ''; } else { bubble.hint('Was that you? Say it again, or click.'); show(C.dim + 'Was that you? Say it again, or type it.' + C.off); } return; }
     if (!meant.is(e, t, !!now)) { noted(e, 'left out'); if (meant.leftOut(e, t)) bubble.note('Was that for me? Say it again.'), show(C.dim + '\u201C' + short(e.text, 60) + '\u201D  Was that for me? Say it again.' + C.off); else showLive(''); return; }
-    noted(e, 'taken: ' + short(e.text, 200)); meant.taken(e, t, !!now); show('\u{1F3A4} ' + clean(e.text)); if (voice.takes(e.text)) return; if (/^(?:(?:okay|ok|please)[ ,]+)*(?:stop listening|(?:turn|switch) (?:off )?(?:the |your )?(?:mic|microphone)(?: off)?|microphone off)[ .!]*$/i.test(e.text)) return listen(false);
+    noted(e, 'taken: ' + short(e.text, 200)); meant.taken(e, t, !!now); show('\u{1F3A4} ' + clean(e.text)); if (voice.takes(e.text) || watching.typed(e.text)) return; if (/^(?:(?:okay|ok|please)[ ,]+)*(?:stop listening|(?:turn|switch) (?:off )?(?:the |your )?(?:mic|microphone)(?: off)?|microphone off)[ .!]*$/i.test(e.text)) return listen(false);
     if (/^hello\?$/i.test(e.text)) return bubble.note('I\u2019m listening. What can I do?'), show(C.cyan + '\u{1F4AC} ' + C.off + 'I\u2019m listening. What can I do?'); if (now) return now.say(e.text); let rest = e.text; if (!busy) { const r = doInstantly(e.text, true, e.named || e.bars >= meant.near()); if (r === true) { meant.over(false, Date.now()); return; } if (r) rest = r; } queue.push(rest); next();
   };
   const listening = heard, own = require('./voice.js').command; let ahead = '';
@@ -269,17 +275,17 @@ async function main() {
   const typed = line => {
     line = line.trim(); if (!line) return now ? undefined : rl.prompt(); forget();
     if (now && now.question) { put('reply', line); now.question = ''; return; }
-    if (/^\/(quit|exit)$/i.test(line)) return process.exit(0); if (voice.typed(line)) return now ? undefined : rl.prompt();
+    if (/^\/(quit|exit)$/i.test(line)) return process.exit(0); if (voice.typed(line) || watching.typed(line)) return now ? undefined : rl.prompt();
     if (now) { if (/^(stop|cancel|halt|never ?mind)[ .!]*$/i.test(line)) now.stop('you typed "' + line + '"'); else now.say(line); return; }
     if (/^\/new$/i.test(line)) { session = ''; size = 0; history = []; kill(warm); warm = start(); console.log(C.dim + 'A new conversation.' + C.off); return rl.prompt(); }
     if (/^\/mic\b/i.test(line)) { if (!ears && !there() && !process.env.OFFHAND_EARS_JS) show(C.yellow + 'The speech program isn\'t there yet, see windows/README.md.' + C.off); else listen(/off$/i.test(line) ? false : /on$/i.test(line) ? true : !ears); return rl.prompt(); }
-    if (/^\//.test(line)) { console.log(C.dim + 'There are /new, /mic, /speak and /quit.' + C.off); return rl.prompt(); }
+    if (/^\//.test(line)) { console.log(C.dim + 'There are /new, /mic, /speak, /watch and /quit.' + C.off); return rl.prompt(); }
     let rest = line; if (!busy) { const r = doInstantly(line, false); if (r === true) return rl.prompt(); if (r) rest = r; } queue.push(rest); next();
   };
-  rl.on('line', typed); hand(typed); if ((there() || process.env.OFFHAND_EARS_JS) && process.env.OFFHAND_LISTEN !== '0' && (!before || before.mic)) listen(true);
+  rl.on('line', typed); hand(typed); if (before) watching.back(before.watching); if ((there() || process.env.OFFHAND_EARS_JS) && process.env.OFFHAND_LISTEN !== '0' && (!before || before.mic)) listen(true);
   if (before && (before.queue || []).length) { queue.push(...before.queue); next(); }                                      // what you had said while it was changing
   setInterval(() => { if (!busy && !now && !thinks && !leaving && !queue.length && !rl.line && !voice.sounds && Date.now() - talked > 8000 && !has('typing') && isNew()) beginAgain([]); }, Number(process.env.OFFHAND_LOOK_EVERY) || 3000).unref();   // never in the middle of a task, or of what you say or type
-  rl.on('SIGINT', () => { if (now) now.stop('you pressed Ctrl+C'); else if (!voice.hush()) process.exit(0); });
+  rl.on('SIGINT', () => { if (now) now.stop('you pressed Ctrl+C'); else if (!voice.hush() && !(watching.on && watching.stop())) process.exit(0); });
   rl.on('close', () => { if (leaving) return; (function wait() { if (busy) setTimeout(wait, 100); else process.exit(0); })(); });
 }
 module.exports = { describe };

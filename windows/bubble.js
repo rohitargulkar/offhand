@@ -26,10 +26,13 @@ function picture(s) {
   if (s.words) return p({ icon: 'mic', voice: true, title: s.words, spoken: true, act: stop, tip: 'Listening' });                     // your own words come first
   if (s.problem) { const m = /^(.{1,70}?[.!?]) +(?=\S)/s.exec(s.problem); return p({ title: m ? m[1].replace(/\.$/, '') : 'Needs attention', detail: m ? s.problem.slice(m[0].length) : s.problem, tail: true, act: stop, tip: 'Something needs your attention' }); }
   if (s.busy && s.hold) return p({ icon: 'pause', title: 'Go ahead, I\u2019ll wait.', act: 'stop', tip: 'Paused' });
+  if (s.rings) return p({ icon: 'bell', title: s.rings, act: stop, tip: 'It has happened' });                                        // also in the middle of a task, for a moment
   if (s.note) return p({ icon: s.busy ? 'progress' : s.mic ? 'mic' : '', voice: !s.busy && !!s.mic, title: s.note, act: stop, tip: s.busy ? 'Working' : 'Listening' });
   if (s.stopped) return s.mic ? p({ title: 'Task stopped', detail: 'Hands-free on', voice: true, act: 'off', tip: 'Stopped' }) : p({ title: s.stopped === true ? 'Stopped' : 'Task stopped', detail: s.stopped === true ? '' : big(s.stopped), tip: 'Stopped' });
   if (s.busy) return p({ icon: 'progress', title: s.said || '', act: s.said ? 'stop' : '', tip: 'Working' });                           // the wheel alone says it all
   if (s.said) return p({ title: s.said, tip: 'Answering' });
+  if (s.bell) return p({ icon: 'bell', title: s.bell, tip: 'It has happened' });
+  if (s.watch) return p({ icon: 'eye', title: s.watch, detail: s.mic ? 'Hands-free on' : '', voice: !!s.mic, act: 'stop', tip: 'Watching' });
   return s.mic ? p({ icon: 'mic', voice: true, tip: 'Listening' }) : p({});
 }
 
@@ -64,6 +67,10 @@ class Bubble {
     this.after('said', last ? Math.max(ms, cutter.linger) : ms, last && !this.end ? null : last ? () => this.read('') : () => { this.at++; this.piece(); });
   }
   note(text) { this.passing('note', text, 5000); }
+  // "Tell me when ...", see watching.js. What it waits for is there whenever nothing else is. What has happened comes at once, and then stays until you are back.
+  watch(line) { this.set({ watch: tidy(line) }); }
+  happened(text) { if (!this.on) return; if (!this.s.busy) this.read(''); ['note', 'stopped', 'bell'].forEach(k => this.after(k)); this.set({ bell: tidy(text), note: '', stopped: '' }); this.passing('rings', tidy(text), 8000); }
+  back() { if (this.on && this.s.bell) this.after('bell', 4000, () => this.set({ bell: '' })); }
   hint(text) { if (this.on && this.s.ask) { this.set({ ask: Object.assign({}, this.s.ask, { hint: text }) }); this.after('hint', 6000, () => this.s.ask && this.set({ ask: Object.assign({}, this.s.ask, { hint: '' }) })); } }
   // The microphone. Its sign goes off when the program that listens has really ended, and not already when it was told to.
   mic(ear) { this.ear = ear; ear.on('exit', () => { this.open.delete(ear); this.set({ mic: this.open.size > 0, words: '' }); }); }

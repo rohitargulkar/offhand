@@ -11,8 +11,8 @@ function build(what, state, test) {
   if (!fs.existsSync(path.join(NET, 'csc.exe'))) throw new Error('The compiler of the .NET Framework isn\'t there: ' + NET);
   fs.mkdirSync(dir, { recursive: true });
   const refs = ['System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll', 'Microsoft.CSharp.dll', 'System.Runtime.dll', 'System.Threading.Tasks.dll', 'System.Runtime.InteropServices.WindowsRuntime.dll', 'System.Runtime.WindowsRuntime.dll'].map(f => path.join(NET, f))
-    .concat(['WindowsBase.dll', 'UIAutomationClient.dll', 'UIAutomationTypes.dll', 'System.Speech.dll'].concat(what === 'button' ? ['PresentationCore.dll', 'PresentationFramework.dll'] : []).map(f => path.join(NET, 'WPF', f)))
-    .concat(what === 'button' ? [path.join(NET, 'System.Xaml.dll')] : ['Windows.Foundation.winmd', 'Windows.Media.winmd', 'Windows.Graphics.winmd', 'Windows.Globalization.winmd', 'Windows.Storage.winmd'].map(f => path.join(META, f)));
+    .concat(['WindowsBase.dll', 'UIAutomationClient.dll', 'UIAutomationTypes.dll', 'System.Speech.dll'].concat(what === 'button' || test ? ['PresentationCore.dll', 'PresentationFramework.dll'] : []).map(f => path.join(NET, 'WPF', f)))
+    .concat(what === 'button' || test ? [path.join(NET, 'System.Xaml.dll')] : [], what === 'button' ? [] : ['Windows.Foundation.winmd', 'Windows.Media.winmd', 'Windows.Graphics.winmd', 'Windows.Globalization.winmd', 'Windows.Storage.winmd'].map(f => path.join(META, f)));
   const half = exe + '.' + process.pid + '.exe';
   const r = spawnSync(path.join(NET, 'csc.exe'), ['/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/warn:1', '/out:' + half].concat(refs.map(f => '/r:' + f), test ? '/main:Test' : [], sources), { encoding: 'utf8', windowsHide: true });
   if (r.status !== 0) throw new Error('The ' + what + ' program could not be built:\n' + (r.stdout || '') + (r.stderr || ''));
