@@ -11,7 +11,9 @@ const bubble = new (require('./bubble.js').Bubble)();                 // the han
 const STATE = process.env.OFFHAND_STATE || path.join(os.homedir(), '.offhand'), RUN = path.join(STATE, 'run-' + process.pid), HERE = __dirname;
 const MODEL = process.env.OFFHAND_MODEL || 'claude-sonnet-5-6', EFFORT = process.env.OFFHAND_EFFORT || 'low';
 const FRESH_ABOVE = Number(process.env.OFFHAND_FRESH) || 45000;   // tokens. A longer conversation starts afresh, with the words but without the old pictures
-const file = name => path.join(RUN, name), put = (name, text) => { const f = file(name), half = f + '.new'; fs.writeFileSync(half, String(text)); fs.renameSync(half, f); };
+const file = name => path.join(RUN, name), put = (name, text) => { // whole or not at all. While the tools read a file, Windows refuses to replace it. That ended the whole window now and then (until 29 December 2026)
+  const f = file(name), half = f + '.new'; for (let i = 0; i < 40; i++) try { fs.writeFileSync(half, String(text)); fs.renameSync(half, f); return; } catch (e) { if (!/^(EPERM|EACCES|EBUSY)$/.test(e.code)) throw e; pipe.sleep(i < 10 ? 1 : 5); } fs.writeFileSync(f, String(text));
+};
 const get = name => { try { return fs.readFileSync(file(name), 'utf8'); } catch (e) { return ''; } }, has = name => fs.existsSync(file(name)), drop = name => { try { fs.unlinkSync(file(name)); } catch (e) {} };
 const tty = process.stdout.isTTY || process.env.OFFHAND_TTY === '1', C = tty ? { dim: '\x1b[2m', cyan: '\x1b[36m', green: '\x1b[32m', yellow: '\x1b[33m', red: '\x1b[31m', off: '\x1b[0m' } : { dim: '', cyan: '', green: '', yellow: '', red: '', off: '' };
 const clean = s => String(s === undefined || s === null ? '' : s).replace(/[\x00-\x08\x0B-\x1F\x7F-\x9F\u202A-\u202E\u2066-\u2069]/g, ' ');   // what comes from a page must not steer this window
@@ -173,7 +175,7 @@ function listen(on) {
 // ---- its own voice, see voice.js
 const voice = new (require('./voice.js').Voice)({ state: STATE, order, show: text => show(C.dim + text + C.off), hint: text => bubble.hint(text), note: text => bubble.note(text), heardElsewhere: () => !ears && other(), listening: () => !!ears, working: () => !!now, stop: why => { if (now) now.stop(why); }, meant: () => meant, get, put, has, drop });
 // ---- "tell me when ...": what goes on after a task, see watching.js
-const watching = new (require('./watching.js').Watching)({ state: STATE, file, put, get, has, drop, bubble, voice, show: (text, colour) => show((C[colour] || '') + text + C.off), ask: q => ask(q), working: () => !!now, thinks: () => !!thinks,
+const watching = new (require('./watching.js').Watching)({ state: STATE, file, put, get, has, drop, bubble, voice, show: (text, colour) => show((C[colour] || '') + clean(text) + C.off), ask: q => ask(q), working: () => !!now, thinks: () => !!thinks,
   sign: on => { order('watching ' + (on ? 'on' : 'off')); if (rl) rl.setPrompt((on ? C.dim + '(watching) ' + C.off : '') + C.cyan + '\u203A ' + C.off); if (rl && tty && !now && !live && !leaving) { wipe(); rl.prompt(true); } } });
 // ---- what needs no Claude, see instant.js. It goes through the same tools as Claude's steps, with the same stop. Returns false if it is none of these, or if it didn't work
 let hands = null, quick = ''; const instants = new Instant(name => { try { return ask({ do: 'which_app', name }).app || ''; } catch (e) { return ''; } });
@@ -244,7 +246,7 @@ async function main() {
   interactive = true; warm = start(); const queue = []; let busy = false, talked = 0; const { there } = require('./ears.js'), { Meant } = require('./meant.js'); meant = new Meant(path.join(STATE, 'loudness')); voice.open();
   console.log(before ? C.dim + '\u2728 This is a new version of Offhand. Go on where you were.' + C.off : C.cyan + 'Offhand' + C.off + C.dim + ' for Windows. Tell me what to do. Hold Esc to stop, /quit to end.' + C.off);
   rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: C.cyan + '\u203A ' + C.off, terminal: !!tty }); rl.prompt();
-  async function next() { if (busy || leaving) return; busy = true; while (queue.length) { if (isNew()) { forget(); return beginAgain(queue); } const job = queue.shift(), text = job.text || job; if (job.spoken) voice.said.add(text); order('working on'); voice.begins(text); watching.begins(); const r = await run(text, job.note); order('working off'); watching.over(r); voice.finished(r); meant.over(NOT_ME.test(r.last || '') && !r.steps, Date.now()); warm = warm && !warm.gone && warm.session === session ? warm : start(); } busy = false; if (tty) { wipe(); console.log(''); } rl.prompt(); }
+  async function next() { if (busy || leaving) return; busy = true; while (queue.length) { if (isNew()) { forget(); return beginAgain(queue); } const job = queue.shift(), text = job.text || job; if (job.spoken) voice.said.add(text); order('working on'); voice.begins(text); watching.begins(job.order); const r = await run(text, job.note); order('working off'); watching.over(r); voice.finished(r); meant.over(NOT_ME.test(r.last || '') && !r.steps, Date.now()); warm = warm && !warm.gone && warm.session === session ? warm : start(); } busy = false; if (tty) { wipe(); console.log(''); } rl.prompt(); }
   // For "it doesn't hear me": what came from the ears, and what became of it. It goes with the window. Words only if they were meant for Offhand.
   const noted = (e, what) => { try { fs.appendFileSync(file('heard'), new Date().toISOString() + ' ' + e.on + ' loud ' + (e.bars || 0) + ' ' + what + '\n'); } catch (x) {} };
   // Something that it has watched for has happened, and Claude goes on with your words. Not into what you are just doing with Offhand.

@@ -796,13 +796,14 @@ static class Names {
   static readonly Condition READS = new OrCondition(new[] { ControlType.Text, ControlType.Button, ControlType.Hyperlink, ControlType.CheckBox, ControlType.RadioButton }.Select(t => (Condition)new PropertyCondition(AutomationElement.ControlTypeProperty, t)).ToArray());
   static string Plain(string s) { return Regex.Replace(Regex.Replace(Clean(s).ToLowerInvariant().Replace('\u2019', '\'').Replace("\u2026", "").Replace("...", ""), "[\u201C\u201D\"]", ""), @"\s+", " ").Trim(); }
   // What a button is about: the words and the other buttons beside it. "Continue" next to "Deny" is an answer to a question.
-  static string Near(List<AutomationElement> way) {
-    string best = ""; for (int i = 1; i < way.Count && i <= 8 && best.Length <= 60; i++) {
+  // wider: the same further up, one step after the other, until it is a good part of the page. The heading of a question often stands above the box with the buttons.
+  static string Near(List<AutomationElement> way, out string wider) {
+    string best = "", last = ""; var steps = new List<string>(); for (int i = 1; i < way.Count && i <= 8 && last.Length <= 400; i++) {
       if (way[i].Cached.ControlType == ControlType.Window || IsPage(way[i])) break; var l = new List<string>();
-      try { using (Ask(false).Activate()) foreach (AutomationElement e in way[i].FindAll(TreeScope.Descendants, READS)) { var s = Name(e); if (s != "" && (l.Count == 0 || l[l.Count - 1] != s)) l.Add(s); if (l.Count >= 60) break; } } catch { } var all = string.Join(" | ", l); if (all.Length > best.Length) best = all;
-    } return Cut(best, 1500);
+      try { using (Ask(false).Activate()) foreach (AutomationElement e in way[i].FindAll(TreeScope.Descendants, READS)) { var s = Name(e); if (s != "" && (l.Count == 0 || l[l.Count - 1] != s)) l.Add(s); if (l.Count >= 60) break; } } catch { } var all = string.Join(" | ", l); if (all.Length > best.Length && best.Length <= 60) best = all; if (all.Length > last.Length) steps.Add(Cut(last = all, 1500));
+    } wider = Cut(string.Join(" | ", steps), 4000); return Cut(best, 1500);
   }
-  public static object Around(int x, int y) { AutomationElement hit; using (AskWho().Activate()) hit = AutomationElement.FromPoint(new System.Windows.Point(x, y)); return hit == null ? Error("nothing there") : new Dict { { "words", Near(Way(hit)) } }; }
+  public static object Around(int x, int y) { AutomationElement hit; using (AskWho().Activate()) hit = AutomationElement.FromPoint(new System.Windows.Point(x, y)); if (hit == null) return Error("nothing there"); string wider, near = Near(Way(hit), out wider); return new Dict { { "words", near }, { "wider", wider } }; }
   // The one enabled button with this name, and all that the rules want to know about it. With "press", it is pressed, without the mouse: only if it is still at its place, with the same
   // words around it (a countdown may go on), and if none of the files in "unless" is there, such as the stop file.
   static object Button(IntPtr h, string side, Dict q) {
@@ -813,10 +814,10 @@ static class Names {
       string n = Name(e); if (n == "") n = Clean(e.Cached.HelpText); if (n == "" && asked++ < 60) n = string.Join(" ", Texts(e, 6)); if (Plain(n) != name || hit != null && at.Contains(r)) continue;   // the last: a button inside of a link is the same one
       hit = e; at = r; found++;
     } catch (ElementNotAvailableException) { }
-    if (found != 1) return Error(found == 0 ? "none" : "several"); double x = at.X + at.Width / 2, y = at.Y + at.Height / 2; var way = Way(hit); string near = Near(way);
+    if (found != 1) return Error(found == 0 ? "none" : "several"); double x = at.X + at.Width / 2, y = at.Y + at.Height / 2; var way = Way(hit); string wider, near = Near(way, out wider);
     if (!Program.B(q, "press")) {
       var chain = new List<object>(); for (int i = 0; i < way.Count && i < 6; i++) { string k = Role(way[i]), n = Name(way[i]); if (i > 0 && !Press(k)) continue; if (n == "" && i == 0) n = Cut(string.Join(" ", Texts(hit, 6)), 200); chain.Add(new Dict { { "role", k }, { "name", n }, { "secure", false } }); }
-      var d = Say(hit, Role(hit), (string)((Dict)chain[0])["name"]); About(d, h, way); d["chain"] = chain; d["around"] = near; return d;
+      var d = Say(hit, Role(hit), (string)((Dict)chain[0])["name"]); About(d, h, way); d["chain"] = chain; d["around"] = near; d["wider"] = wider; return d;
     }
     if (Math.Abs(x - Convert.ToDouble(q["x"])) > 40 || Math.Abs(y - Convert.ToDouble(q["y"])) > 40 || Regex.Replace(near, @"\d+", "") != Regex.Replace(Program.S(q, "near"), @"\d+", "")) return Error("changed");
     return Presser.Start(h, hit.Cached.ControlType.Id, hit.Cached.Name, at, Program.S(q, "needs"), ((System.Collections.IEnumerable)q["unless"]).Cast<object>().Select(f => f.ToString()));

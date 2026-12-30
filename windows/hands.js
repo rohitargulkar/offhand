@@ -250,9 +250,13 @@ run = function (argv) {
 // ---------------------------------------------------------------- found with everyday tasks and the real Claude on a pretend computer (29 December 2026)
 // The new Outlook is called "Outlook", and the rule that "Reply" only opens a draft knows "Microsoft Outlook"
 var pressPlain = pressRisk; pressRisk = function (names, role, where, pid) { var r = pressPlain(names, role, where, pid); if (!r || r.kind !== 'send' || !/^(outlook|mail)$/i.test(r.app.app) || isField(role)) return r; var real = frontWindow, as = Object.assign({}, r.app, { app: 'Microsoft Outlook' }); frontWindow = function () { return as; }; try { return pressPlain(names, role, where, pid) ? r : null; } finally { frontWindow = real; } };
-// The list on the left of the settings always says "Privacy & security": that is no reason to ask about each switch. Only what stands there a second time counts
+// The list on the left of the settings always says "Privacy & security": that is no reason to ask about each switch. Only what stands there a second time counts.
+// In a narrow window, that list is folded away. Then "Privacy & security" is the heading of the page, and has to count. So they are only left out if at least 8 of the 11 are there
 var OF_SETTINGS = ['system', 'bluetooth & devices', 'network & internet', 'personalization', 'apps', 'accounts', 'time & language', 'gaming', 'accessibility', 'privacy & security', 'windows update'], aroundAny = around;
-around = function (where, app) { var w = aroundAny(where, app); if (/^system settings$/i.test(app.app)) OF_SETTINGS.forEach(function (n) { w = w.replace(n, ''); }); return w; };
+around = function (where, app) {
+  var w = aroundAny(where, app); if (!/^system settings$/i.test(app.app)) return w; var all = w.split(' | '), list = OF_SETTINGS.filter(function (n) { return all.indexOf(n) >= 0; });
+  if (list.length >= 8) list.forEach(function (n) { all.splice(all.indexOf(n), 1); }); return all.join(' | ');
+};
 // A look takes 35 ms here. So there is always one from before the step, and the first step of a task needn't wait a fixed time
 var actAny = act; act = function (desc, perform, time, where, risk, place, there) { if (!lastLook && feeding()) lastLook = glance(true); return actAny(desc, perform, time, where, risk, place, there); };
 SETTLE.page.fast = 0.1; SETTLE.page.still = 0.35;
@@ -260,5 +264,13 @@ SETTLE.page.fast = 0.1; SETTLE.page.still = 0.35;
 var settleAny = settle; settle = function (t, there) { settleAny(t, there); if (t !== SETTLE.click && t !== SETTLE.key && t !== SETTLE.type || stopped) return; var p = pageNow(), t0 = Date.now(); if (p.loaded !== false) return;
   while (p.loaded === false && Date.now() - t0 < 4000 && !checkStop() && !saidSomething()) { pause(0.1); p = pageNow(); } for (var last = glance(true, true), n = 0; n < 12 && !checkStop(); n++) { pause(0.15); var now = glance(true, true); if (changes(last, now).length < 4) break; last = now; } log('LOADED after ' + (Date.now() - t0) + ' ms more'); };
 // You have typed the task into Offhand's own window, so that is in front. What is clicked by its name is never in there: it is in the window behind
-function outOfTheWay(browser) { var f = frontWindow(); if (!CFG.ownApp || f.pid !== CFG.ownApp || bg) return; var w = browser ? (ask({ do: 'windows' }).windows || []).filter(function (w) { return !w.min && BROWSER.test(w.app); })[0] : windowBehind(CFG.ownApp); if (!w) return; elements('front', w.pid); for (var i = 0; i < 20 && usersPid() !== w.pid; i++) delay(0.03); if (shown && !shown.pid) shown.pid = w.pid; if (shown && shown.pid === CFG.ownApp) { shown.pid = w.pid; shown.cursor = keyPlace(w.pid); } log('FRONT ' + w.app + ', which was behind Offhand'); }
+// But not while you are typing or speaking there, and not after a stop: holdStill() waits for the one, and ends with the other. A test never moves a real window
+function outOfTheWay(browser) {
+  function inFront() { return !!CFG.ownApp && !bg && isOwn(ask({ do: 'front' }), CFG.ownApp); }
+  if (!inFront()) return; holdStill(); if (!inFront()) return; // you may have gone somewhere else meanwhile
+  var w = browser ? (ask({ do: 'windows' }).windows || []).filter(function (w) { return !w.min && BROWSER.test(w.app); })[0] : windowBehind(CFG.ownApp); if (!w) return; if (CFG.dryRun) { log('DRY to the front: ' + w.app); return; }
+  elements('front', w.pid); for (var i = 0; i < 20 && usersPid() !== w.pid && !checkStop(); i++) delay(0.03);
+  lastLook = glance(true); // the screen looks different now, and that was this here. Otherwise the step after it would be refused, because something has changed
+  if (shown && !shown.pid) shown.pid = w.pid; if (shown && shown.pid === CFG.ownApp) { shown.pid = w.pid; shown.cursor = keyPlace(w.pid); } log('FRONT ' + w.app + ', which was behind Offhand');
+}
 TOOLS.forEach(function (t) { var run = t.run; if (!/^(click_element|do_plan|close_tabs)$/.test(t.name)) return; t.run = function (a) { if (t.name !== 'do_plan' || (a.steps || [])[0] && a.steps[0].click !== undefined) outOfTheWay(t.name === 'close_tabs'); return run(a); }; });
