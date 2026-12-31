@@ -1,5 +1,7 @@
 # Offhand
 
+> **Offhand now has its own repo for each computer:** [offhand-mac](https://github.com/rohitargulkar/offhand-mac) (download and install there) and [offhand-windows](https://github.com/rohitargulkar/offhand-windows). This repo keeps the full history of the Mac version.
+
 You tell it what to do, and an AI looks at your Mac's screen and uses the mouse and keyboard to do it. It is made in the spirit of ChatGPT Skydive, and isn't made by OpenAI, Anthropic or Apple.
 
 It runs on an AI account you already have, through that company's own command-line tool:
